@@ -25,7 +25,7 @@ Requires [mise](https://mise.jdx.dev/) (the Go toolchain is pinned in
 
 ```sh
 mise install
-mise run check   # fmt-check, vet, race tests, build, and CLI smoke test
+mise run check   # fmt-check, vet, race tests, build, spike tests, and CLI smoke test
 mise run test    # go test ./...
 mise run build   # build ./picolsp
 ```

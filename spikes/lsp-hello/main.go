@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -225,8 +226,25 @@ func (s *readErrorStream) ReadFrame(ctx context.Context) ([]byte, int64, error) 
 	body, n, err := fs.ReadFrame(ctx)
 	if err != nil {
 		s.once.Do(func() { close(s.errCh) })
+		return nil, 0, err
 	}
-	return body, n, err
+	// Decode/classification happens inside jsonrpc2 after ReadFrame returns;
+	// validate here so those read-loop errors also signal errCh promptly.
+	if err := validateFrame(body); err != nil {
+		s.once.Do(func() { close(s.errCh) })
+		return nil, 0, err
+	}
+	return body, n, nil
+}
+
+func validateFrame(body []byte) error {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		_, err := jsonrpc2.ParseRequests(body)
+		return err
+	}
+	_, err := jsonrpc2.DecodeMessage(body)
+	return err
 }
 
 func (s *readErrorStream) WriteFrame(ctx context.Context, data []byte) (int64, error) {

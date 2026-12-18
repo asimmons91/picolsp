@@ -402,30 +402,44 @@ func TestMalformedCancelNotificationIgnored(t *testing.T) {
 }
 
 func TestMalformedFrameWithInFlightRequestExitsPromptly(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	s := startSession(t, ctx)
-	s.initialize(t)
-
-	callDone := make(chan error, 1)
-	go func() {
-		var result any
-		callDone <- protocol.Call(context.Background(), s.conn, "picolsp/sleep", map[string]any{}, &result)
-	}()
-	waitForLog(t, s.logs, "picolsp/sleep started")
-
-	start := time.Now()
-	if _, err := s.clientConn.Write([]byte("BadHeader\r\n\r\n")); err != nil {
-		t.Fatalf("writing malformed frame: %v", err)
+	invalidJSON := "{bad"
+	invalidRPC := `{"id":2,"method":"custom"}`
+	frames := []struct {
+		name    string
+		payload string
+	}{
+		{name: "bad header", payload: "BadHeader\r\n\r\n"},
+		{name: "invalid json", payload: fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(invalidJSON), invalidJSON)},
+		{name: "invalid json-rpc", payload: fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(invalidRPC), invalidRPC)},
 	}
-	s.waitExit(t, 1)
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("exit after malformed frame took %v, want prompt exit", elapsed)
-	}
-	select {
-	case <-callDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("in-flight call did not unblock after malformed frame")
+	for _, tc := range frames {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			s := startSession(t, ctx)
+			s.initialize(t)
+
+			callDone := make(chan error, 1)
+			go func() {
+				var result any
+				callDone <- protocol.Call(context.Background(), s.conn, "picolsp/sleep", map[string]any{}, &result)
+			}()
+			waitForLog(t, s.logs, "picolsp/sleep started")
+
+			start := time.Now()
+			if _, err := s.clientConn.Write([]byte(tc.payload)); err != nil {
+				t.Fatalf("writing malformed frame: %v", err)
+			}
+			s.waitExit(t, 1)
+			if elapsed := time.Since(start); elapsed > 2*time.Second {
+				t.Fatalf("exit after malformed frame took %v, want prompt exit", elapsed)
+			}
+			select {
+			case <-callDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("in-flight call did not unblock after malformed frame")
+			}
+		})
 	}
 }
 

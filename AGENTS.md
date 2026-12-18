@@ -2,7 +2,7 @@
 
 ## Repository state
 - PicoLSP is a Go LSP server for PICO-8 development. Phase 0 is implemented (root Go module, placeholder CLI in `cmd/picolsp` + `internal/version`, `mise` tasks, CI workflow, foundational specs, oracle fixture, LSP spike). Phases 1+ are not implemented: there is no lexer/parser/cart model/counter/LSP server/type checker/plugins yet, and `picolsp` with no arguments or `tokens`/`check` only prints placeholder errors. Do not assume packages or commands described in specs exist until implemented.
-- `mise.toml` pins Go (`1.27.5`) and provides tasks `mise run build|test|race|vet|fmt|fmt-check|check|cross` (`check` = fmt-check, vet, race, build, CLI smoke; `cross` = six-target compile check). `spikes/lsp-hello/` is a separate throwaway Go module (not built by root `go test ./...`); run its tests with `cd spikes/lsp-hello && go test -race ./...`.
+- `mise.toml` pins Go (`1.27.5`) and provides tasks `mise run build|test|race|vet|fmt|fmt-check|check|cross` (`check` = fmt-check, vet, race, build, LSP spike vet/race tests, CLI smoke; `cross` = six-target compile check). `spikes/lsp-hello/` is a separate throwaway Go module (not built by root `go test ./...`); run its checks directly with `cd spikes/lsp-hello && go vet ./... && go test -race ./...`.
 - Go module path is `github.com/asimmons91/picolsp` (from `origin` = `git@github.com:asimmons91/picolsp.git`); the binary/command name is `picolsp`.
 
 ## Sources of truth (read before editing docs or code)
