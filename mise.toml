@@ -40,6 +40,7 @@ mise run fmt-check
 mise run vet
 mise run race
 mise run build
+(cd spikes/lsp-hello && go vet ./... && go test -race ./...)
 version_line="$(./picolsp version)"
 if [ "$version_line" != "picolsp dev (PICO-8 0.2.7)" ]; then
   echo "unexpected version output: $version_line" >&2

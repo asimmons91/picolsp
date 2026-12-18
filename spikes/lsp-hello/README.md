@@ -24,8 +24,9 @@ Minimal stdio language server implementing:
 - custom request `picolsp/sleep` → exercises `$/cancelRequest` cancellation
 - `shutdown` → `exit` (exit code 0 after shutdown; 1 otherwise), exiting
   promptly after `exit` even with in-flight requests or stdin still open
-- unknown custom notifications are ignored; unknown custom requests return
-  JSON-RPC method-not-found
+- unknown custom notifications (including malformed `$/cancelRequest`) are
+  ignored; unknown custom requests return JSON-RPC method-not-found
+- peer EOF with in-flight requests exits promptly with code 1
 - stderr-only logging with timestamps, no stdout logging
 
 Library quirk recorded for Phase 2: `protocol.ServerHandler` routes
@@ -59,8 +60,8 @@ nvim --headless -u NONE -l spikes/lsp-hello/nvim_check.lua /tmp/lsp-hello
   exit-without-shutdown (1), connection-close (1), context cancel (1), unknown
   notification/request handling, and prompt exit with an in-flight request.
 - Neovim 0.13.0 built-in client (`vim.lsp.start`) passes initialize, codeLens,
-  publishDiagnostics, and shutdown/exit headlessly with the wrapper-verified
-  server exit code `0`.
+  publishDiagnostics, cancellation (`picolsp/sleep` + `$/cancelRequest`), and
+  shutdown/exit headlessly with the wrapper-verified server exit code `0`.
 - LSP 3.18 types needed across the roadmap are present in the generated
   protocol surface (diagnostics, code lens, completion, hover, signature help,
   semantic tokens, inlay hints, rename, workspace symbols, code actions,

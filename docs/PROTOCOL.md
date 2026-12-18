@@ -1,6 +1,7 @@
 # PicoLSP Custom Budget Protocol (Outline)
 
 **Status:** Draft outline (Phase 0; finalized in Phase 7)
+**Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](IDEA.md), [PHASE_2.md](specs/PHASE_2.md),
 [PHASE_7.md](specs/PHASE_7.md)
 

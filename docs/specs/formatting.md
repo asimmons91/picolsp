@@ -59,6 +59,31 @@ outline captures recorded decisions.
   endregion ignored, unmatched region to end of tab/region). Per-document,
   line-based, stable.
 
+## Normative rules
+
+Outline only: the decisions above summarize the recorded editor-experience
+rules; the full spacing table, quick-fix algorithms, semantic-token
+classification table, inlay-hint placement/hiding rules, and folding ranges
+are finalized in Phase 6 ([PHASE_6.md](PHASE_6.md)).
+
+## Examples
+
+To be added in Phase 6 (before/after formatting samples, quick-fix edits,
+decoded semantic token sequences, inlay hints, folding ranges).
+
+## Edge cases and quirks
+
+PICO-8-specific syntax/shorthand and identifier/include forms are consumed from
+[quirks.md](quirks.md) (`ID-*`, `SYN-*`, `INC-*`); formatting/quick-fix/
+folding edge cases are finalized in Phase 6. Formatting never edits tokens or
+comments (including long strings/comments, `-->8` markers, and `#include`
+lines; see AGENTS.md for the Phase 5 file-rename exception).
+
+## Oracle evidence and fixtures
+
+Formatting/semantic-token/inlay-hint/folding/code-action fixtures are added in
+Phase 6; Phase 0 has none yet.
+
 ## Open unknowns / probe tasks
 
 - Final spacing table details/tests, typo candidate thresholds, folding

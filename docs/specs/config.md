@@ -53,7 +53,30 @@ completed in Phase 2.
 | `inlayHints.parameterNames` | boolean | `true` | Reserved; active Phase 6 |
 | `experimental.budgetNotifications` | boolean | `true` | Reserved; active Phase 7 (toggles the optional custom budget protocol; `false` sends no custom messages/capabilities, standard LSP only) |
 
-## Open unknowns / items to finalize
+## Normative rules
+
+Outline only: the decisions above summarize the recorded configuration model;
+normative rules (key validation, merge semantics, error messages, schema) are
+finalized in Phase 2 ([PHASE_2.md](PHASE_2.md)) and later phases as keys are
+activated.
+
+## Examples
+
+To be added in Phase 2 when the `.picolsp.json` schema is finalized (a sample
+workspace config and LSP settings block).
+
+## Edge cases and quirks
+
+Configuration edge cases (invalid JSON, unknown keys, per-key fallback,
+multi-root precedence, glob match semantics) are specified in Phase 2; no
+PICO-8 runtime probes apply (`CHAR-*`/`TOK-*` rows are unrelated).
+
+## Oracle evidence and fixtures
+
+No oracle fixture applies; validation is covered by schema/validator tests and
+canonical good/bad config fixtures added in Phase 2.
+
+## Open unknowns / probe tasks
 
 - Exact schema file location/format and editor `$schema` association.
 - Detailed validation messages/rate-limit behavior and unknown-key handling.

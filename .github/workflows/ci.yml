@@ -26,6 +26,12 @@ jobs:
         run: mise run race
       - name: Build
         run: mise run build
+      - name: LSP spike tests
+        run: |
+          set -eu
+          cd spikes/lsp-hello
+          go vet ./...
+          go test -race ./...
       - name: CLI smoke tests
         run: |
           set -eu

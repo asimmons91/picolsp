@@ -310,8 +310,8 @@ rebuildable from unit outputs.
 - **Query/ranking:** match query against name (case-normalized per `[PROBE:
   ID-*]`); empty query matches all; rank categories: exact match (0) > prefix
   (1) > substring (2), then relative path ascending, start byte ascending,
-  name ascending. Result cap **1000** entries after sorting; no resolve
-  provider.
+  symbol kind ascending, name ascending. Result cap **1000** entries after
+  sorting; no resolve provider.
 - Type names are searchable in workspace symbols; symbol name collisions
   across carts remain separate entries with distinct locations/containers.
 

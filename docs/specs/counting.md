@@ -66,8 +66,9 @@ Count characters of the flat assembled program independently of tokens:
 
 - Comments and whitespace count as characters (community docs; verify
   `CHAR-002`).
-- Effective character limit is 65,535 per common `INFO` output, but some
-  third-party tools use 65,536; must be pinned by oracle (`CHAR-001`).
+- Effective character limit is 65,535 (verified from PICO-8 0.2.7 `INFO`
+  output in fixture `includes/basic`; `CHAR-001` verified — third-party tools
+  using 65,536 do not match this oracle).
 - `#include`d content counts toward normal character limits (manual #INCLUDE
   section); exact replacement newline accounting is `CHAR-006`/`INC-008`.
 - Open details: newline/CRLF/bare CR handling (`CHAR-003`), trailing newline
@@ -96,7 +97,7 @@ From manual/community references (provisional until fixtures confirm):
 ## Oracle evidence and fixtures
 
 - Phase 0 oracle fixture:
-  [`testdata/counting/basic/`](../../testdata/counting/basic/) — comments,
+  [`testdata/includes/basic/`](../../testdata/includes/basic/) — comments,
   tabs (`-->8`), included `lib.lua`, shorthand `if`, `!=`, compound
   assignment, `?` print shorthand. Expected tokens/characters and verbatim
   `INFO` output are in `meta.json`.
@@ -104,11 +105,12 @@ From manual/community references (provisional until fixtures confirm):
 
 ## Open unknowns / probe tasks
 
-Rows `CHAR-001`..`CHAR-008`, `TOK-001`..`TOK-010` in
+Rows `CHAR-002`..`CHAR-008` and `TOK-001`..`TOK-010` in
 [quirks.md](quirks.md), plus include-related accounting (`INC-006`,
-`INC-008`). Resolve every row needed for Phase 1/2 exit criteria.
+`INC-008`) (`CHAR-001` is verified). Resolve every row needed for Phase 1/2
+exit criteria.
 
 ## Change log
 
 - 2026-12-18: Initial Phase 0 draft from PICO-8 0.2.7 manual, changelogs,
-  wiki cross-checks, and fixture `counting/basic`.
+  wiki cross-checks, and fixture `includes/basic`.

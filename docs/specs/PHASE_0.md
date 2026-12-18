@@ -1,7 +1,7 @@
 # Phase 0 — Specifications, Spikes, and Bootstrap
 
-**Status:** Stable (Phase 0 implemented; CI passing on PR #1; see execution
-record in §10)
+**Status:** Provisional (Phase 0 implemented; CI passing on PR #1, awaiting
+the post-merge `main` run required by §8; see execution record in §10)
 **Phase:** 0
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -152,9 +152,10 @@ placeholder packages until code exists):
      `linux|darwin|windows` × `amd64|arm64`, build `./cmd/picolsp` with
      `CGO_ENABLED=0` (compile-only smoke check; artifacts not uploaded in
      Phase 0).
-- `spikes/lsp-hello` is not built by root CI jobs until/unless the spike
-  module has its own tests; it may have its own small workflow/test command
-  inside the spike module.
+- `spikes/lsp-hello` is a separate Go module (not covered by root
+  `go test ./...`); once it has its own tests, CI runs `go vet` and
+  `go test -race ./...` inside the spike module as a step in the `test` job
+  (and `mise run check` runs the same).
 - Branch protection/required checks are repository settings outside the
   workflow file.
 
@@ -445,18 +446,18 @@ Phase 0 is done when all of the following hold:
       (`build`, `test`, `race`, `vet`, `fmt`, `fmt-check`, `check`, `cross`),
       placeholder `cmd/picolsp` + `internal/version`, `editors/README.md`,
       `testdata/README.md` + category dirs.
-- [x] CI baseline green (`test`, `cross-build`): workflow authored at
-      `.github/workflows/ci.yml` (`actions/checkout@v7.0.1`,
+- [ ] CI baseline green on `main` (`test`, `cross-build`): workflow authored
+      at `.github/workflows/ci.yml` (`actions/checkout@v7.0.1`,
       `jdx/mise-action@v5.6.2`); local equivalents pass (`mise run check`,
-      `mise run cross`); remote run passed on PR #1 (run 50316012620, both
-      jobs green); the first post-merge `main` run happens on merge.
+      `mise run cross`); remote run on PR #1 (run 50316012620, both jobs
+      green) passed; awaiting the post-merge `main` run to close this item.
 - [x] `docs/specs/quirks.md` seeded (46 rows across `CHAR-`, `TOK-`, `ID-`,
       `NUM-`, `SYN-`, `INC-`, `CART-`); drafts written and sanity-checked:
       `dialect.md`, `counting.md`, `cart-format.md`; outlines written:
       `config.md`, `types.md`, `workspace.md`, `formatting.md`,
       `docs/PROTOCOL.md`.
 - [x] Oracle fixture captured:
-  - fixture slug/path: `testdata/counting/basic/`
+  - fixture slug/path: `testdata/includes/basic/`
   - PICO-8 build/platform: `0.2.7` (desktop build displayed as PICO-8 0.2.7,
     no letter suffix) / `linux-amd64`
   - raw `INFO` captured: yes — `file: main.p8`, `tokens: 43 / 8192`,

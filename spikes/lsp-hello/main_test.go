@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -92,8 +93,8 @@ func startSession(t *testing.T, ctx context.Context) *session {
 		logs:   logs,
 		done:   done,
 		closeConn: func() {
-			_ = conn.Close()
 			_ = clientConn.Close()
+			_ = conn.Close()
 		},
 	}
 	t.Cleanup(s.closeConn)
@@ -291,6 +292,126 @@ func TestUnknownNotificationIgnoredAndUnknownRequestRejected(t *testing.T) {
 	s.waitExit(t, 0)
 }
 
+func TestMalformedCancelNotificationIgnored(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s := startSession(t, ctx)
+	s.initialize(t)
+
+	// A malformed $/cancelRequest notification must not fail the connection.
+	if err := s.conn.Notify(s.rpcCtx, protocol.MethodCancelRequest, map[string]any{}); err != nil {
+		t.Fatalf("Notify failed: %v", err)
+	}
+	if _, err := s.srv.CodeLens(s.rpcCtx, &protocol.CodeLensParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.File("/tmp/main.p8")},
+	}); err != nil {
+		t.Fatalf("connection failed after malformed cancel notification: %v", err)
+	}
+	if err := s.srv.Shutdown(s.rpcCtx); err != nil {
+		t.Fatalf("Shutdown failed: %v", err)
+	}
+	if err := s.srv.Exit(s.rpcCtx); err != nil {
+		t.Fatalf("Exit failed: %v", err)
+	}
+	s.waitExit(t, 0)
+}
+
+func TestEOFWithInFlightRequestReturnsOnePromptly(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s := startSession(t, ctx)
+	s.initialize(t)
+
+	callDone := make(chan error, 1)
+	go func() {
+		var result any
+		callDone <- protocol.Call(context.Background(), s.conn, "picolsp/sleep", map[string]any{}, &result)
+	}()
+	waitForLog(t, s.logs, "picolsp/sleep started")
+
+	start := time.Now()
+	s.closeConn() // simulate peer disconnect (stdin EOF)
+	s.waitExit(t, 1)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("exit after EOF took %v, want prompt exit", elapsed)
+	}
+	select {
+	case <-callDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight call did not unblock after EOF")
+	}
+}
+
+func buildSpikeBinary(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "lsp-hello")
+	build := exec.Command("go", "build", "-o", bin, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build failed: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func TestPipelinedShutdownThenExitPreservesExitCode(t *testing.T) {
+	bin := buildSpikeBinary(t)
+	cmd := exec.Command(bin)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
+	defer func() {
+		_ = stdin.Close()
+		select {
+		case <-waitCh:
+		default:
+			_ = cmd.Process.Kill()
+		}
+	}()
+
+	reader := bufio.NewReader(stdout)
+	if err := writeRawMessage(stdin, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "initialize",
+		"params": map[string]any{"capabilities": map[string]any{}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := readRawResponse(reader, 1); err != nil {
+		t.Fatalf("initialize response: %v (stderr: %s)", err, stderr.String())
+	}
+	// Write shutdown and exit back-to-back without waiting for the shutdown
+	// response; the server must still record the shutdown before exit.
+	if err := writeRawMessage(stdin, map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": nil,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeRawMessage(stdin, map[string]any{
+		"jsonrpc": "2.0", "method": "exit", "params": nil,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-waitCh:
+		if err != nil {
+			t.Fatalf("server exit status: %v (want exit code 0; stderr: %s)", err, stderr.String())
+		}
+	case <-time.After(3 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatalf("server did not exit after pipelined shutdown+exit (stderr: %s)", stderr.String())
+	}
+}
+
 func TestExitWithInFlightRequestDoesNotBlock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -346,10 +467,16 @@ func readRawResponse(r *bufio.Reader, wantID int) error {
 			if line == "" {
 				break
 			}
-			if strings.HasPrefix(strings.ToLower(line), "content-length:") {
+			lower := strings.ToLower(line)
+			switch {
+			case strings.HasPrefix(lower, "content-length:"):
 				if _, err := fmt.Sscanf(strings.TrimSpace(strings.SplitN(line, ":", 2)[1]), "%d", &contentLength); err != nil {
 					return err
 				}
+			case strings.HasPrefix(lower, "content-type:"):
+				// allowed header
+			default:
+				return fmt.Errorf("unexpected stdout line before response: %q", line)
 			}
 		}
 		if contentLength < 0 {
@@ -383,26 +510,24 @@ func readRawResponse(r *bufio.Reader, wantID int) error {
 // TestStdioProcessExitsAfterExit guards the real-stdio exit path: the server
 // must terminate promptly after exit even though stdin remains open.
 func TestStdioProcessExitsAfterExit(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "lsp-hello")
-	build := exec.Command("go", "build", "-o", bin, ".")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build failed: %v\n%s", err, out)
-	}
-
+	bin := buildSpikeBinary(t)
 	cmd := exec.Command(bin)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	stdout, err := cmd.StdoutPipe()
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	cmd.Stdout = stdoutW
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	_ = stdoutW.Close()
+	defer stdoutR.Close()
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- cmd.Wait() }()
 	defer func() {
@@ -414,7 +539,7 @@ func TestStdioProcessExitsAfterExit(t *testing.T) {
 		}
 	}()
 
-	reader := bufio.NewReader(stdout)
+	reader := bufio.NewReader(stdoutR)
 	if err := writeRawMessage(stdin, map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "initialize",
 		"params": map[string]any{"capabilities": map[string]any{}},
@@ -446,5 +571,18 @@ func TestStdioProcessExitsAfterExit(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		_ = cmd.Process.Kill()
 		t.Fatalf("server did not exit after exit notification while stdin stayed open (stderr: %s)", stderr.String())
+	}
+
+	// Logging must go to stderr only; stdout must contain only framed responses.
+	rest, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("reading remaining stdout: %v", err)
+	}
+	if len(rest) != 0 {
+		t.Fatalf("unexpected extra stdout data after responses: %q", rest)
+	}
+	logs := stderr.String()
+	if !strings.Contains(logs, "lsp-hello:") || !strings.Contains(logs, "exit code=0") {
+		t.Fatalf("expected server logs on stderr, got: %q", logs)
 	}
 }

@@ -133,8 +133,9 @@ contracts are normative):
   `[PROBE: CART-*]`). Tab boundaries are tracked by the cart model; the
   marker line remains part of the code buffer as a line comment (Phase 1
   lexer treats it as comment trivia). Tab metadata: 0-based ordinal, byte
-  range, optional name from its first line when that line is a line comment
-  (trimmed comment text; else label `Tab <ordinal+1>`). Include `.p8:N` and
+  range, optional name from the first line after the marker when that line is
+  a line comment (trimmed comment text; else label `Tab <ordinal+1>`).
+  Include `.p8:N` and
   display numbering conventions follow `[PROBE: INC-*]`/cart spec; internal
   tab ordinals are always 0-based.
 - **Version tolerance:** header format versions older than or equal to the
@@ -313,13 +314,14 @@ include used/limit/overage or path/reason as applicable. Default severities:
 | `char-threshold` | Warning | Character usage reached warning threshold; §6 anchor |
 | `char-limit` | Error | Character usage > char limit; §6 anchor |
 
-(Structural/include/syntax defaults are fixed unless overridden via
-`diagnostics.severities`; see §8.1.)
+(Structural/include/syntax defaults are fixed in Phase 2; see §8.1.)
 
-- **Severity overrides:** `diagnostics.severities` maps any known diagnostic
-  code to `error | warning | information | hint | off`; unknown codes/values
-  produce config warnings and are ignored. Effective severity = override if
-  present else catalog default. `budget.warnings = false` additionally forces
+- **Severity overrides:** `diagnostics.severities` maps the four budget
+  diagnostic codes (`token-threshold`, `token-limit`, `char-threshold`,
+  `char-limit`) to `error | warning | information | hint | off`; later
+  phases register their own codes. Unknown codes/values produce config
+  warnings and are ignored. Effective severity = override if present else
+  catalog default. `budget.warnings = false` additionally forces
   `token-threshold` and `char-threshold` off regardless of override.
 - **Message templates (English, stable content):**
   - `token-limit`: `Token limit exceeded: <used> / <limit> (+<over> over)`
@@ -528,11 +530,13 @@ include used/limit/overage or path/reason as applicable. Default severities:
   - `budget.warnings`: `true`
   - `budget.codeLens`: `true`
   - `diagnostics.severities`: `{}` (map code → `error`/`warning`/
-    `information`/`hint`/`off`; accepts all Phase 2 codes and future codes
-    registered by later phases)
+    `information`/`hint`/`off`; Phase 2 supports the four budget codes
+    `token-threshold`, `token-limit`, `char-threshold`, `char-limit`; later
+    phases register additional codes)
 - Reserved/inactive keys accepted for forward compatibility but with no
   behavior in Phase 2: `metaFiles`: `[]` (Phase 4), `experimental.
-  budgetNotifications`: `false` (Phase 7).
+  budgetNotifications`: `true` (Phase 7; default matches `PHASE_7.md` and
+  `config.md`).
 - **Glob semantics:** POSIX-style paths relative to the workspace folder;
   `*` and `?` do not cross `/`; `**` crosses path segments; `[...]` character
   classes supported; no brace expansion or `!` negation in Phase 2. Excludes

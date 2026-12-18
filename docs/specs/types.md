@@ -54,6 +54,30 @@ Phase 4; this outline captures recorded decisions.
   `disable-line`, `all`, codes), malformed recognized annotations default
   Warning (`malformed-annotation`) and are skipped without cascade.
 
+## Normative rules
+
+Outline only: the decisions above summarize the recorded type-system model;
+the full grammar, tag semantics, inference/assignability rules, and diagnostic
+templates are finalized in Phase 4 ([PHASE_4.md](PHASE_4.md)).
+
+## Examples
+
+To be added in Phase 4 (annotated LuaCATS snippets for classes, generics,
+overloads, `@cast`, `@diagnostic`, and meta files).
+
+## Edge cases and quirks
+
+PICO-8-specific edges are tracked in [quirks.md](quirks.md): numeric literal
+forms (`NUM-*`), metatable support (`META-*`), and catalog/string-method
+typing (`API-*`); malformed annotations and shared-`.lua` context aggregation
+are finalized in Phase 4.
+
+## Oracle evidence and fixtures
+
+Type fixtures (`testdata/types/`, `testdata/meta/`) and oracle probe evidence
+for `NUM-*`/`META-*`/`API-*` rows are added in Phase 4; Phase 0 has no type
+fixtures yet.
+
 ## Open unknowns / probe tasks
 
 - Pinned LuaLS/LuaCATS reference snapshot and final grammar details.

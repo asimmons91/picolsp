@@ -347,8 +347,10 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
     0; lastLine = line before next marker or last code line before next
     section/EOF); single-line tabs omitted.
   - **Cart sections** in `.p8`: for each section whose body has content lines,
-    `{startLine: delimiterLine, endLine: lastContentLine, kind: "region"}`
-    (header never folded; empty sections omitted).
+    `{startLine: delimiterLine, endLine: lastLineBeforeNextSectionOrEOF, kind:
+    "region"}` (i.e. `nextSectionLine - 1` when followed by another section,
+    or the document's last line at EOF; header never folded; empty sections
+    omitted when `endLine <= delimiterLine`).
   - **Comment region markers:** standalone comment-only lines (first
     non-whitespace on line starts `--` or `//`) whose comment text begins
     (case-insensitive) with `#region` or `#endregion` (after optional

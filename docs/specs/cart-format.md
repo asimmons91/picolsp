@@ -101,6 +101,23 @@ rules, planned diagnostics, and open probes.
 | `token-threshold`/`char-threshold` | Warning | Usage reaches configured threshold (default 90%) |
 | `token-limit`/`char-limit` | Error | Usage exceeds fixed PICO-8 limits |
 
+## Examples
+
+```text
+pico-8 cartridge // http://www.pico-8.com
+version 43
+__lua__
+-- tab 0 code (may contain #include lib.lua)
+-->8
+-- second tab
+function _draw() cls() end
+```
+
+- `#include lib.lua` is replaced in place by the plaintext file contents
+  (`INC-*` probes define exact newline/char semantics).
+- `-->8` splits tabs (marker belongs to the new tab; tab name from the first
+  line after the marker when it is a line comment, e.g. `-- second tab`).
+
 ## Edge cases and quirks
 
 - `CART-001`..`CART-005`: duplicate `__lua__` regions, repeated/unknown
@@ -114,7 +131,7 @@ rules, planned diagnostics, and open probes.
 ## Oracle evidence and fixtures
 
 - Phase 0 oracle fixture:
-  [`testdata/counting/basic/`](../../testdata/counting/basic/) (uses header
+  [`testdata/includes/basic/`](../../testdata/includes/basic/) (uses header
   `version 43`, `__lua__`, `#include lib.lua`, `-->8` tab; captured with
   PICO-8 0.2.7 `INFO` — see `meta.json`).
 - Future cart/include fixtures belong under `testdata/carts/` and
@@ -129,4 +146,4 @@ tolerances validated during Phase 2.
 ## Change log
 
 - 2026-12-18: Initial Phase 0 draft from manual, P8 format references,
-  pico8parse cross-checks, and oracle fixture `counting/basic`.
+  pico8parse cross-checks, and oracle fixture `includes/basic`.

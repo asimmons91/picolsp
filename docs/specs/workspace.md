@@ -55,12 +55,38 @@ outline captures recorded decisions.
   priority; cancellable; 150 ms watcher debounce; persistent disk cache
   deferred.
 
+## Normative rules
+
+Outline only: the decisions above summarize the recorded workspace model;
+detailed normative rules (index keys, reference/rename algorithms, file
+operation edit rules, workspace-symbol ranking, caching) are finalized in
+Phase 5 ([PHASE_5.md](PHASE_5.md)).
+
+## Examples
+
+To be added in Phase 5 (multi-cart/shared-include scenarios, rename conflict
+and include-path rewrite examples, workspace-symbol queries).
+
+## Edge cases and quirks
+
+PICO-8-specific edges are tracked in [quirks.md](quirks.md): identifier
+case/validity rules for matching and new names (`ID-*`) and include path forms
+for file-rename edits (`INC-*`). Shared-`.lua` context conflicts and refusal
+cases are finalized in Phase 5.
+
+## Oracle evidence and fixtures
+
+Workspace fixtures (`testdata/workspace/`) and golden reference/rename/
+workspace-symbol/file-rename outputs are added in Phase 5; no oracle counts
+apply beyond the standard counting fixtures.
+
 ## Open unknowns / probe tasks
 
 - Identifier case/validity rules for matching and new names (`ID-*`); include
   path forms for file-rename edits (`INC-*`).
-- Final ranking weights/caps, refusal message wording, file-operation
-  edge cases, workflow/cancellation details, large-workspace benchmarks.
+- Final ranking weights and tie-break details beyond path/position/kind,
+  refusal message wording, file-operation edge cases, workflow/cancellation
+  details, large-workspace benchmarks.
 
 ## Change log
 

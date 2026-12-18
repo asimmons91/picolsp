@@ -141,7 +141,7 @@ y = 0b1010.1                 -- binary literal with fractional part
 ## Oracle evidence and fixtures
 
 - Phase 0 oracle fixture:
-  [`testdata/counting/basic/`](../../testdata/counting/basic/) (comments,
+  [`testdata/includes/basic/`](../../testdata/includes/basic/) (comments,
   tab marker, include, shorthand `if`, `!=`, compound assignment, `?`;
   captured from PICO-8 0.2.7 — see its `meta.json`).
 - Probe fixtures for open rows are added as investigations proceed under

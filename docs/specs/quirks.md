@@ -30,7 +30,7 @@ recorded here.
 
 | ID | Topic | Current assumption / source | Probe fixture(s) | Observed result | PICO-8 build / platform | Status | Spec refs |
 |---|---|---|---|---|---|---|---|
-| CHAR-001 | Effective character limit (65,535 vs 65,536) | Manual shows character count in code stats without the limit; wiki `INFO` example shows `/ 65535`; some third-party tools use 65,536 | TBD | | | open | counting.md |
+| CHAR-001 | Effective character limit (65,535 vs 65,536) | Manual shows character count in code stats without the limit; wiki `INFO` example shows `/ 65535`; some third-party tools use 65,536 | `testdata/includes/basic/` | `INFO` shows `chars:        282 / 65535`, confirming effective limit 65,535 | 0.2.7 / linux-amd64 | verified | counting.md |
 | CHAR-002 | Comments and whitespace count as characters | Community docs state comments count toward characters, not tokens | TBD | | | open | counting.md |
 | CHAR-003 | Line-ending counting (LF vs CRLF vs bare CR) | Hypothesis: counter counts raw code characters; CRLF/bare CR behavior unknown | TBD | | | open | counting.md |
 | CHAR-004 | Trailing newline counting | Hypothesis: trailing newline after last line is counted; unknown at EOF/no-newline | TBD | | | open | counting.md |

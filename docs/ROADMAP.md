@@ -39,11 +39,11 @@ may be pulled forward or deferred.
 
 ## Phase 0 — Specifications, spikes, and bootstrap
 
-**Status:** Stable — Phase 0 implemented: bootstrap, foundational spec drafts,
+**Status:** Implemented (PR #1 open) — bootstrap, foundational spec drafts,
 oracle fixture, and both technical spikes are complete (see
 [`docs/specs/PHASE_0.md`](specs/PHASE_0.md) §10). CI passed remotely on PR #1
-(run 50316012620, `test` + `cross-build`); the first post-merge `main` run
-happens on merge.
+(run 50316012620, `test` + `cross-build`); the post-merge `main` run required
+to mark the phase Stable happens on merge.
 
 **Goal:** Establish project foundations, settle small project-level choices,
 resolve technical unknowns, and draft the foundational specs so later phases
@@ -162,7 +162,7 @@ are not built on guesses.
 - **Oracle scripted-capture outcome (resolved):** no reliable headless/CI
   capture (`pico8 -x` lacks `INFO` output); desktop GUI automation is
   possible locally but environment-specific; manual `INFO` capture remains
-  the baseline. Fixture `testdata/counting/basic/` captured from PICO-8
+  the baseline. Fixture `testdata/includes/basic/` captured from PICO-8
   0.2.7 (`43` tokens, `282` chars, `206` compressed).
 - Empirical outcomes from remaining quirk probe rows (`quirks.md` seeded;
   rows stay `open` until probed, starting in Phase 1).

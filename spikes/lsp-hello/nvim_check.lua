@@ -31,11 +31,12 @@ end
 -- Wrap the server so the check can verify the real process exit status even
 -- after Neovim stops tracking the client.
 local status_file = dir .. "/exit_code"
-local wrapper = '"$1"; code=$?; printf "%s" "$code" > "$2"'
+local log_file = dir .. "/server.log"
+local wrapper = '"$1" 2>"$3"; code=$?; printf "%s" "$code" > "$2"'
 
 local client_id = vim.lsp.start({
   name = "lsp-hello",
-  cmd = { "/bin/sh", "-c", wrapper, "sh", binary, status_file },
+  cmd = { "/bin/sh", "-c", wrapper, "sh", binary, status_file, log_file },
   root_dir = dir,
 })
 assert(client_id, "vim.lsp.start returned nil client id")
@@ -84,6 +85,30 @@ if src ~= "picolsp-lsp-hello" then
   fail("unexpected diagnostic source: " .. tostring(src))
 end
 print("NVIM_CHECK_PASS publishDiagnostics")
+
+-- Cancellation path: start a picolsp/sleep request and cancel it. Neovim
+-- suppresses RequestCancelled responses from user callbacks, so verify the
+-- server observed the cancellation via its stderr log.
+local req_ok, req_id = client:request("picolsp/sleep", {}, function() end, bufnr)
+if not req_ok or not req_id then
+  fail("failed to start cancellation request: " .. vim.inspect(req_ok) .. " " .. vim.inspect(req_id))
+end
+client:cancel_request(req_id)
+local function server_log()
+  local lf = io.open(log_file, "r")
+  if not lf then
+    return ""
+  end
+  local content = lf:read("*a") or ""
+  lf:close()
+  return content
+end
+if not vim.wait(2000, function()
+  return server_log():find("picolsp/sleep cancelled", 1, true) ~= nil
+end, 20) then
+  fail("server did not observe cancellation of picolsp/sleep: " .. server_log())
+end
+print("NVIM_CHECK_PASS cancellation")
 
 local shutdown = client:request_sync("shutdown", nil, 3000, bufnr)
 if not shutdown or shutdown.err then

@@ -186,26 +186,63 @@ func (spikeCodec) Unmarshal(data []byte, v any) error {
 	return protocol.Unmarshal(data, v)
 }
 
+// eofNotifyingConn wraps a byte connection and signals eofCh when a read ends
+// with any error (including EOF). jsonrpc2 does not close Conn.Done until all
+// in-flight handlers finish, so the spike needs this signal to notice a peer
+// disconnect while a slow handler is still running.
+type eofNotifyingConn struct {
+	io.ReadWriteCloser
+	eofCh chan struct{}
+	once  sync.Once
+}
+
+func newEOFNotifyingConn(conn io.ReadWriteCloser) *eofNotifyingConn {
+	return &eofNotifyingConn{ReadWriteCloser: conn, eofCh: make(chan struct{})}
+}
+
+func (c *eofNotifyingConn) Read(p []byte) (int, error) {
+	n, err := c.ReadWriteCloser.Read(p)
+	if err != nil {
+		c.once.Do(func() { close(c.eofCh) })
+	}
+	return n, err
+}
+
 // newConnection wires the server over a jsonrpc2 connection. protocol.ServerHandler
 // routes non-standard methods to Server.Request without exposing whether the
 // message was a call or a notification, and jsonrpc2 fails the whole connection
-// when a notification handler returns an error. The wrapper therefore drops
-// errors from notifications (LSP requires unknown notifications to be ignored)
-// while still returning errors for unknown calls.
+// when a notification handler returns an error. The outer wrapper therefore
+// drops errors from all notifications (including malformed $/cancelRequest
+// notifications parsed by protocol.CancelHandler) while still returning errors
+// for calls.
 func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *server) (context.Context, jsonrpc2.Conn, protocol.Client) {
 	conn := jsonrpc2.NewConn(stream, jsonrpc2.WithCodec(spikeCodec{}))
 	client := protocol.ClientDispatcher(conn)
 	ctx = protocol.WithClient(ctx, client)
 
 	base := protocol.ServerHandler(srv, jsonrpc2.MethodNotFoundHandler)
+	cancellable := protocol.CancelHandler(jsonrpc2.AsyncHandler(base))
 	handler := func(ctx context.Context, req *jsonrpc2.Request) (any, error) {
-		result, err := base(ctx, req)
+		var (
+			result any
+			err    error
+		)
+		// Lifecycle methods bypass CancelHandler and run synchronously in wire
+		// order so a shutdown request followed immediately by exit always
+		// records the shutdown before exit computes its status code. Other
+		// requests stay asynchronous and cancellable.
+		switch req.Method() {
+		case "shutdown", "exit":
+			result, err = base(ctx, req)
+		default:
+			result, err = cancellable(ctx, req)
+		}
 		if !req.IsCall() {
 			return nil, nil
 		}
 		return result, err
 	}
-	conn.Go(ctx, protocol.Handlers(handler))
+	conn.Go(ctx, handler)
 	return ctx, conn, client
 }
 
@@ -219,29 +256,44 @@ func run(ctx context.Context, conn io.ReadWriteCloser, logw io.Writer) int {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	stream := jsonrpc2.NewStream(conn)
+	watched := newEOFNotifyingConn(conn)
+	stream := jsonrpc2.NewStream(watched)
 	_, rpcConn, _ := newConnection(runCtx, stream, srv)
+
+	shutdown := func(code int) int {
+		// Cancel request contexts, close the stream without waiting for the
+		// connection's in-flight drain, and let main terminate the process.
+		cancel()
+		_ = stream.Close()
+		return code
+	}
 
 	select {
 	case code := <-srv.exitCh:
 		// LSP requires the server to exit promptly after the exit notification
-		// even if in-flight requests remain or stdin stays open. Cancel request
-		// contexts, close the stream without waiting for the connection's drain,
-		// and let main terminate the process.
-		cancel()
-		_ = stream.Close()
-		return code
+		// even if in-flight requests remain or stdin stays open.
+		return shutdown(code)
 	case <-rpcConn.Done():
 		select {
 		case code := <-srv.exitCh:
-			return code
+			return shutdown(code)
 		default:
 			logger.Printf("connection closed before exit notification")
-			return 1
+			return shutdown(1)
+		}
+	case <-watched.eofCh:
+		// Peer closed stdin/connection. Give an already-queued exit notification
+		// a brief chance to be processed so a normal exit-then-close still maps
+		// to the requested exit code; otherwise exit 1 promptly (cancelling any
+		// in-flight handlers).
+		select {
+		case code := <-srv.exitCh:
+			return shutdown(code)
+		case <-time.After(100 * time.Millisecond):
+			return shutdown(1)
 		}
 	case <-runCtx.Done():
-		_ = stream.Close()
-		return 1
+		return shutdown(1)
 	}
 }
 
