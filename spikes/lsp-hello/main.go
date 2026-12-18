@@ -208,6 +208,43 @@ func (s *readErrorStream) Read(ctx context.Context) (jsonrpc2.Message, int64, er
 	return msg, n, err
 }
 
+// rawFrameStream mirrors jsonrpc2's raw frame extension so readErrorStream
+// preserves batching and the single-decode frame path.
+type rawFrameStream interface {
+	ReadFrame(ctx context.Context) ([]byte, int64, error)
+	WriteFrame(ctx context.Context, data []byte) (int64, error)
+}
+
+func (s *readErrorStream) ReadFrame(ctx context.Context) ([]byte, int64, error) {
+	fs, ok := s.Stream.(rawFrameStream)
+	if !ok {
+		err := fmt.Errorf("stream does not support raw frames")
+		s.once.Do(func() { close(s.errCh) })
+		return nil, 0, err
+	}
+	body, n, err := fs.ReadFrame(ctx)
+	if err != nil {
+		s.once.Do(func() { close(s.errCh) })
+	}
+	return body, n, err
+}
+
+func (s *readErrorStream) WriteFrame(ctx context.Context, data []byte) (int64, error) {
+	fs, ok := s.Stream.(rawFrameStream)
+	if !ok {
+		return 0, fmt.Errorf("stream does not support raw frames")
+	}
+	return fs.WriteFrame(ctx, data)
+}
+
+var standardMethods = func() map[string]struct{} {
+	methods := make(map[string]struct{}, len(protocol.Methods))
+	for _, info := range protocol.Methods {
+		methods[info.Method] = struct{}{}
+	}
+	return methods
+}()
+
 // newConnection wires the server over a jsonrpc2 connection. protocol.ServerHandler
 // routes non-standard methods to Server.Request without exposing whether the
 // message was a call or a notification, and jsonrpc2 fails the whole connection
@@ -249,6 +286,8 @@ func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *server) (co
 		case req.Params() == nil:
 			if method == protocol.MethodInitialized {
 				err = srv.Initialized(ctx, &protocol.InitializedParams{})
+			} else if _, standard := standardMethods[method]; standard {
+				result, err = base(ctx, req)
 			} else {
 				result, err = srv.Request(ctx, method, nil)
 			}

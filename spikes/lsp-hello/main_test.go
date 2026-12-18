@@ -312,6 +312,16 @@ func TestCustomRequestsWithOmittedParams(t *testing.T) {
 		t.Fatalf("unknown request error = %v, want method-not-found JSON-RPC error", err)
 	}
 
+	// Standard methods with omitted params are not custom methods and must not
+	// be misreported as method-not-found.
+	err = protocol.Call(s.rpcCtx, s.conn, protocol.MethodInitialize, nil, &result)
+	if err == nil {
+		t.Fatal("initialize with omitted params returned nil error")
+	}
+	if errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc2.MethodNotFound {
+		t.Fatalf("initialize with omitted params returned method-not-found: %v", err)
+	}
+
 	// A picolsp/sleep notification has no request ID and must be ignored
 	// rather than starting an uncancelable sleep handler.
 	if err := s.conn.Notify(s.rpcCtx, "picolsp/sleep", map[string]any{}); err != nil {
@@ -335,6 +345,28 @@ func TestCustomRequestsWithOmittedParams(t *testing.T) {
 	}
 	waitForLog(t, s.logs, "picolsp/sleep started")
 	waitForLog(t, s.logs, "picolsp/sleep cancelled")
+
+	if err := s.srv.Shutdown(s.rpcCtx); err != nil {
+		t.Fatalf("Shutdown failed: %v", err)
+	}
+	if err := s.srv.Exit(s.rpcCtx); err != nil {
+		t.Fatalf("Exit failed: %v", err)
+	}
+	s.waitExit(t, 0)
+}
+
+func TestInitializedNotificationWithOmittedParams(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s := startSession(t, ctx)
+
+	if _, err := s.srv.Initialize(s.rpcCtx, &protocol.InitializeParams{}); err != nil {
+		t.Fatalf("Initialize failed: %v", err)
+	}
+	if err := s.conn.Notify(s.rpcCtx, protocol.MethodInitialized, nil); err != nil {
+		t.Fatalf("Notify(initialized) failed: %v", err)
+	}
+	waitForLog(t, s.logs, "initialized")
 
 	if err := s.srv.Shutdown(s.rpcCtx); err != nil {
 		t.Fatalf("Shutdown failed: %v", err)
