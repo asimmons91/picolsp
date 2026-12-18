@@ -449,8 +449,8 @@ Phase 0 is done when all of the following hold:
 - [ ] CI baseline green on `main` (`test`, `cross-build`): workflow authored
       at `.github/workflows/ci.yml` (`actions/checkout@v7.0.1`,
       `jdx/mise-action@v5.6.2`); local equivalents pass (`mise run check`,
-      `mise run cross`); remote run on PR #1 (run 50316012620, both jobs
-      green) passed; awaiting the post-merge `main` run to close this item.
+      `mise run cross`); PR #1 CI runs are green for both jobs (including
+      LSP spike tests); awaiting the post-merge `main` run to close this item.
 - [x] `docs/specs/quirks.md` seeded (46 rows across `CHAR-`, `TOK-`, `ID-`,
       `NUM-`, `SYN-`, `INC-`, `CART-`); drafts written and sanity-checked:
       `dialect.md`, `counting.md`, `cart-format.md`; outlines written:
@@ -486,8 +486,9 @@ Phase 0 is done when all of the following hold:
     `picolsp/sleep` → shutdown → exit (exit code 0)
   - Neovim result: pass — Neovim 0.13.0 headless
     `nvim --headless -u NONE -l spikes/lsp-hello/nvim_check.lua /tmp/lsp-hello`:
-    `NVIM_CHECK_PASS initialize/codeLens/publishDiagnostics/shutdown/exit`
-    with the wrapper-verified server exit code `0`
+    `NVIM_CHECK_PASS initialize`, `NVIM_CHECK_PASS codeLens`,
+    `NVIM_CHECK_PASS publishDiagnostics`, `NVIM_CHECK_PASS cancellation`, and
+    `NVIM_CHECK_PASS shutdown/exit (exit code 0)`
   - notes: SDK builds with Go 1.27.5; LSP 3.18 generated surface covers
     planned roadmap features; see `spikes/lsp-hello/README.md`
 - [x] Small spec-level conventions confirmed (fixture layout/manifest schema,

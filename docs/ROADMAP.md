@@ -41,9 +41,9 @@ may be pulled forward or deferred.
 
 **Status:** Implemented (PR #1 open) — bootstrap, foundational spec drafts,
 oracle fixture, and both technical spikes are complete (see
-[`docs/specs/PHASE_0.md`](specs/PHASE_0.md) §10). CI passed remotely on PR #1
-(run 50316012620, `test` + `cross-build`); the post-merge `main` run required
-to mark the phase Stable happens on merge.
+[`docs/specs/PHASE_0.md`](specs/PHASE_0.md) §10). PR #1 CI runs are green for
+`test` (including LSP spike tests) and `cross-build`; the post-merge `main`
+run required to mark the phase Stable happens on merge.
 
 **Goal:** Establish project foundations, settle small project-level choices,
 resolve technical unknowns, and draft the foundational specs so later phases
@@ -153,9 +153,9 @@ are not built on guesses.
   and SBOM tooling to Phase 8 unless adopted earlier as an optional aid.
 
 ### Remaining open items (post-execution)
-- CI baseline: `.github/workflows/ci.yml` (`test`, `cross-build`) passed on
-  PR #1 (run 50316012620) and local `mise run check`/`cross` pass; the first
-  post-merge `main` run occurs on merge.
+- CI baseline: `.github/workflows/ci.yml` (`test`, `cross-build`) passes on
+  PR #1 (including LSP spike tests) and local `mise run check`/`cross` pass;
+  the post-merge `main` run occurs on merge.
 - **LSP spike outcome (resolved):** primary `go.lsp.dev/protocol v1.0.1` +
   `go.lsp.dev/jsonrpc2 v1.0.1` (+ `go.lsp.dev/uri v1.0.1`) accepted; Go test
   client and Neovim 0.13.0 headless client pass; fallback not triggered.
@@ -269,11 +269,11 @@ and exact token/character counters.
 
 ### Remaining open items
 - Empirical probe results to record in the quirk checklist/dialect/counting
-  specs: identifier case/glyph rules; exact character-limit and counting edge
-  cases; disputed token weights and literal rules (compound assignments,
-  exponent literals, sign/literal spacing, incomplete tokens); number
-  parsing edges (e.g. number-adjacent identifiers); grammar acceptance of
-  shorthand variants.
+  specs: identifier case/glyph rules; remaining counting edge cases (effective
+  character limit 65,535 verified by `CHAR-001`); disputed token weights and
+  literal rules (compound assignments, exponent literals, sign/literal
+  spacing, incomplete tokens); number parsing edges (e.g. number-adjacent
+  identifiers); grammar acceptance of shorthand variants.
 - Finalized dialect grammar/construct list and the accept/reject fixture
   matrix derived from those probes.
 - Concrete fixture selection (synthetic set + any permissively licensed real

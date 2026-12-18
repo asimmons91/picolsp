@@ -292,6 +292,43 @@ func TestUnknownNotificationIgnoredAndUnknownRequestRejected(t *testing.T) {
 	s.waitExit(t, 0)
 }
 
+func TestCustomRequestsWithOmittedParams(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s := startSession(t, ctx)
+	s.initialize(t)
+
+	// JSON-RPC allows omitted params; unknown custom requests must still get
+	// method-not-found rather than a parse error from the LSP codec.
+	var result any
+	err := protocol.Call(s.rpcCtx, s.conn, "custom/unknownMethod", nil, &result)
+	if err == nil {
+		t.Fatal("unknown request with omitted params returned nil error, want method not found")
+	}
+	var rpcErr *jsonrpc2.Error
+	if !errors.As(err, &rpcErr) || rpcErr.Code != jsonrpc2.MethodNotFound {
+		t.Fatalf("unknown request error = %v, want method-not-found JSON-RPC error", err)
+	}
+
+	// picolsp/sleep with omitted params must start and remain cancellable.
+	sleepCtx, sleepCancel := context.WithTimeout(s.rpcCtx, 150*time.Millisecond)
+	defer sleepCancel()
+	err = protocol.Call(sleepCtx, s.conn, "picolsp/sleep", nil, &result)
+	if err == nil {
+		t.Fatal("picolsp/sleep with omitted params returned nil error, want cancellation")
+	}
+	waitForLog(t, s.logs, "picolsp/sleep started")
+	waitForLog(t, s.logs, "picolsp/sleep cancelled")
+
+	if err := s.srv.Shutdown(s.rpcCtx); err != nil {
+		t.Fatalf("Shutdown failed: %v", err)
+	}
+	if err := s.srv.Exit(s.rpcCtx); err != nil {
+		t.Fatalf("Exit failed: %v", err)
+	}
+	s.waitExit(t, 0)
+}
+
 func TestMalformedCancelNotificationIgnored(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -401,6 +438,8 @@ func TestPipelinedShutdownThenExitPreservesExitCode(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Close stdin immediately after exit to exercise the EOF/exit grace path.
+	_ = stdin.Close()
 	select {
 	case err := <-waitCh:
 		if err != nil {

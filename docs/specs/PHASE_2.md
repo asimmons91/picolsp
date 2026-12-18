@@ -39,9 +39,10 @@ Phase 2 delivers the first usable PicoLSP server:
   optional custom budget protocol (Phase 7), or release tooling (Phase 8).
 
 **Probe-gated rules:** `#include` grammar and assembly byte semantics
-(`INC-*`), cart tolerance edges (`CART-*`), and character-counting details
-(`CHAR-*`) are pending real PICO-8 probes tracked in
-[quirks.md](quirks.md). Rules below marked `[PROBE: ID-xxx]` are provisional
+(`INC-*`), cart tolerance edges (`CART-*`), and remaining character-counting
+details (`CHAR-*`; `CHAR-001` verified as 65,535) are pending real PICO-8
+probes tracked in [quirks.md](quirks.md). Rules below marked `[PROBE: ID-xxx]`
+are provisional
 and must stay data/fixture-driven so probe results update spec, quirks,
 fixtures, and code together (§10).
 
@@ -364,8 +365,8 @@ include used/limit/overage or path/reason as applicable. Default severities:
   total = `counting.CountTokens(parse.Tokens).Total`; character total =
   `counting.CountChars(flat)`. Both must match oracle fixtures.
 - Fixed limits from the counting/dialect spec for PICO-8 0.2.7: token limit
-  `8192`; character limit = oracle-pinned value (`counting.md`; provisional
-  65,535 pending `CHAR-*`). Not user-configurable.
+  `8192`; character limit `65,535` (oracle-pinned in `counting.md`;
+  `CHAR-001` verified from PICO-8 0.2.7 `INFO`). Not user-configurable.
 - `budget.warningThreshold` (integer percent `1..100`, default `90`; invalid
   → config warning + default). Per metric (`used`, `limit`), integer math:
   1. if `used > limit`: emit `<metric>-limit` (Error default).

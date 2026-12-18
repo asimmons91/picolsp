@@ -287,8 +287,8 @@ this section defines the Phase 1 API and contract.
 - Input: raw flat source bytes; independent of lexing/parsing. Returns an
   integer total (and a helper for per-range aggregation used by Phase 2).
 - Rules live in `counting.md`, pinned by fixtures and `[PROBE: CHAR-*]`:
-  comments/whitespace included; exact effective limit (65,535 vs 65,536);
-  LF/CRLF/bare CR handling; trailing newline; `-->8` markers/tab-name
+  comments/whitespace included; effective limit `65,535` (verified by
+  `CHAR-001`); LF/CRLF/bare CR handling; trailing newline; `-->8` markers/tab-name
   comments; Unicode/P8SCII glyphs counted by PICO-8's rule (bytes vs
   characters); NUL/invalid bytes; include-line replacement/newlines are Phase 2
   assembly concerns, not front-end counting.

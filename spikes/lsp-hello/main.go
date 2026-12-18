@@ -221,21 +221,30 @@ func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *server) (co
 	ctx = protocol.WithClient(ctx, client)
 
 	base := protocol.ServerHandler(srv, jsonrpc2.MethodNotFoundHandler)
-	cancellable := protocol.CancelHandler(jsonrpc2.AsyncHandler(base))
+	// protocol.ServerHandler fails to unmarshal omitted/null params for
+	// non-standard methods before reaching Server.Request, and jsonrpc2 fails
+	// the connection if a notification handler returns an error. Route custom
+	// requests without params directly to Server.Request, keep only the
+	// cancellable picolsp/sleep path asynchronous, and run other requests
+	// synchronously in wire order so responses are written before EOF.
+	asyncSleep := jsonrpc2.AsyncHandler(func(ctx context.Context, req *jsonrpc2.Request) (any, error) {
+		return srv.Request(ctx, req.Method(), nil)
+	})
+	cancellable := protocol.CancelHandler(asyncSleep)
 	handler := func(ctx context.Context, req *jsonrpc2.Request) (any, error) {
 		var (
 			result any
 			err    error
 		)
-		// Lifecycle methods bypass CancelHandler and run synchronously in wire
-		// order so a shutdown request followed immediately by exit always
-		// records the shutdown before exit computes its status code. Other
-		// requests stay asynchronous and cancellable.
-		switch req.Method() {
-		case "shutdown", "exit":
+		switch method := req.Method(); {
+		case method == "shutdown" || method == "exit":
 			result, err = base(ctx, req)
-		default:
+		case method == protocol.MethodCancelRequest || method == "picolsp/sleep":
 			result, err = cancellable(ctx, req)
+		case req.Params() == nil:
+			result, err = srv.Request(ctx, method, nil)
+		default:
+			result, err = base(ctx, req)
 		}
 		if !req.IsCall() {
 			return nil, nil
