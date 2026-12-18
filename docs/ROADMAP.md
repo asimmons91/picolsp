@@ -39,8 +39,10 @@ may be pulled forward or deferred.
 
 ## Phase 0 — Specifications, spikes, and bootstrap
 
-**Status:** Bootstrap decisions recorded (see "Decisions recorded" below);
-execution not yet started.
+**Status:** Implemented — bootstrap, foundational spec drafts, oracle fixture,
+and both technical spikes are complete (see
+[`docs/specs/PHASE_0.md`](specs/PHASE_0.md) §10). CI workflow is authored and
+passes locally; the first remote CI run happens on push/PR.
 
 **Goal:** Establish project foundations, settle small project-level choices,
 resolve technical unknowns, and draft the foundational specs so later phases
@@ -149,13 +151,20 @@ are not built on guesses.
   and link paths are exercised from day one. Defer `golangci-lint`, security,
   and SBOM tooling to Phase 8 unless adopted earlier as an optional aid.
 
-### Remaining open items
-- Spike outcome: whether `go.lsp.dev/protocol` passes the acceptance criteria
-  above (otherwise the fallback is triggered and recorded).
-- Oracle spike outcome: whether a reliable scripted/headless Pico-8 capture
-  path exists (manual capture remains the baseline either way).
-- Empirical outcomes from the quirk probe checklist (findings to record, not
-  pre-decisions).
+### Remaining open items (post-execution)
+- CI baseline remote run: `.github/workflows/ci.yml` (`test`, `cross-build`)
+  must pass on the first pushed PR/main run (local `mise run check` and
+  `mise run cross` pass).
+- **LSP spike outcome (resolved):** primary `go.lsp.dev/protocol v1.0.1` +
+  `go.lsp.dev/jsonrpc2 v1.0.1` (+ `go.lsp.dev/uri v1.0.1`) accepted; Go test
+  client and Neovim 0.13.0 headless client pass; fallback not triggered.
+- **Oracle scripted-capture outcome (resolved):** no reliable headless/CI
+  capture (`pico8 -x` lacks `INFO` output); desktop GUI automation is
+  possible locally but environment-specific; manual `INFO` capture remains
+  the baseline. Fixture `testdata/counting/basic/` captured from PICO-8
+  0.2.7 (`43` tokens, `282` chars, `206` compressed).
+- Empirical outcomes from remaining quirk probe rows (`quirks.md` seeded;
+  rows stay `open` until probed, starting in Phase 1).
 - Per-phase spec readiness assessed against the "good enough" bar as each
   phase begins.
 

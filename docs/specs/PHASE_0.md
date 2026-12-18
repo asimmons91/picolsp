@@ -1,6 +1,7 @@
 # Phase 0 — Specifications, Spikes, and Bootstrap
 
-**Status:** Draft
+**Status:** Implemented (see execution record in §10; CI workflow authored,
+remote run pending first push/PR)
 **Phase:** 0
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -436,27 +437,57 @@ Phase 0 is done when all of the following hold:
 - Binary cart formats (`.p8.png`/`.p8.rom`), asset validation/editing, or
   PICO-8 emulation/runtime features (out of scope).
 
-## 10. Execution record (to fill during Phase 0)
+## 10. Execution record (filled 2026-12-18)
 
-- [ ] Repo bootstrap complete (layout, LICENSE, README, `.gitignore`,
-      `mise` tasks, placeholder `cmd/picolsp`).
-- [ ] CI baseline green (`test`, `cross-build`).
-- [ ] `docs/specs/quirks.md` seeded; dialect/counting/cart-format drafts and
-      outline specs written and sanity-checked.
-- [ ] Oracle fixture captured:
-  - fixture slug/path:
-  - PICO-8 build/platform:
-  - raw `INFO` captured: yes/no
-- [ ] Scripted-capture spike investigated:
-  - feasible: yes/no/partial
-  - notes/commands:
-- [ ] LSP stack spike result:
-  - primary/fallback:
-  - dependency versions:
-  - test client result:
-  - Neovim result:
-  - notes:
-- [ ] Small spec-level conventions confirmed/changed (fixture layout/manifest
-      schema, quirk checklist columns/prefixes, mise task names, spike
-      location, LICENSE copyright line).
-- [ ] Remaining Phase 0 follow-ups recorded in `ROADMAP.md`.
+- [x] Repo bootstrap complete: `go.mod` (module
+      `github.com/asimmons91/picolsp`), `LICENSE` (MIT, copyright
+      `PicoLSP contributors`), `README.md`, `.gitignore`, `mise.toml` tasks
+      (`build`, `test`, `race`, `vet`, `fmt`, `fmt-check`, `check`, `cross`),
+      placeholder `cmd/picolsp` + `internal/version`, `editors/README.md`,
+      `testdata/README.md` + category dirs.
+- [ ] CI baseline green (`test`, `cross-build`): workflow authored at
+      `.github/workflows/ci.yml` (`actions/checkout@v7.0.1`,
+      `jdx/mise-action@v5.6.2`); local equivalents pass (`mise run check`,
+      `mise run cross`); first remote run requires pushing the branch/PR.
+- [x] `docs/specs/quirks.md` seeded (45 rows across `CHAR-`, `TOK-`, `ID-`,
+      `NUM-`, `SYN-`, `INC-`, `CART-`); drafts written and sanity-checked:
+      `dialect.md`, `counting.md`, `cart-format.md`; outlines written:
+      `config.md`, `types.md`, `workspace.md`, `formatting.md`,
+      `docs/PROTOCOL.md`.
+- [x] Oracle fixture captured:
+  - fixture slug/path: `testdata/counting/basic/`
+  - PICO-8 build/platform: `0.2.7` (desktop build displayed as PICO-8 0.2.7,
+    no letter suffix) / `linux-amd64`
+  - raw `INFO` captured: yes — `file: main.p8`, `tokens: 43 / 8192`,
+    `chars: 282 / 65535`, `compressed: 206 / 15616` (recorded in
+    `meta.json` with provenance/notes; includes `lib.lua`, one `-->8` tab,
+    comments, shorthand `if`, `!=`, compound assignment, and `?`)
+- [x] Scripted-capture spike investigated:
+  - feasible: partial (desktop GUI automation only; no headless/CI capture)
+  - notes/commands: `pico8 -x <cart.p8>` runs carts headlessly and captures
+    `printh()` on stdout, but does not expose `INFO` counts and `info()`
+    prints nothing to stdout. A desktop session (Wayland/XWayland) can be
+    automated with `display=:0`, `SDL_VIDEODRIVER=x11`, virtual keyboard via
+    `ydotoold`/`ydotool` (`load main.p8`, then `info`), and reading the
+    PICO-8 window via XGetImage; this is environment-specific and not
+    CI-friendly. Manual `INFO` capture remains the documented baseline.
+- [x] LSP stack spike result:
+  - primary/fallback: primary **accepted**; fallback not triggered
+  - dependency versions: `go.lsp.dev/protocol v1.0.1`,
+    `go.lsp.dev/jsonrpc2 v1.0.1`, `go.lsp.dev/uri v1.0.1`,
+    `github.com/go-json-experiment/json
+    v0.0.0-20260623181947-01eb4420fa68` (indirect) in
+    `spikes/lsp-hello/go.mod`
+  - test client result: pass — `go test -race ./...` and `go vet ./...` in
+    `spikes/lsp-hello`; in-process `net.Pipe` test covers initialize →
+    initialized → didOpen → publishDiagnostics → codeLens → cancelled
+    `picolsp/sleep` → shutdown → exit (exit code 0)
+  - Neovim result: pass — Neovim 0.13.0 headless
+    `nvim --headless -u NONE -l spikes/lsp-hello/nvim_check.lua /tmp/lsp-hello`:
+    `NVIM_CHECK_PASS initialize/codeLens/publishDiagnostics/shutdown/exit`
+  - notes: SDK builds with Go 1.27.5; LSP 3.18 generated surface covers
+    planned roadmap features; see `spikes/lsp-hello/README.md`
+- [x] Small spec-level conventions confirmed (fixture layout/manifest schema,
+      quirk checklist columns/prefixes, mise task names, spike location,
+      LICENSE copyright line `PicoLSP contributors`).
+- [x] Remaining Phase 0 follow-ups recorded in `ROADMAP.md`.

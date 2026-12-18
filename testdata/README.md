@@ -1,0 +1,23 @@
+# Test fixtures
+
+Each fixture lives in its own directory:
+
+```text
+testdata/<category>/<slug>/
+  main.p8        # cart fixture entry point (or main.lua for standalone code)
+  ...            # optional included files, at relative paths
+  meta.json      # fixture manifest (schema v1)
+```
+
+- Categories: `counting/`, `carts/`, `parser/`, `includes/` (later phases add
+  more).
+- `<slug>` is lowercase kebab-case and unique within its category; `name` in
+  `meta.json` matches the slug.
+- Synthetic fixtures are original works under the repository MIT license.
+  Third-party fixtures are only committed when their license permits
+  redistribution and provenance (`author`, `url`, `license`) is recorded.
+- Oracle counts come from official desktop PICO-8 0.2.7 running `INFO` on the
+  saved fixture; `expected.rawInfo` stores the captured output verbatim and
+  `pico8.build`/`pico8.platform` record the capture environment. See
+  [`docs/specs/PHASE_0.md`](../docs/specs/PHASE_0.md) §6 for the full manifest
+  schema and capture procedure.
