@@ -18,7 +18,9 @@ rules, planned diagnostics, and open probes.
 
 - PICO-8 0.2.7 manual — Loading and Saving (`.p8` text vs `.p8.png`/`.p8.rom`),
   Using an External Text Editor, Program Structure (`#INCLUDE`), Code Tabs
-  (tabs concatenated into one program).
+  (tabs concatenated into one program); changelog v0.2.4c (`__meta:*__`
+  sections). Observed PICO-8 0.2.7 binary/output handling `__change_mask__`
+  and `__meta:*__` as section delimiters.
 - P8 file format references (community cross-check): PICO-8 wiki
   `P8FileFormat`; pico8parse `README-pico8parse.md` (header/section parsing
   tolerance).
@@ -44,9 +46,11 @@ rules, planned diagnostics, and open probes.
 
 - Recognized delimiter prefixes at column 0 on their own line:
   `__lua__`, `__gfx__`, `__gff__`, `__label__`, `__map__`, `__sfx__`,
-  `__music__`. Trailing characters on a delimiter line are discarded from
-  content (preserved bytes). Payload runs from after the delimiter line's
-  newline to the start of the next recognized delimiter line or EOF.
+  `__music__`, `__change_mask__`, and `__meta:<key>__` metadata sections
+  (PICO-8 0.2.4+; e.g. `__meta:title__`). Trailing characters on a delimiter
+  line are discarded from content (preserved bytes). Payload runs from after
+  the delimiter line's newline to the start of the next recognized delimiter
+  line or EOF.
 - Order/repetition/omission are preserved tolerantly (pico8parse/P8 wiki;
   probe `CART-002`). Unknown `__foo__` lines are not delimiters (they remain
   code inside `__lua__` or opaque payload elsewhere).

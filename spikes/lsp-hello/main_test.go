@@ -63,14 +63,15 @@ func waitForLog(t *testing.T, logs *lockedBuffer, substr string) {
 }
 
 type session struct {
-	ctx       context.Context
-	client    *testClient
-	rpcCtx    context.Context
-	conn      jsonrpc2.Conn
-	srv       protocol.Server
-	logs      *lockedBuffer
-	done      chan int
-	closeConn func()
+	ctx        context.Context
+	client     *testClient
+	clientConn net.Conn
+	rpcCtx     context.Context
+	conn       jsonrpc2.Conn
+	srv        protocol.Server
+	logs       *lockedBuffer
+	done       chan int
+	closeConn  func()
 }
 
 func startSession(t *testing.T, ctx context.Context) *session {
@@ -85,13 +86,14 @@ func startSession(t *testing.T, ctx context.Context) *session {
 	client := &testClient{diagCh: make(chan *protocol.PublishDiagnosticsParams, 1)}
 	rpcCtx, conn, srv := protocol.NewClient(ctx, client, jsonrpc2.NewStream(clientConn))
 	s := &session{
-		ctx:    ctx,
-		client: client,
-		rpcCtx: rpcCtx,
-		conn:   conn,
-		srv:    srv,
-		logs:   logs,
-		done:   done,
+		ctx:        ctx,
+		client:     client,
+		clientConn: clientConn,
+		rpcCtx:     rpcCtx,
+		conn:       conn,
+		srv:        srv,
+		logs:       logs,
+		done:       done,
 		closeConn: func() {
 			_ = clientConn.Close()
 			_ = conn.Close()
@@ -310,6 +312,20 @@ func TestCustomRequestsWithOmittedParams(t *testing.T) {
 		t.Fatalf("unknown request error = %v, want method-not-found JSON-RPC error", err)
 	}
 
+	// A picolsp/sleep notification has no request ID and must be ignored
+	// rather than starting an uncancelable sleep handler.
+	if err := s.conn.Notify(s.rpcCtx, "picolsp/sleep", map[string]any{}); err != nil {
+		t.Fatalf("Notify(picolsp/sleep) failed: %v", err)
+	}
+	if _, err := s.srv.CodeLens(s.rpcCtx, &protocol.CodeLensParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.File("/tmp/main.p8")},
+	}); err != nil {
+		t.Fatalf("connection failed after picolsp/sleep notification: %v", err)
+	}
+	if strings.Contains(s.logs.String(), "picolsp/sleep started") {
+		t.Fatalf("picolsp/sleep notification started a handler; logs:\n%s", s.logs.String())
+	}
+
 	// picolsp/sleep with omitted params must start and remain cancellable.
 	sleepCtx, sleepCancel := context.WithTimeout(s.rpcCtx, 150*time.Millisecond)
 	defer sleepCancel()
@@ -351,6 +367,34 @@ func TestMalformedCancelNotificationIgnored(t *testing.T) {
 		t.Fatalf("Exit failed: %v", err)
 	}
 	s.waitExit(t, 0)
+}
+
+func TestMalformedFrameWithInFlightRequestExitsPromptly(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s := startSession(t, ctx)
+	s.initialize(t)
+
+	callDone := make(chan error, 1)
+	go func() {
+		var result any
+		callDone <- protocol.Call(context.Background(), s.conn, "picolsp/sleep", map[string]any{}, &result)
+	}()
+	waitForLog(t, s.logs, "picolsp/sleep started")
+
+	start := time.Now()
+	if _, err := s.clientConn.Write([]byte("BadHeader\r\n\r\n")); err != nil {
+		t.Fatalf("writing malformed frame: %v", err)
+	}
+	s.waitExit(t, 1)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("exit after malformed frame took %v, want prompt exit", elapsed)
+	}
+	select {
+	case <-callDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight call did not unblock after malformed frame")
+	}
 }
 
 func TestEOFWithInFlightRequestReturnsOnePromptly(t *testing.T) {
@@ -400,7 +444,7 @@ func TestPipelinedShutdownThenExitPreservesExitCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var stderr bytes.Buffer
+	var stderr lockedBuffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -560,7 +604,7 @@ func TestStdioProcessExitsAfterExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd.Stdout = stdoutW
-	var stderr bytes.Buffer
+	var stderr lockedBuffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

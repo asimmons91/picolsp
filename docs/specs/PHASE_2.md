@@ -112,11 +112,12 @@ contracts are normative):
   otherwise ignored. The header `version` is a cart-format version, not the
   PICO-8 release version. Lines before the first recognized section delimiter
   are ignored (not code, preserved but unused).
-- **Section delimiters** (recognized when a line starts with one of these exact
-  tokens at column 0; any trailing characters on that line are discarded/
-  preserved as part of the delimiter line, not content):
+- **Section delimiters** (recognized when a line starts at column 0 with one
+  of these tokens/prefixes; any trailing characters on that line are
+  discarded/preserved as part of the delimiter line, not content):
   `__lua__`, `__gfx__`, `__gff__`, `__label__`, `__map__`, `__sfx__`,
-  `__music__`. Sections may appear in any order, repeated, or omitted; all are
+  `__music__`, `__change_mask__`, `__meta:<key>__` (metadata sections,
+  PICO-8 0.2.4+). Sections may appear in any order, repeated, or omitted; all are
   preserved in order. A section's payload is the exact byte range from after
   its delimiter line's newline to the start of the next recognized delimiter
   line or EOF. Unknown `__foo__` lines are not section delimiters (they stay

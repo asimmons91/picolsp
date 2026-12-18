@@ -186,26 +186,26 @@ func (spikeCodec) Unmarshal(data []byte, v any) error {
 	return protocol.Unmarshal(data, v)
 }
 
-// eofNotifyingConn wraps a byte connection and signals eofCh when a read ends
-// with any error (including EOF). jsonrpc2 does not close Conn.Done until all
-// in-flight handlers finish, so the spike needs this signal to notice a peer
-// disconnect while a slow handler is still running.
-type eofNotifyingConn struct {
-	io.ReadWriteCloser
-	eofCh chan struct{}
+// readErrorStream wraps a jsonrpc2 stream and signals errCh when a frame read
+// fails for any reason (EOF, malformed header, or decode error). jsonrpc2 does
+// not close Conn.Done until all in-flight handlers finish, so the spike needs
+// this signal to notice a stopped reader while a slow handler is still running.
+type readErrorStream struct {
+	jsonrpc2.Stream
+	errCh chan struct{}
 	once  sync.Once
 }
 
-func newEOFNotifyingConn(conn io.ReadWriteCloser) *eofNotifyingConn {
-	return &eofNotifyingConn{ReadWriteCloser: conn, eofCh: make(chan struct{})}
+func newReadErrorStream(stream jsonrpc2.Stream) *readErrorStream {
+	return &readErrorStream{Stream: stream, errCh: make(chan struct{})}
 }
 
-func (c *eofNotifyingConn) Read(p []byte) (int, error) {
-	n, err := c.ReadWriteCloser.Read(p)
+func (s *readErrorStream) Read(ctx context.Context) (jsonrpc2.Message, int64, error) {
+	msg, n, err := s.Stream.Read(ctx)
 	if err != nil {
-		c.once.Do(func() { close(c.eofCh) })
+		s.once.Do(func() { close(s.errCh) })
 	}
-	return n, err
+	return msg, n, err
 }
 
 // newConnection wires the server over a jsonrpc2 connection. protocol.ServerHandler
@@ -239,10 +239,19 @@ func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *server) (co
 		switch method := req.Method(); {
 		case method == "shutdown" || method == "exit":
 			result, err = base(ctx, req)
-		case method == protocol.MethodCancelRequest || method == "picolsp/sleep":
+		case method == protocol.MethodCancelRequest:
+			result, err = cancellable(ctx, req)
+		case method == "picolsp/sleep":
+			if !req.IsCall() {
+				return nil, nil
+			}
 			result, err = cancellable(ctx, req)
 		case req.Params() == nil:
-			result, err = srv.Request(ctx, method, nil)
+			if method == protocol.MethodInitialized {
+				err = srv.Initialized(ctx, &protocol.InitializedParams{})
+			} else {
+				result, err = srv.Request(ctx, method, nil)
+			}
 		default:
 			result, err = base(ctx, req)
 		}
@@ -265,8 +274,7 @@ func run(ctx context.Context, conn io.ReadWriteCloser, logw io.Writer) int {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	watched := newEOFNotifyingConn(conn)
-	stream := jsonrpc2.NewStream(watched)
+	stream := newReadErrorStream(jsonrpc2.NewStream(conn))
 	_, rpcConn, _ := newConnection(runCtx, stream, srv)
 
 	shutdown := func(code int) int {
@@ -290,11 +298,11 @@ func run(ctx context.Context, conn io.ReadWriteCloser, logw io.Writer) int {
 			logger.Printf("connection closed before exit notification")
 			return shutdown(1)
 		}
-	case <-watched.eofCh:
-		// Peer closed stdin/connection. Give an already-queued exit notification
-		// a brief chance to be processed so a normal exit-then-close still maps
-		// to the requested exit code; otherwise exit 1 promptly (cancelling any
-		// in-flight handlers).
+	case <-stream.errCh:
+		// The peer closed stdin/connection or sent an unreadable frame. Give an
+		// already-queued exit notification a brief chance to be processed so a
+		// normal exit-then-close still maps to the requested exit code; otherwise
+		// exit 1 promptly (cancelling any in-flight handlers).
 		select {
 		case code := <-srv.exitCh:
 			return shutdown(code)
