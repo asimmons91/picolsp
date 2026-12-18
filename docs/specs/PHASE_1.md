@@ -1,0 +1,423 @@
+# Phase 1 — PICO-8 Language Front End
+
+**Status:** Draft (probe-gated rules are marked with quirk IDs)
+**Phase:** 1
+**Target PICO-8 version:** 0.2.7
+**Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
+[PHASE_0.md](PHASE_0.md), [quirks.md](quirks.md), [dialect.md](dialect.md),
+[counting.md](counting.md), [cart-format.md](cart-format.md)
+
+## 1. Purpose and scope
+
+Phase 1 delivers the pure-Go PICO-8 language front end:
+
+- a lexer that turns flat source bytes into a lossless token/trivia stream;
+- a lossless concrete syntax tree (CST) and error-tolerant parser for the
+  PICO-8 0.2.7 dialect (native z8lua-modeled grammar, no preprocessor
+  emulation, no desugaring in the tree);
+- exact token and character counting APIs driven by the counting rules and
+  oracle fixtures;
+- the Phase 1 `picolsp tokens` CLI over flat code text;
+- conformance fixtures, unit tests, fuzz targets, and benchmarks.
+
+**Boundary with Phase 2:** the front end consumes a flat source buffer
+(`[]byte`) and produces flat byte offsets only. It has no filesystem, cart,
+`#include`, tab-assembly, or LSP knowledge. Phase 2 builds the assembled buffer
+(concatenating tabs, replacing `#include` lines), owns the source map back to
+real files/tabs, and maps LSP positions. `-->8` lines are ordinary line-comment
+trivia here; `#include` directives are not handled by the front end (the
+assembler removes/replaces them before lexing; raw `#include` text in a flat
+unit is just code tokens `#` + `include`).
+
+**Probe-gated rules:** several exact rules are pending real PICO-8 probes
+tracked in [quirks.md](quirks.md) (`CHAR-*`, `TOK-*`, `ID-*`, `NUM-*`,
+`SYN-*`). This spec records provisional rules with explicit markers
+`[PROBE: ID-xxx]`. Implementation must keep those rules in data tables/fixture
+tests so probe results update the spec, quirks checklist, fixtures, and code
+together (see §9). Rules needed for Phase 1 exit must be probe-verified before
+being marked `provisional`/`stable`; unresolved probes must not affect exit
+criteria.
+
+## 2. Package layout and API contract
+
+### 2.1 Packages
+
+Flat packages under `internal/` (no public library stability promise beyond
+the binary; no third-party dependencies):
+
+- `internal/source` — `Span{Start, End int}` (flat byte offsets, half-open
+  `[Start, End)`), small helpers for line/column or slicing if needed.
+- `internal/lexer` — token kinds, `Token`, trivia handling, `Lex(src []byte)`.
+- `internal/parser` — CST node kinds, `Parse(src []byte) *Tree`, diagnostics,
+  recovery, helper accessors.
+- `internal/counting` — token and character counting APIs and rule tables.
+- `cmd/picolsp` — CLI wiring (`tokens` implemented here; `version` updated;
+  `check` remains reserved).
+
+### 2.2 Core API guarantees
+
+- **Lossless:** the token stream (including trivia) covers every byte of the
+  input exactly once, in order: concatenating token texts reproduces `src`
+  byte-for-byte. Empty input yields an empty/zero-length stream and valid tree.
+- **Byte-faithful:** tokens store raw source bytes (or exact substring spans);
+  no case folding, newline normalization, or unicode decoding mutates text.
+  Invalid UTF-8 and NUL bytes are preserved and never panic.
+- **Stateless and concurrent:** `Lex`, `Parse`, and counting functions do not
+  mutate package globals and are safe for concurrent use. No panics on any
+  input (fuzz invariant).
+- **CST:** `Tree` contains the token stream (or indexes into it), the root
+  node covering the full source span `[0, len(src))`, typed node kinds,
+  diagnostics, and helpers for traversing children/tokens, finding the
+  narrowest node at a byte offset, and testing whether a position is inside an
+  error region.
+- **Counting is separate from parsing:** token/character counting APIs accept
+  the token stream or raw bytes directly and work on incomplete/ill-formed
+  input independently of parse success. Token counting returns per-token
+  contributions with spans (for Phase 2 attribution).
+- **Stateless front end:** no LSP types, no config, no file I/O. Positions are
+  flat byte offsets; LSP line/UTF-16/UTF-8 position conversion belongs to
+  Phase 2.
+
+## 3. Lexical specification
+
+### 3.1 Token/trivia stream
+
+- The stream contains **significant tokens** and **trivia tokens** in source
+  order. Trivia kinds: horizontal whitespace, newline (raw line-ending bytes
+  preserved), line comments, long comments, doc-line-comment flag.
+- Newlines are distinct trivia tokens (not merged with horizontal whitespace)
+  so the parser can enforce line-bounded shorthand rules and statement
+  boundaries; raw `\n`, `\r\n`, `\r` bytes are preserved exactly.
+- Comments: `-- ...` line comments, `// ...` line comments (PICO-8/C++ style),
+  and long comments `--[[ ... ]]` / `--[=[ ... ]=]` (Lua long-bracket levels).
+  A line comment whose text begins with `---` (three dashes, not
+  `----`/long comment) is marked `Doc` (used by Phase 3/4 LuaCATS scanning);
+  all comments stay trivia and are preserved verbatim.
+- `-->8` tab markers are ordinary line-comment trivia (no special token kind).
+- No comment/trivia token contributes tokens; character counting counts them
+  per `counting.md`.
+
+### 3.2 Significant token kinds
+
+- **Keywords (Lua 5.2 set):** `and break do else elseif end false for function
+  goto if in local nil not or repeat return then true until while`. Keyword
+  recognition uses the identifier/case normalization rule confirmed by
+  `[PROBE: ID-*]`; raw token text is always preserved (provisional: recognize
+  lowercase spellings per manual/z8lua and keep keyword classification rules
+  data-driven).
+- **Identifiers:** raw name tokens. Provisional lexer class follows z8lua's
+  character classes; exact treatment of uppercase/mixed case and non-ASCII/
+  P8SCII glyph characters in identifiers is `[PROBE: ID-*]`. The lexer must
+  preserve raw spelling and never normalize token text.
+- **Literals:** `nil`, `true`, `false` (keywords/literals), numeric literals
+  (see §3.3), short strings (`'...'`, `"..."`), long strings
+  (`[[...]]`/`[=[...]=]`). String escape handling/validation follows the
+  dialect spec (`dialect.md`); P8SCII escapes (`\*`, `\+`, `\-`, `\|`, `\#`,
+  `\^`, `\a`, `\v`, `\f`, etc.) are preserved inside raw string tokens.
+  Unterminated strings/long strings produce lexical error diagnostics and an
+  error token spanning to EOF/line end without panicking.
+- **Operators and punctuation** (maximal-munch; compound operators are single
+  tokens):
+  - arithmetic/misc: `+ - * / % \ ^ # ..`
+  - unary/binary memory and bitwise: `@ % $ ~ ^^ & | << >> >>> <<> >><`
+  - comparison: `== ~= != < <= > >=`
+  - assignment: `=` and compound assignments `+= -= *= /= %= \= ^= ..= &=
+    |= ^^= <<= >>= >>>= <<>= >><=`
+  - brackets/delimiters: `( ) [ ] { }`
+  - punctuation: `, ; : :: . ...`
+  - print shorthand: `?` (dedicated token `Question`/`PrintShorthand`)
+  - `%` is one token used as both unary peek2 and binary modulo; `~` is one
+    token used as unary bnot and binary xor; resolution is in the parser.
+- **Unknown bytes:** any byte sequence not forming a valid token becomes an
+  error token consuming at least one byte (exact byte extent deterministic;
+  never infinite-loop), with a lexical diagnostic.
+- **`#include`:** not recognized lexically; `#` is the length operator token.
+- The complete operator/precedence/keyword table is mirrored in
+  `dialect.md`; changes there must update lexer tables and fixtures.
+
+### 3.3 Numeric literals
+
+Provisional forms (confirmed/refined by `[PROBE: NUM-*]`):
+
+- decimal integers and fractions (digits, optional fractional part; leading-dot
+  forms per dialect spec probe);
+- hexadecimal literals `0x...` with optional fractional part (`0x11.4000`);
+- binary literals `0b...` with optional fractional part (`0b1001.1`);
+- exponent literals (`1e-1`) are **not accepted** unless probes show otherwise
+  (`[PROBE: NUM-*]`); if unsupported, `1e-1` tokenizes as number `1` followed
+  by identifier `e` and `-`/`1` per maximal munch;
+- a unary sign (`-`, `~`) is always a separate operator token (never folded in
+  the lexer); counting folding is a counting-pass concern (§5.1);
+- number followed immediately by an identifier (`a=1b=2`) is tokenized as
+  number `1` then identifier `b` (PICO-8 changelog behavior; pin with
+  `[PROBE: NUM-*]`);
+- malformed numeric forms produce an error token/diagnostic per lexical rules
+  but preserve bytes.
+
+The dialect spec owns exact literal syntax; lexer tests and fixtures cover
+every form.
+
+## 4. Grammar, CST, and diagnostics
+
+### 4.1 Grammar
+
+Normative reference: PICO-8 0.2.7's z8lua grammar (PICO-8 0.2.6+ has no regex
+preprocessor) plus Lua 5.2 constructs. `dialect.md` holds the full grammar and
+accept/reject fixture matrix; unresolved acceptance edges are `[PROBE: SYN-*]`.
+
+Constructs that must be represented with original tokens in the CST (no
+desugaring):
+
+- Standard Lua 5.2: chunks/blocks; local/global assignments (including
+  multiple targets/values); function declarations/expressions, `local
+  function`, methods (`function t:m()`), varargs, parameters; calls including
+  method calls, call-string/call-table syntax (`f"x"`, `f{...}`); table
+  constructors (list/record/mixed); indexing/dot access; `if`/`elseif`/
+  `else`/`end`; `while`/`do`/`end`; numeric and generic `for`; `repeat`/
+  `until`; `do` blocks; `return`; `break`; `goto`/labels `::name::`;
+  parenthesized expressions; literals; unary/binary expressions.
+- PICO-8 extensions: `!=` (not equal), compound assignments, bitwise/
+  rotation/logical-shift/floor-division operators, unary `@`/`%`/`$` memory
+  operators, binary/hex fractional literals, `//` comments, single-line
+  `if (cond) ...` and `while (cond) ...` shorthands (line-bounded, optional
+  `do` in place of `then` since 0.2.6), `?` print shorthand statement
+  (placement/line rules per probes), assignment operators on one line, etc.
+- **Shorthand AST/CST nodes preserve original syntax**:
+  - `ShorthandIfStmt` / `ShorthandWhileStmt`: parenthesized condition, body
+    statements on the same line, line boundary ends the construct; `else`
+    attachment/line rules follow `[PROBE: SYN-*]`; optional `do` variant.
+  - `PrintShorthandStmt` for `? expr` (desugars semantically to a print call
+    in the dialect spec/helpers only).
+  - Compound assignment nodes record the operator token; helpers may expose
+    equivalent expanded semantics; the tree itself keeps original tokens.
+- **Precedence/associativity** mirror PICO-8's Lua-derived table (from lowest
+  to highest): `or`; `and`; comparisons (`== ~= != < <= > >=`); bitwise or
+  `|`; bitwise xor `~`/`^^`; bitwise and `&`; shifts/rotates (`<< >> >>> <<>
+  >><`); concat `..` (right-assoc); add/sub `+ -`; mul/div/mod/floor-div
+  `* / % \`; unary `not # - ~ @ % $`; power `^` (right-assoc); postfix
+  call/index/member. Verify against manual/z8lua and encode parser table; table
+  changes require precedence tests.
+- **`#include` / tabs:** not grammar productions here; see §1 boundary.
+
+### 4.2 CST shape
+
+- Typed node kinds covering blocks, statements, expressions, names/literals,
+  table fields, function params, error nodes; every node has a `Span` covering
+  its tokens/children; nodes expose child nodes and token access.
+- Error nodes (`ErrorNode`) wrap skipped/expected tokens for recovery; virtual
+  missing tokens (inserted expectations) are represented without inventing
+  source bytes (zero-length markers). No source bytes are added/removed.
+- Tree invariants: root span equals `[0, len(src))`; child spans are ordered
+  and within parent; token ranges partition input; traversal helpers never
+  panic.
+- Implementation is a plain slice-based tree in pure Go (no persistent
+  red-green/rowan runtime, no incremental reparsing). Phase 2+ analyses consume
+  the CST/tokens; full reparse per change is expected.
+
+### 4.3 Error recovery and diagnostics
+
+- **Recovery:** recursive-descent/Pratt parser with explicit synchronization
+  sets:
+  - statement-level recovery syncs at statement boundaries (`;`, newlines
+    before statement-starting keywords, block delimiters `end`/`else`/
+    `elseif`/`until`, next top-level statement starter);
+  - block-level recovery inserts zero-length missing `end` markers when
+    needed to close constructs at EOF/outer block boundaries;
+  - expression-level recovery syncs at `,`, `;`, `)`, `]`, `}`, newline/block
+    boundaries, or next binary operator where safe;
+  - every recovery step consumes at least one token or closes a construct
+    (guaranteed progress, no infinite loops); EOF wraps remaining constructs
+    and stops.
+- **Diagnostics:**
+  - Severity **Error**; stable diagnostic code `syntax-error` (message text
+    describes expected/found token; exact wording finalized in implementation
+    tests, not oracle-dependent). Lexical errors (unterminated string/long
+    comment, invalid character, malformed number) also use code
+    `syntax-error` with clear messages.
+  - Emit diagnostics only from explicit rejection points that are **verified
+    PICO-8 0.2.7 rejections** (encoded as parser rejection rules tied to
+    accept/reject fixtures/quirk IDs). The parser accepts a tolerant superset
+    for recovery; recovery nodes/missing tokens never themselves emit
+    diagnostics; uncertain shorthand/syntax edges are accepted until probes
+    settle them.
+  - `syntax-error` is on by default (per Phase 1/6 decisions); budget warnings
+    and other diagnostics arrive in Phase 2+.
+  - **Cascade control:** at most one diagnostic per recovered statement unless
+    the next error is clearly independent; suppress diagnostics within/at the
+    boundary of an error node region; expose `InErrorRegion(offset)` for later
+    phases so analyses/type checking can suppress dependent diagnostics.
+  - Spans: point at the offending token (start..end); for missing-token errors
+    use a zero-width span at the insertion point. All spans are flat byte
+    offsets within `[0, len(src)]`.
+  - Incomplete input is normal editor input: produce a valid prefix + minimal
+    useful diagnostics, always defined counts, never panic.
+
+## 5. Token and character counting
+
+Counting rules are owned by `counting.md` and verified against oracle fixtures;
+this section defines the Phase 1 API and contract.
+
+### 5.1 Token counting
+
+- Input: lexer token stream (trivia included or filtered consistently) and
+  source bytes as needed for spans. Works on incomplete/error-containing token
+  streams; independent of parser diagnostics.
+- Output: total token count plus per-significant-token contributions
+  (`TokenContribution{Span, TokenIndex, Count int}`; trivia contributes zero
+  and may be excluded from contributions) so Phase 2 can attribute totals to
+  tabs/included files. Counts are non-negative integers.
+- Rules are table-driven by token kind/context per `counting.md`. Known rules
+  from the manual/wiki (probe-verified before `provisional`):
+  - count identifiers, literals, operators (weights per table), opening
+    brackets `( [ {`, keywords except `local` and `end`;
+  - strings of any length = 1; `local`/`end` = 0; commas, semicolons, periods,
+    colons, `::`, closing brackets `) ] }` = 0; comments/whitespace = 0;
+  - unary `-`/`~` applied to a numeric literal folds into the literal token
+    cost (contextual rule in the counting pass, not the lexer);
+  - `[PROBE: TOK-*]` entries that must be pinned by fixtures include:
+    compound-assignment weight (one vs two tokens), `?` shorthand weight,
+    whether whitespace between unary sign and number affects folding,
+    exponent/negative/complement literal cases, and counting of
+    incomplete/unterminated tokens. Until probed, the rule table carries
+    explicit probe-linked placeholders and fixtures; no silent assumptions.
+- Counting pass never consults parse trees or diagnostics.
+
+### 5.2 Character counting
+
+- Input: raw flat source bytes; independent of lexing/parsing. Returns an
+  integer total (and a helper for per-range aggregation used by Phase 2).
+- Rules live in `counting.md`, pinned by fixtures and `[PROBE: CHAR-*]`:
+  comments/whitespace included; exact effective limit (65,535 vs 65,536);
+  LF/CRLF/bare CR handling; trailing newline; `-->8` markers/tab-name
+  comments; Unicode/P8SCII glyphs counted by PICO-8's rule (bytes vs
+  characters); NUL/invalid bytes; include-line replacement/newlines are Phase 2
+  assembly concerns, not front-end counting.
+- Char counting operates on the exact flat bytes Phase 2 feeds in; no
+  normalization.
+
+## 6. `picolsp tokens` CLI (Phase 1)
+
+- Scope: flat PICO-8 code text only. `.p8`, `.p8.png`, `.p8.rom` arguments are
+  rejected with a clear error telling the user cart-aware counting arrives in
+  Phase 2 (prevents misleading counts on raw cart files).
+- Usage: `picolsp tokens [--json] <path...>`; `-` reads a single flat code
+  stream from stdin (human output labels it `-`). Multiple paths allowed;
+  files are independent flat units (no includes/cart aggregation yet).
+- Human output (one line per input file):
+  `<path>: <tokens> tokens, <chars> chars`
+  (then a totals line when multiple files? **Yes:** print a final
+  `total: ...` line only when more than one path is given).
+- `--json` output (schema v1):
+  ```json
+  {
+    "schemaVersion": 1,
+    "files": [
+      {"path": "a.lua", "tokens": 123, "chars": 456}
+    ],
+    "total": {"tokens": 123, "chars": 456}
+  }
+  ```
+  On per-file read failure in JSON mode: include `"error": "message"` for that
+  entry and exit non-zero after processing others.
+- Exit codes: 0 when all inputs processed; 1 on I/O/usage errors. (Limit
+  warnings/errors are Phase 2 diagnostics, not Phase 1 CLI exit codes.)
+- `picolsp check` remains a reserved placeholder in Phase 1.
+
+## 7. Fixtures, tests, fuzzing, benchmarks
+
+### 7.1 Flat-code fixtures (Phase 1)
+
+- `testdata/counting/<slug>/` and `testdata/parser/<slug>/` use flat code entry
+  `main.lua` plus Phase 0 `meta.json`. (Cart fixtures with `main.p8` tabs/
+  includes belong to Phase 2; `quirks.md` probes needing `.p8` structure use
+  those in Phase 0/2.)
+- **Oracle counts:** expected `tokens`/`chars` in `meta.json` are recorded from
+  real PICO-8 0.2.7 `INFO` by placing the identical `main.lua` text into a
+  capture cart (e.g. a `.p8` whose `__lua__` contains the exact text, or
+  `#include main.lua` if newline semantics are verified) and capturing `INFO`
+  verbatim. Document the capture method in `notes`; optionally store the
+  capture cart as `capture.p8` in the fixture directory (not used by tests).
+- **Parser acceptance fixtures:** `expected.syntaxErrors: 0` in `meta.json`
+  (new optional integer field added to the Phase 0 manifest schema, alongside
+  other category-specific expectations). Invalid/recovery cases live in
+  table-driven Go tests and optional golden files
+  `diagnostics.golden.json` containing an array of
+  `{code, severity, spanStart, spanEnd}` (byte offsets; messages not golden to
+  avoid brittle wording).
+- **Synthetic fixtures** are original MIT-licensed work; third-party flat code
+  requires permissive license + provenance per Phase 0 rules. PICO-8 bundled
+  demos/unlicensed carts are never committed.
+- **Corpus selection:** cover each counting rule, numeric/operator form,
+  shorthand boundary, recovery pattern, and error case. A small curated set of
+  permissively licensed real flat `.lua` PICO-8 sources may be added when
+  available.
+- **Optional external corpus runner:** env-var-gated test
+  (`PICOLSP_EXTERNAL_CORPUS=/path/to/dir`) that scans flat `.lua` files
+  recursively; runs lexer/parser/counters, reports panics/parse failures with
+  file/offset; never runs in CI by default. `.p8` external cart support is
+  added in Phase 2 with the cart model.
+
+### 7.2 Tests, fuzzing, benchmarks
+
+- **Unit tests:** lexer tokenization/trivia coverage for every construct and
+  invalid bytes; lossless invariant (tokens cover source exactly); parser
+  precedence/associativity, shorthand line rules, CST shapes/accessors,
+  recovery progress/diagnostic cascade rules; counting rule-table cases;
+  CLI output/exit codes.
+- **Golden tests:** all `testdata/counting` counts match manifests; all
+  `testdata/parser` fixtures parse with expected diagnostics; quirk probe
+  fixture answers feed the rule tables.
+- **Fuzz targets:** `FuzzLexer`, `FuzzParser`, `FuzzCountTokens`,
+  `FuzzCountChars` seeded from fixtures; invariants: no panics/timeouts, lossless
+  token coverage, parser covers full span, always progresses, counts defined
+  and non-negative for arbitrary bytes. CI smoke runs are Phase 8.
+- **Benchmarks:** synthetically generated max-size flat inputs (≥65k chars /
+  ~8k tokens) for lex, parse, token count, char count; baseline numbers
+  recorded via `go test -bench` and compared manually/Phase 8 CI.
+
+## 8. Exit criteria (Phase 1 verification)
+
+Phase 1 is complete when:
+
+1. `lexer`, `parser`, `counting` APIs satisfy §2 invariants with unit tests;
+   `Picolsp tokens` CLI matches §6.
+2. All committed `counting/` fixtures match expected `tokens`/`chars` from
+   real PICO-8 `INFO` (with provenance and raw info), including probe-verified
+   cases for every counting rule required by the exit criteria.
+3. Valid `parser/` fixtures parse with zero `syntax-error` diagnostics; invalid
+   fixtures/recovery tests match diagnostics golden and show no panics,
+   progress, and cascade control.
+4. Fuzz targets run clean in local/fuzz smoke runs; benchmarks recorded.
+5. Rules marked `[PROBE: ...]` that affect Phase 1 exit criteria have recorded
+   results in `quirks.md` and updated `dialect.md`/`counting.md`; other
+   unresolved probes are listed as not blocking exit and tracked for later.
+
+## 9. Probe updates and spec maintenance
+
+- Quirk IDs map to implementation data tables:
+  - `ID-*` → identifier/keyword case normalization & character classes
+  - `NUM-*` → numeric literal forms and adjacency
+  - `SYN-*` → grammar productions, shorthand rules, accept/reject diagnostics
+  - `TOK-*` → token-counting weight/folding table
+  - `CHAR-*` → character counting rules
+  - `INC-*`, `CART-*` → Phase 2 (outside front end; raw `#include` text is not
+    special here)
+- A probe PR/commit updates together: `quirks.md` row, relevant spec
+  (`dialect.md` / `counting.md`), fixture `meta.json`, rule table, and tests.
+- Provisional defaults are allowed in code only when represented as explicit
+  data/constants tagged with the probe ID and backed by a fixture; they must
+  not be baked into parser control flow in a way that makes a probe outcome
+  require a rewrite.
+
+## 10. Out of scope for Phase 1
+
+- `.p8` cart model, `__lua__`/`-->8` tab assembly, `#include` resolution,
+  source maps, LSP position conversion (Phase 2).
+- LSP server/foundation, diagnostics publication, budget UX (Phase 2).
+- API catalog, completion/hover/signature/definition/document symbols
+  (Phase 3).
+- LuaCATS parsing/type checking/meta files (Phase 4).
+- Workspace index/refactoring (Phase 5), semantic tokens/formatting/inlay
+  hints/folding/code actions (Phase 6), plugins (Phase 7), release tooling
+  (Phase 8).
+- Compressed-size calculation, `.p8.png`/`.p8.rom` decoding, runtime/emulation.
