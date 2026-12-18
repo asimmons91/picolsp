@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Format check
+        run: mise run fmt-check
+      - name: Vet
+        run: mise run vet
+      - name: Race tests
+        run: mise run race
+      - name: Build
+        run: mise run build
+      - name: LSP spike tests
+        run: |
+          set -eu
+          cd spikes/lsp-hello
+          go vet ./...
+          go test -race ./...
+      - name: CLI smoke tests
+        run: |
+          set -eu
+          version_line="$(./picolsp version)"
+          test "$version_line" = "picolsp dev (PICO-8 0.2.7)"
+          test "$(./picolsp --version)" = "$version_line"
+          if ./picolsp >/tmp/picolsp.out 2>/tmp/picolsp.err; then
+            echo "expected no-argument picolsp to exit non-zero" >&2
+            exit 1
+          fi
+          grep -q "not yet implemented" /tmp/picolsp.err
+
+  cross-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Cross-compile all release targets
+        run: mise run cross

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "basic",
+  "description": "Small cart with comments, a tab, an include, shorthand if, !=, compound assignment, and the ? print shorthand.",
+  "tags": ["counting", "tabs", "include", "comments", "shorthand"],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 43,
+    "chars": 282,
+    "compressed": 206,
+    "rawInfo": "file: main.p8\ntokens:        43 /  8192\nchars:        282 / 65535\ncompressed:   206 / 15616"
+  },
+  "notes": "Captured from the official desktop PICO-8 0.2.7 console on linux-amd64 (SDL_VIDEODRIVER=x11 under XWayland). Loaded from the fixture directory as PICO-8 root_path with 'load main.p8' (shown as MAIN.P8; editor reported 226 chars before include expansion), then ran 'info'. PICO-8 resolved '#include lib.lua' relative to the cart; INFO reports assembled totals (43 tokens, 282 chars, limit 65535) and compressed size 206. rawInfo is the four-line INFO console output as displayed (file/tokens/chars/compressed), with exact console alignment spacing; the PICO-8 glyph font displays letters as uppercase."
+}

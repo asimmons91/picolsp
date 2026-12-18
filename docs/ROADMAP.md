@@ -39,8 +39,11 @@ may be pulled forward or deferred.
 
 ## Phase 0 — Specifications, spikes, and bootstrap
 
-**Status:** Bootstrap decisions recorded (see "Decisions recorded" below);
-execution not yet started.
+**Status:** Implemented (PR #1 open) — bootstrap, foundational spec drafts,
+oracle fixture, and both technical spikes are complete (see
+[`docs/specs/PHASE_0.md`](specs/PHASE_0.md) §10). PR #1 CI runs are green for
+`test` (including LSP spike tests) and `cross-build`; the post-merge `main`
+run required to mark the phase Stable happens on merge.
 
 **Goal:** Establish project foundations, settle small project-level choices,
 resolve technical unknowns, and draft the foundational specs so later phases
@@ -149,13 +152,20 @@ are not built on guesses.
   and link paths are exercised from day one. Defer `golangci-lint`, security,
   and SBOM tooling to Phase 8 unless adopted earlier as an optional aid.
 
-### Remaining open items
-- Spike outcome: whether `go.lsp.dev/protocol` passes the acceptance criteria
-  above (otherwise the fallback is triggered and recorded).
-- Oracle spike outcome: whether a reliable scripted/headless Pico-8 capture
-  path exists (manual capture remains the baseline either way).
-- Empirical outcomes from the quirk probe checklist (findings to record, not
-  pre-decisions).
+### Remaining open items (post-execution)
+- CI baseline: `.github/workflows/ci.yml` (`test`, `cross-build`) passes on
+  PR #1 (including LSP spike tests) and local `mise run check`/`cross` pass;
+  the post-merge `main` run occurs on merge.
+- **LSP spike outcome (resolved):** primary `go.lsp.dev/protocol v1.0.1` +
+  `go.lsp.dev/jsonrpc2 v1.0.1` (+ `go.lsp.dev/uri v1.0.1`) accepted; Go test
+  client and Neovim 0.13.0 headless client pass; fallback not triggered.
+- **Oracle scripted-capture outcome (resolved):** no reliable headless/CI
+  capture (`pico8 -x` lacks `INFO` output); desktop GUI automation is
+  possible locally but environment-specific; manual `INFO` capture remains
+  the baseline. Fixture `testdata/includes/basic/` captured from PICO-8
+  0.2.7 (`43` tokens, `282` chars, `206` compressed).
+- Empirical outcomes from remaining quirk probe rows (`quirks.md` seeded;
+  rows stay `open` until probed, starting in Phase 1).
 - Per-phase spec readiness assessed against the "good enough" bar as each
   phase begins.
 
@@ -259,11 +269,11 @@ and exact token/character counters.
 
 ### Remaining open items
 - Empirical probe results to record in the quirk checklist/dialect/counting
-  specs: identifier case/glyph rules; exact character-limit and counting edge
-  cases; disputed token weights and literal rules (compound assignments,
-  exponent literals, sign/literal spacing, incomplete tokens); number
-  parsing edges (e.g. number-adjacent identifiers); grammar acceptance of
-  shorthand variants.
+  specs: identifier case/glyph rules; remaining counting edge cases (effective
+  character limit 65,535 verified by `CHAR-001`); disputed token weights and
+  literal rules (compound assignments, exponent literals, sign/literal
+  spacing, incomplete tokens); number parsing edges (e.g. number-adjacent
+  identifiers); grammar acceptance of shorthand variants.
 - Finalized dialect grammar/construct list and the accept/reject fixture
   matrix derived from those probes.
 - Concrete fixture selection (synthetic set + any permissively licensed real

@@ -39,9 +39,10 @@ Phase 2 delivers the first usable PicoLSP server:
   optional custom budget protocol (Phase 7), or release tooling (Phase 8).
 
 **Probe-gated rules:** `#include` grammar and assembly byte semantics
-(`INC-*`), cart tolerance edges (`CART-*`), and character-counting details
-(`CHAR-*`) are pending real PICO-8 probes tracked in
-[quirks.md](quirks.md). Rules below marked `[PROBE: ID-xxx]` are provisional
+(`INC-*`), cart tolerance edges (`CART-*`), and remaining character-counting
+details (`CHAR-*`; `CHAR-001` verified as 65,535) are pending real PICO-8
+probes tracked in [quirks.md](quirks.md). Rules below marked `[PROBE: ID-xxx]`
+are provisional
 and must stay data/fixture-driven so probe results update spec, quirks,
 fixtures, and code together (§10).
 
@@ -111,11 +112,12 @@ contracts are normative):
   otherwise ignored. The header `version` is a cart-format version, not the
   PICO-8 release version. Lines before the first recognized section delimiter
   are ignored (not code, preserved but unused).
-- **Section delimiters** (recognized when a line starts with one of these exact
-  tokens at column 0; any trailing characters on that line are discarded/
-  preserved as part of the delimiter line, not content):
+- **Section delimiters** (recognized when a line starts at column 0 with one
+  of these tokens/prefixes; any trailing characters on that line are
+  discarded/preserved as part of the delimiter line, not content):
   `__lua__`, `__gfx__`, `__gff__`, `__label__`, `__map__`, `__sfx__`,
-  `__music__`. Sections may appear in any order, repeated, or omitted; all are
+  `__music__`, `__change_mask__`, `__meta:<key>__` (metadata sections,
+  PICO-8 0.2.4+). Sections may appear in any order, repeated, or omitted; all are
   preserved in order. A section's payload is the exact byte range from after
   its delimiter line's newline to the start of the next recognized delimiter
   line or EOF. Unknown `__foo__` lines are not section delimiters (they stay
@@ -133,8 +135,9 @@ contracts are normative):
   `[PROBE: CART-*]`). Tab boundaries are tracked by the cart model; the
   marker line remains part of the code buffer as a line comment (Phase 1
   lexer treats it as comment trivia). Tab metadata: 0-based ordinal, byte
-  range, optional name from its first line when that line is a line comment
-  (trimmed comment text; else label `Tab <ordinal+1>`). Include `.p8:N` and
+  range, optional name from the first line after the marker when that line is
+  a line comment (trimmed comment text; else label `Tab <ordinal+1>`).
+  Include `.p8:N` and
   display numbering conventions follow `[PROBE: INC-*]`/cart spec; internal
   tab ordinals are always 0-based.
 - **Version tolerance:** header format versions older than or equal to the
@@ -313,13 +316,14 @@ include used/limit/overage or path/reason as applicable. Default severities:
 | `char-threshold` | Warning | Character usage reached warning threshold; §6 anchor |
 | `char-limit` | Error | Character usage > char limit; §6 anchor |
 
-(Structural/include/syntax defaults are fixed unless overridden via
-`diagnostics.severities`; see §8.1.)
+(Structural/include/syntax defaults are fixed in Phase 2; see §8.1.)
 
-- **Severity overrides:** `diagnostics.severities` maps any known diagnostic
-  code to `error | warning | information | hint | off`; unknown codes/values
-  produce config warnings and are ignored. Effective severity = override if
-  present else catalog default. `budget.warnings = false` additionally forces
+- **Severity overrides:** `diagnostics.severities` maps the four budget
+  diagnostic codes (`token-threshold`, `token-limit`, `char-threshold`,
+  `char-limit`) to `error | warning | information | hint | off`; later
+  phases register their own codes. Unknown codes/values produce config
+  warnings and are ignored. Effective severity = override if present else
+  catalog default. `budget.warnings = false` additionally forces
   `token-threshold` and `char-threshold` off regardless of override.
 - **Message templates (English, stable content):**
   - `token-limit`: `Token limit exceeded: <used> / <limit> (+<over> over)`
@@ -362,8 +366,8 @@ include used/limit/overage or path/reason as applicable. Default severities:
   total = `counting.CountTokens(parse.Tokens).Total`; character total =
   `counting.CountChars(flat)`. Both must match oracle fixtures.
 - Fixed limits from the counting/dialect spec for PICO-8 0.2.7: token limit
-  `8192`; character limit = oracle-pinned value (`counting.md`; provisional
-  65,535 pending `CHAR-*`). Not user-configurable.
+  `8192`; character limit `65,535` (oracle-pinned in `counting.md`;
+  `CHAR-001` verified from PICO-8 0.2.7 `INFO`). Not user-configurable.
 - `budget.warningThreshold` (integer percent `1..100`, default `90`; invalid
   → config warning + default). Per metric (`used`, `limit`), integer math:
   1. if `used > limit`: emit `<metric>-limit` (Error default).
@@ -528,11 +532,13 @@ include used/limit/overage or path/reason as applicable. Default severities:
   - `budget.warnings`: `true`
   - `budget.codeLens`: `true`
   - `diagnostics.severities`: `{}` (map code → `error`/`warning`/
-    `information`/`hint`/`off`; accepts all Phase 2 codes and future codes
-    registered by later phases)
+    `information`/`hint`/`off`; Phase 2 supports the four budget codes
+    `token-threshold`, `token-limit`, `char-threshold`, `char-limit`; later
+    phases register additional codes)
 - Reserved/inactive keys accepted for forward compatibility but with no
   behavior in Phase 2: `metaFiles`: `[]` (Phase 4), `experimental.
-  budgetNotifications`: `false` (Phase 7).
+  budgetNotifications`: `true` (Phase 7; default matches `PHASE_7.md` and
+  `config.md`).
 - **Glob semantics:** POSIX-style paths relative to the workspace folder;
   `*` and `?` do not cross `/`; `**` crosses path segments; `[...]` character
   classes supported; no brace expansion or `!` negation in Phase 2. Excludes

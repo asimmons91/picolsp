@@ -1,0 +1,16 @@
+# Go build outputs
+/picolsp
+/picolsp.exe
+/dist/
+*.test
+*.out
+coverage.*
+
+# Local logs and editor/OS files
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

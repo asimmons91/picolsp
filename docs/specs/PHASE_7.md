@@ -53,18 +53,17 @@ plugin.
   }
   ```
 - **Negotiation:** compute the highest version in the intersection of client
-  and server version lists. If the client capability is absent/invalid or no
-  version is common: no custom capabilities are advertised (`executeCommand`
-  entry omitted), no notifications are sent, standard LSP only. On common
-  version:
+  and server version lists. If the client capability is absent/invalid, no
+  version is common, or server config `experimental.budgetNotifications` is
+  `false`: no custom capabilities are advertised (`executeCommand` entry
+  omitted), no custom messages are sent, standard LSP only. Otherwise (common
+  version and config enabled; config default `true`; Phase 2 reserved key
+  becomes active with schema default updated):
   - advertise `executeCommandProvider: { "commands": ["picolsp.getBudget"] }`
     (merge with any other commands if present);
   - send `picolsp/budget` notifications only when the client set
-    `notifications: true` **and** server config
-    `experimental.budgetNotifications` is not `false` (config default `true`;
-    Phase 2 reserved key becomes active; schema default updated);
-  - even if `notifications` is false or config disables pushes, the pull
-    command remains available when a common version exists.
+    `notifications: true`; if `notifications` is false, the pull command
+    remains available but no push notifications are sent.
 - Plugins treat unknown fields as compatible; servers/plugins ignore unknown
   JSON keys. Additive optional fields remain within v1; breaking changes bump
   `protocolVersion`/version list.
@@ -305,10 +304,9 @@ plugin.
   globs alternative. `pico8-lua` buffers start the client even without
   workspace markers (standalone mode).
 - Client sends `picolsp` settings via `workspace/configuration` and
-  advertises the budget protocol capability (§2.1) when
-  `picolsp.experimental.budgetNotifications` is enabled (still negotiated via
-  capability; disabling it sets `notifications: false` or omits custom
-  capability—command remains optional).
+  advertises the budget protocol capability (§2.1) only when
+  `picolsp.experimental.budgetNotifications` is enabled; disabling it omits
+  the custom capability entirely (standard LSP only).
 - Logs and server stderr go to output channel **`PicoLSP`**; plugin
   lifecycle/version/errors logged there; `showLogs` reveals it.
 
