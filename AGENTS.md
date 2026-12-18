@@ -9,7 +9,7 @@
 - `docs/IDEA.md` — vision plus locked high-level decisions from all seven planning questions. Do not reverse a decision without explicit user direction.
 - `docs/ROADMAP.md` — phased plan (Phases 0–8) with recorded approach decisions and remaining open items per phase.
 - `docs/specs/PHASE_0.md` through `docs/specs/PHASE_8.md` — detailed per-phase specs. Read the relevant phase spec before implementing that phase or changing its docs.
-- Phase 0 drafts/outlines now exist: `docs/specs/{quirks,dialect,counting,cart-format,config,types,workspace,formatting}.md` and `docs/PROTOCOL.md`; `docs/specs/quirks.md` is the living probe checklist (45 seeded `open` rows). Still-planned deliverables include `docs/schemas/picolsp.schema.json`, `docs/BACKLOG.md`, `docs/RELEASING.md`, `CONTRIBUTING.md`, community/security/issue-template files, and plugins under `editors/`. Create them when the owning phase calls for it; do not assume they exist.
+- Phase 0 drafts/outlines now exist: `docs/specs/{quirks,dialect,counting,cart-format,config,types,workspace,formatting}.md` and `docs/PROTOCOL.md`; `docs/specs/quirks.md` is the living probe checklist (46 seeded `open` rows). Still-planned deliverables include `docs/schemas/picolsp.schema.json`, `docs/BACKLOG.md`, `docs/RELEASING.md`, `CONTRIBUTING.md`, community/security/issue-template files, and plugins under `editors/`. Create them when the owning phase calls for it; do not assume they exist.
 - API oracle fixture: `testdata/counting/basic/` (`43` tokens, `282` chars, `206` compressed; PICO-8 0.2.7 linux-amd64; raw `INFO` in `meta.json`). Real PICO-8 `INFO` capture is manual/GUI only; `pico8 -x` does not expose counts.
 
 ## Locked constraints (do not violate without explicit user decision)

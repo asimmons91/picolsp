@@ -28,9 +28,14 @@ vim.lsp.handlers["textDocument/publishDiagnostics"] = function(err, params, ctx)
   end
 end
 
+-- Wrap the server so the check can verify the real process exit status even
+-- after Neovim stops tracking the client.
+local status_file = dir .. "/exit_code"
+local wrapper = '"$1"; code=$?; printf "%s" "$code" > "$2"'
+
 local client_id = vim.lsp.start({
   name = "lsp-hello",
-  cmd = { binary },
+  cmd = { "/bin/sh", "-c", wrapper, "sh", binary, status_file },
   root_dir = dir,
 })
 assert(client_id, "vim.lsp.start returned nil client id")
@@ -84,9 +89,28 @@ local shutdown = client:request_sync("shutdown", nil, 3000, bufnr)
 if not shutdown or shutdown.err then
   fail("shutdown failed: " .. vim.inspect(shutdown))
 end
-client:notify("exit", nil)
-vim.wait(500, function()
-  return vim.lsp.get_client_by_id(client_id) == nil
+local notified = client:notify("exit", nil)
+if notified == false then
+  fail("failed to send exit notification")
+end
+
+local exited = vim.wait(3000, function()
+  local sf = io.open(status_file, "r")
+  if not sf then
+    return false
+  end
+  local content = sf:read("*a") or ""
+  sf:close()
+  return content ~= ""
 end, 20)
-print("NVIM_CHECK_PASS shutdown/exit")
+if not exited then
+  fail("server process did not exit promptly after exit notification")
+end
+local sf = assert(io.open(status_file, "r"))
+local exit_code = vim.trim(sf:read("*a") or "")
+sf:close()
+if exit_code ~= "0" then
+  fail("server exit code = " .. exit_code .. ", want 0")
+end
+print("NVIM_CHECK_PASS shutdown/exit (exit code 0)")
 os.exit(0)

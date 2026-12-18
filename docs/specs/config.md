@@ -47,11 +47,11 @@ completed in Phase 2.
 | `budget.warningThreshold` | integer 1–100 | `90` | Active Phase 2 |
 | `budget.warnings` | boolean | `true` | Active Phase 2 |
 | `budget.codeLens` | boolean | `true` | Active Phase 2 |
-| `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2 (all known emitted codes; unknown keys warn) |
+| `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2 (four budget codes: `token-threshold`, `token-limit`, `char-threshold`, `char-limit`; later phases add codes; unknown keys warn) |
 | `metaFiles` | string[] | `[]` | Reserved; active Phase 4 |
 | `inlayHints.types` | boolean | `true` | Reserved; active Phase 6 |
 | `inlayHints.parameterNames` | boolean | `true` | Reserved; active Phase 6 |
-| `experimental.budgetNotifications` | boolean | `true` | Reserved; active Phase 7 (custom budget push toggle; command remains) |
+| `experimental.budgetNotifications` | boolean | `true` | Reserved; active Phase 7 (toggles the optional custom budget protocol; `false` sends no custom messages/capabilities, standard LSP only) |
 
 ## Open unknowns / items to finalize
 

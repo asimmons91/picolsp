@@ -20,8 +20,9 @@ receive no custom messages and lose no core functionality.
   notifications: true }`; server advertises supported versions in
   `capabilities.experimental.picolsp.budget`. Highest common version is used.
   No common version/capability → custom capabilities omitted, no custom
-  notifications sent. Server config `experimental.budgetNotifications: false`
-  disables push notifications (pull command remains available when negotiated).
+  messages sent. Server config `experimental.budgetNotifications: false`
+  disables the custom protocol entirely: custom capabilities are omitted and
+  no custom messages (push or pull) are sent; standard LSP remains complete.
 - **Server → client notification:** `picolsp/budget` carrying a budget snapshot
   (protocolVersion, state `updated`/`removed`, unit `{uri, name, kind:
   cart|standalone}`, `tokens`/`characters` `{used, limit, remaining, over,

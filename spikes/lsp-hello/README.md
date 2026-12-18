@@ -22,8 +22,19 @@ Minimal stdio language server implementing:
   notification
 - `textDocument/codeLens` → returns one titled code lens
 - custom request `picolsp/sleep` → exercises `$/cancelRequest` cancellation
-- `shutdown` → `exit` (exit code 0 after shutdown; 1 otherwise)
+- `shutdown` → `exit` (exit code 0 after shutdown; 1 otherwise), exiting
+  promptly after `exit` even with in-flight requests or stdin still open
+- unknown custom notifications are ignored; unknown custom requests return
+  JSON-RPC method-not-found
 - stderr-only logging with timestamps, no stdout logging
+
+Library quirk recorded for Phase 2: `protocol.ServerHandler` routes
+non-standard methods to `Server.Request` without exposing whether the message
+was a call or a notification, and `jsonrpc2` fails the whole connection when a
+notification handler returns an error. The spike wraps the handler to drop
+notification errors (using a small codec mirroring protocol's unexported
+`lspCodec`) so unknown notifications are ignored while unknown calls still get
+method-not-found.
 
 ## Run tests / Neovim check
 
@@ -42,11 +53,14 @@ nvim --headless -u NONE -l spikes/lsp-hello/nvim_check.lua /tmp/lsp-hello
 
 - Builds with Go 1.27.5; no blocking dependency friction (experimental JSON
   dependency works).
-- Go test client (`main_test.go`, over `net.Pipe`) passes initialize →
-  initialized → didOpen → publishDiagnostics → codeLens → cancelled
-  `picolsp/sleep` → shutdown → exit.
+- Go test client (`main_test.go`, over `net.Pipe` plus a real-stdio subprocess
+  test) passes initialize → initialized → didOpen → publishDiagnostics →
+  codeLens → cancelled `picolsp/sleep` → shutdown → exit; also covers
+  exit-without-shutdown (1), connection-close (1), context cancel (1), unknown
+  notification/request handling, and prompt exit with an in-flight request.
 - Neovim 0.13.0 built-in client (`vim.lsp.start`) passes initialize, codeLens,
-  publishDiagnostics, and shutdown/exit headlessly.
+  publishDiagnostics, and shutdown/exit headlessly with the wrapper-verified
+  server exit code `0`.
 - LSP 3.18 types needed across the roadmap are present in the generated
   protocol surface (diagnostics, code lens, completion, hover, signature help,
   semantic tokens, inlay hints, rename, workspace symbols, code actions,

@@ -1,7 +1,7 @@
 # Phase 0 — Specifications, Spikes, and Bootstrap
 
-**Status:** Implemented (see execution record in §10; CI workflow authored,
-remote run pending first push/PR)
+**Status:** Stable (Phase 0 implemented; CI passing on PR #1; see execution
+record in §10)
 **Phase:** 0
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -445,11 +445,12 @@ Phase 0 is done when all of the following hold:
       (`build`, `test`, `race`, `vet`, `fmt`, `fmt-check`, `check`, `cross`),
       placeholder `cmd/picolsp` + `internal/version`, `editors/README.md`,
       `testdata/README.md` + category dirs.
-- [ ] CI baseline green (`test`, `cross-build`): workflow authored at
+- [x] CI baseline green (`test`, `cross-build`): workflow authored at
       `.github/workflows/ci.yml` (`actions/checkout@v7.0.1`,
       `jdx/mise-action@v5.6.2`); local equivalents pass (`mise run check`,
-      `mise run cross`); first remote run requires pushing the branch/PR.
-- [x] `docs/specs/quirks.md` seeded (45 rows across `CHAR-`, `TOK-`, `ID-`,
+      `mise run cross`); remote run passed on PR #1 (run 50316012620, both
+      jobs green); the first post-merge `main` run happens on merge.
+- [x] `docs/specs/quirks.md` seeded (46 rows across `CHAR-`, `TOK-`, `ID-`,
       `NUM-`, `SYN-`, `INC-`, `CART-`); drafts written and sanity-checked:
       `dialect.md`, `counting.md`, `cart-format.md`; outlines written:
       `config.md`, `types.md`, `workspace.md`, `formatting.md`,
@@ -467,7 +468,7 @@ Phase 0 is done when all of the following hold:
   - notes/commands: `pico8 -x <cart.p8>` runs carts headlessly and captures
     `printh()` on stdout, but does not expose `INFO` counts and `info()`
     prints nothing to stdout. A desktop session (Wayland/XWayland) can be
-    automated with `display=:0`, `SDL_VIDEODRIVER=x11`, virtual keyboard via
+    automated with `DISPLAY=:0`, `SDL_VIDEODRIVER=x11`, virtual keyboard via
     `ydotoold`/`ydotool` (`load main.p8`, then `info`), and reading the
     PICO-8 window via XGetImage; this is environment-specific and not
     CI-friendly. Manual `INFO` capture remains the documented baseline.
@@ -485,6 +486,7 @@ Phase 0 is done when all of the following hold:
   - Neovim result: pass — Neovim 0.13.0 headless
     `nvim --headless -u NONE -l spikes/lsp-hello/nvim_check.lua /tmp/lsp-hello`:
     `NVIM_CHECK_PASS initialize/codeLens/publishDiagnostics/shutdown/exit`
+    with the wrapper-verified server exit code `0`
   - notes: SDK builds with Go 1.27.5; LSP 3.18 generated surface covers
     planned roadmap features; see `spikes/lsp-hello/README.md`
 - [x] Small spec-level conventions confirmed (fixture layout/manifest schema,

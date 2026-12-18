@@ -44,7 +44,8 @@ outline captures recorded decisions.
   exclude locals/params/generic params/built-ins/dynamic; dedupe physical
   definitions; kinds mapped (Function/Method/Variable/Field/Class/Enum/
   EnumMember/TypeParameter for aliases); query match exact > prefix >
-  substring by case rules, then path/position/name; cap **1000**.
+  substring by case rules, then deterministic path/position/kind ordering;
+  cap **1000**.
 - **Multi-root:** each folder independent effective config; deepest matching
   root owns files; `files.standaloneLuaGlobs` matches non-excluded files relative
   to owning folder; cart inclusion wins over standalone; config reload

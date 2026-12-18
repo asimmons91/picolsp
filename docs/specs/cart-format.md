@@ -57,12 +57,13 @@ rules, planned diagnostics, and open probes.
   Multiple `__lua__` regions are modeled in file order and concatenated for
   assembly (behavior probe `CART-001`).
 - **Tabs:** a line in root code whose first bytes are `-->8` starts a new tab
-  (marker line belongs to the new tab; exact match probe `CART-*`). Tabs are
-  editor/convenience boundaries only — they do not create Lua scopes. The
-  marker line stays in the code buffer as a line comment (trivia). Tab
-  metadata: 0-based ordinal, byte range, optional name from its first line
-  when that line is a line comment (else `Tab <ordinal+1>`). `.p8:N` include
-  indexing is probe-gated (`INC-004`).
+  (marker line belongs to the new tab; exact recognition and tab-name rules
+  are probe-gated by `CART-005`). Tabs are editor/convenience boundaries only
+  — they do not create Lua scopes. The marker line stays in the code buffer as
+  a line comment (trivia). Tab metadata: 0-based ordinal, byte range, optional
+  name from the first line **after** the marker when that line is a line
+  comment (else `Tab <ordinal+1>`). `.p8:N` include indexing is probe-gated
+  (`INC-004`).
 
 ### `#include` and assembly model (provisional)
 
@@ -102,8 +103,9 @@ rules, planned diagnostics, and open probes.
 
 ## Edge cases and quirks
 
-- `CART-001`..`CART-004`: duplicate `__lua__` regions, repeated/unknown
-  sections, header tolerance, future version handling.
+- `CART-001`..`CART-005`: duplicate `__lua__` regions, repeated/unknown
+  sections, header tolerance, future version handling, `-->8` tab separator
+  recognition/name association.
 - `INC-001`..`INC-008`: directive grammar/recognition context, filename
   handling, tab index base, nested/missing/repeated includes, `.p8` include
   markers, `.lua`-as-cartridge includes, replacement newline/char accounting.
@@ -120,7 +122,7 @@ rules, planned diagnostics, and open probes.
 
 ## Open unknowns / probe tasks
 
-All rows `CART-001`..`CART-004` and `INC-001`..`INC-008` in
+All rows `CART-001`..`CART-005` and `INC-001`..`INC-008` in
 [quirks.md](quirks.md), plus table formatting/layout details and diagnostic
 tolerances validated during Phase 2.
 

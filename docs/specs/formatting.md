@@ -53,7 +53,8 @@ outline captures recorded decisions.
   default true); pure display, no edits/budget.
 - **Folding ranges:** blocks (opening line to closing line − 1, kind region),
   multi-line long comments/strings (kind comment), `-->8` tabs, `.p8` cart
-  sections (delimiter to last content line), standalone comment-only
+  sections (delimiter line to the next section/EOF as `region`, header
+  unfolded; detailed line-range conventions in `PHASE_6.md` §7), standalone comment-only
   `#region`/`#endregion` markers matched per tab/code region (unmatched
   endregion ignored, unmatched region to end of tab/region). Per-document,
   line-based, stable.

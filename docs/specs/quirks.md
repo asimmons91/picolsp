@@ -75,6 +75,7 @@ recorded here.
 | CART-002 | Repeated/unknown sections tolerance | pico8parse/P8 wiki: sections may repeat/omit and order varies; unknown `__foo__` lines are not delimiters; exact PICO-8 behavior partly inferred | TBD | | | open | cart-format.md |
 | CART-003 | Header tolerance (first line marker, second line version) | pico8parse: first line must contain `pico-8 cartridge`; second line discarded except version; PICO-8 tolerance unverified | TBD | | | open | cart-format.md |
 | CART-004 | Future header format version behavior | 0.2.7 `.p8` saved carts use header `version 43` (observed); behavior when header version is newer than known unverified | TBD | | | open | cart-format.md |
+| CART-005 | `-->8` tab separator recognition and tab-name comment association | Hypothesis: a line in root code whose first bytes are `-->8` at column 0 starts a new tab, the marker line belongs to the new tab, and the tab name comes from the first line after the marker when that line is a line comment (e.g. `-- second tab`); exact prefix/line match and name rules unverified | TBD | | | open | cart-format.md |
 
 ## Change log
 

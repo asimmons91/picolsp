@@ -156,6 +156,59 @@ func (c stdioConn) Read(p []byte) (int, error)  { return c.r.Read(p) }
 func (c stdioConn) Write(p []byte) (int, error) { return c.w.Write(p) }
 func (c stdioConn) Close() error                { return nil }
 
+// spikeCodec mirrors protocol's unexported lspCodec so the spike can install a
+// top-level handler wrapper on a jsonrpc2 connection (see newConnection).
+type spikeCodec struct{}
+
+func (spikeCodec) Marshal(v any) ([]byte, error) {
+	switch m := v.(type) {
+	case jsonrpc2.RawMessage:
+		if m == nil {
+			return []byte("null"), nil
+		}
+		return m, nil
+	case *jsonrpc2.RawMessage:
+		if m == nil || *m == nil {
+			return []byte("null"), nil
+		}
+		return *m, nil
+	}
+	return protocol.Marshal(v)
+}
+
+func (spikeCodec) Unmarshal(data []byte, v any) error {
+	if p, ok := v.(*jsonrpc2.RawMessage); ok {
+		b := make(jsonrpc2.RawMessage, len(data))
+		copy(b, data)
+		*p = b
+		return nil
+	}
+	return protocol.Unmarshal(data, v)
+}
+
+// newConnection wires the server over a jsonrpc2 connection. protocol.ServerHandler
+// routes non-standard methods to Server.Request without exposing whether the
+// message was a call or a notification, and jsonrpc2 fails the whole connection
+// when a notification handler returns an error. The wrapper therefore drops
+// errors from notifications (LSP requires unknown notifications to be ignored)
+// while still returning errors for unknown calls.
+func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *server) (context.Context, jsonrpc2.Conn, protocol.Client) {
+	conn := jsonrpc2.NewConn(stream, jsonrpc2.WithCodec(spikeCodec{}))
+	client := protocol.ClientDispatcher(conn)
+	ctx = protocol.WithClient(ctx, client)
+
+	base := protocol.ServerHandler(srv, jsonrpc2.MethodNotFoundHandler)
+	handler := func(ctx context.Context, req *jsonrpc2.Request) (any, error) {
+		result, err := base(ctx, req)
+		if !req.IsCall() {
+			return nil, nil
+		}
+		return result, err
+	}
+	conn.Go(ctx, protocol.Handlers(handler))
+	return ctx, conn, client
+}
+
 func run(ctx context.Context, conn io.ReadWriteCloser, logw io.Writer) int {
 	logger := log.New(logw, "lsp-hello: ", log.LstdFlags|log.Lmicroseconds)
 	srv := &server{
@@ -163,12 +216,20 @@ func run(ctx context.Context, conn io.ReadWriteCloser, logw io.Writer) int {
 		exitCh: make(chan int, 1),
 	}
 
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	stream := jsonrpc2.NewStream(conn)
-	_, rpcConn, _ := protocol.NewServer(ctx, srv, stream)
+	_, rpcConn, _ := newConnection(runCtx, stream, srv)
 
 	select {
 	case code := <-srv.exitCh:
-		_ = rpcConn.Close()
+		// LSP requires the server to exit promptly after the exit notification
+		// even if in-flight requests remain or stdin stays open. Cancel request
+		// contexts, close the stream without waiting for the connection's drain,
+		// and let main terminate the process.
+		cancel()
+		_ = stream.Close()
 		return code
 	case <-rpcConn.Done():
 		select {
@@ -178,8 +239,8 @@ func run(ctx context.Context, conn io.ReadWriteCloser, logw io.Writer) int {
 			logger.Printf("connection closed before exit notification")
 			return 1
 		}
-	case <-ctx.Done():
-		_ = rpcConn.Close()
+	case <-runCtx.Done():
+		_ = stream.Close()
 		return 1
 	}
 }

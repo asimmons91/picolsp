@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -70,5 +72,44 @@ func TestRunExtraVersionArgs(t *testing.T) {
 	}
 	if stdout.Len() != 0 {
 		t.Fatalf("run(version, extra) stdout = %q, want empty", stdout.String())
+	}
+}
+
+func TestRunHelp(t *testing.T) {
+	for _, arg := range []string{"help", "-h", "--help"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{arg}, &stdout, &stderr); code != 0 {
+			t.Fatalf("run(%q) exit code = %d, want 0; stderr=%q", arg, code, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "usage: picolsp") {
+			t.Fatalf("run(%q) stdout = %q, want usage text", arg, stdout.String())
+		}
+		if !strings.Contains(stdout.String(), "tokens") || !strings.Contains(stdout.String(), "check") {
+			t.Fatalf("run(%q) stdout = %q, want planned command names", arg, stdout.String())
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("run(%q) stderr = %q, want empty", arg, stderr.String())
+		}
+	}
+}
+
+func TestVersionLDFlags(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "picolsp")
+	cmd := exec.Command(
+		"go", "build",
+		"-ldflags", "-X github.com/asimmons91/picolsp/internal/version.Version=1.2.3-test",
+		"-o", bin,
+		".",
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build with ldflags failed: %v\n%s", err, out)
+	}
+	out, err := exec.Command(bin, "version").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s version failed: %v\n%s", bin, err, out)
+	}
+	want := "picolsp 1.2.3-test (PICO-8 0.2.7)\n"
+	if got := string(out); got != want {
+		t.Fatalf("injected version output = %q, want %q", got, want)
 	}
 }

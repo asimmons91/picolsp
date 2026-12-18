@@ -39,10 +39,11 @@ may be pulled forward or deferred.
 
 ## Phase 0 — Specifications, spikes, and bootstrap
 
-**Status:** Implemented — bootstrap, foundational spec drafts, oracle fixture,
-and both technical spikes are complete (see
-[`docs/specs/PHASE_0.md`](specs/PHASE_0.md) §10). CI workflow is authored and
-passes locally; the first remote CI run happens on push/PR.
+**Status:** Stable — Phase 0 implemented: bootstrap, foundational spec drafts,
+oracle fixture, and both technical spikes are complete (see
+[`docs/specs/PHASE_0.md`](specs/PHASE_0.md) §10). CI passed remotely on PR #1
+(run 50316012620, `test` + `cross-build`); the first post-merge `main` run
+happens on merge.
 
 **Goal:** Establish project foundations, settle small project-level choices,
 resolve technical unknowns, and draft the foundational specs so later phases
@@ -152,9 +153,9 @@ are not built on guesses.
   and SBOM tooling to Phase 8 unless adopted earlier as an optional aid.
 
 ### Remaining open items (post-execution)
-- CI baseline remote run: `.github/workflows/ci.yml` (`test`, `cross-build`)
-  must pass on the first pushed PR/main run (local `mise run check` and
-  `mise run cross` pass).
+- CI baseline: `.github/workflows/ci.yml` (`test`, `cross-build`) passed on
+  PR #1 (run 50316012620) and local `mise run check`/`cross` pass; the first
+  post-merge `main` run occurs on merge.
 - **LSP spike outcome (resolved):** primary `go.lsp.dev/protocol v1.0.1` +
   `go.lsp.dev/jsonrpc2 v1.0.1` (+ `go.lsp.dev/uri v1.0.1`) accepted; Go test
   client and Neovim 0.13.0 headless client pass; fallback not triggered.
