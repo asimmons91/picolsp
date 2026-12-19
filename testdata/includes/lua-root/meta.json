@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "lua-root",
+  "description": "Standalone .lua root expanding a relative #include.",
+  "tags": [
+    "includes",
+    "phase2",
+    "standalone",
+    "lua-root"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {},
+  "notes": "PICO-8 0.2.7 headless behavior probe (p2probe_behavior.py inc7_lua_root) confirmed .lua-as-cartridge roots expand #include relative to their directory. INFO is captured from .p8 carts only, so this fixture asserts diagnostics/assembly rather than INFO counts."
+}

@@ -1,0 +1,326 @@
+package analysis
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/asimmons91/picolsp/internal/assembly"
+	"github.com/asimmons91/picolsp/internal/cart"
+	"github.com/asimmons91/picolsp/internal/config"
+	"github.com/asimmons91/picolsp/internal/counting"
+	"github.com/asimmons91/picolsp/internal/parser"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+func itoa(n int) string       { return strconv.Itoa(n) }
+func formatLeft(n int) string { return "(" + strconv.Itoa(n) + " left)" }
+func formatOver(n int) string { return "(+" + strconv.Itoa(n) + " over)" }
+
+// Analyze builds an immutable analysis unit for a cart or standalone root.
+func Analyze(root assembly.Root, resolver assembly.Resolver, cfg config.Config) *Unit {
+	u := &Unit{
+		RootURI: root.URI, RootPath: root.Path, Config: cfg,
+		OriginSources: make(map[string][]byte), ContentHashes: make(map[string]string),
+	}
+	if root.Kind == assembly.RootCart {
+		u.Kind = UnitCart
+	} else {
+		u.Kind = UnitStandalone
+	}
+	u.Name = filepath.Base(root.Path)
+	if u.Name == "" || u.Name == "." {
+		u.Name = root.URI
+	}
+	var model *cart.Cart
+	if root.Kind == assembly.RootCart {
+		model = cart.Parse(root.Data)
+		u.Cart = model
+		if model.HasLua() {
+			u.HasBudget = true
+			u.AnchorSpan = model.CodeRegions[0].DelimiterSpan
+		}
+	} else {
+		u.HasBudget = true
+		u.AnchorSpan = firstLineSpan(root.Data)
+	}
+	u.OriginSources[root.URI] = append([]byte(nil), root.Data...)
+
+	asm := assembly.Assemble(root, resolver)
+	u.Assembled = asm
+	for uri, data := range asm.Sources {
+		u.OriginSources[uri] = append([]byte(nil), data...)
+	}
+	// Structural cart diagnostics.
+	if model != nil {
+		for _, f := range model.Findings {
+			u.Diagnostics = append(u.Diagnostics, Diagnostic{
+				Code: f.Code, Severity: f.Severity, Message: f.Message, URI: root.URI, Span: f.Span,
+			})
+		}
+	}
+	// Include/assembly diagnostics.
+	for _, d := range asm.Diagnostics {
+		u.Diagnostics = append(u.Diagnostics, Diagnostic{
+			Code: d.Code, Severity: d.Severity, Message: d.Message, URI: d.URI, Span: d.Span,
+		})
+	}
+	// Lex/parse assembled code, except carts with no __lua__ region.
+	if root.Kind == assembly.RootStandalone || (model != nil && model.HasLua()) {
+		tree := parser.Parse(asm.Text)
+		u.Tree = tree
+		for _, d := range tree.Diagnostics {
+			if inSuppressedSpan(d.Span, asm.SuppressedSyntaxSpans) {
+				continue
+			}
+			uri, span, ok := asm.Map.MapSpan(d.Span)
+			if !ok {
+				uri, span = root.URI, d.Span
+			}
+			u.Diagnostics = append(u.Diagnostics, Diagnostic{
+				Code: "syntax-error", Severity: source.SeverityError, Message: d.Message,
+				URI: uri, Span: span, FlatSpan: d.Span, HasFlat: true,
+			})
+		}
+		u.Tokens = counting.CountTokens(tree.Tokens)
+		u.Chars = counting.CountChars(asm.Text)
+		u.Breakdown = computeBreakdown(asm, u.Tokens)
+		if u.HasBudget {
+			u.addBudgetDiagnostics()
+		}
+	}
+	// Sort diagnostics deterministically by URI, span, code, message.
+	sort.SliceStable(u.Diagnostics, func(i, j int) bool {
+		a, b := u.Diagnostics[i], u.Diagnostics[j]
+		if a.URI != b.URI {
+			return a.URI < b.URI
+		}
+		if a.Span.Start != b.Span.Start {
+			return a.Span.Start < b.Span.Start
+		}
+		if a.Span.End != b.Span.End {
+			return a.Span.End < b.Span.End
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		return a.Message < b.Message
+	})
+	// Included URIs sorted; content hashes over all input origins.
+	seen := map[string]bool{}
+	for _, c := range asm.Contributors {
+		if c.Kind == "file" && c.URI != root.URI && !seen[c.URI] {
+			seen[c.URI] = true
+			u.IncludedURIs = append(u.IncludedURIs, c.URI)
+		}
+	}
+	sort.Strings(u.IncludedURIs)
+	for uri, data := range u.OriginSources {
+		sum := sha256.Sum256(data)
+		u.ContentHashes[uri] = hex.EncodeToString(sum[:])
+	}
+	return u
+}
+
+// UnsupportedUnit builds the inert unit for binary cart documents.
+func UnsupportedUnit(uri, path string) *Unit {
+	name := filepath.Base(path)
+	if name == "" || name == "." {
+		name = uri
+	}
+	return &Unit{
+		RootURI: uri, RootPath: path, Kind: UnitUnsupported, Name: name,
+		OriginSources: map[string][]byte{}, ContentHashes: map[string]string{},
+		Diagnostics: []Diagnostic{{
+			Code: "unsupported-cart-format", Severity: source.SeverityWarning,
+			Message: "PicoLSP supports text .p8 cartridges only; .p8.png/.p8.rom are not supported",
+			URI:     uri, Span: source.Span{Start: 0, End: 0},
+		}},
+	}
+}
+
+func firstLineSpan(src []byte) source.Span {
+	end := 0
+	for end < len(src) && src[end] != '\n' && src[end] != '\r' {
+		end++
+	}
+	return source.Span{Start: 0, End: end}
+}
+
+func inSuppressedSpan(sp source.Span, sups []source.Span) bool {
+	for _, s := range sups {
+		if sp.Start >= s.Start && sp.End <= s.End {
+			return true
+		}
+	}
+	return false
+}
+
+func computeBreakdown(asm *assembly.Assembled, tokens counting.TokenCount) []BreakdownEntry {
+	tokBy := make(map[assembly.ContributorKey]int)
+	for _, c := range tokens.Contributions {
+		if c.Count == 0 {
+			continue
+		}
+		seg := asm.Map.SegmentAt(c.Span.Start)
+		if seg == nil {
+			continue
+		}
+		tokBy[seg.Contributor] += c.Count
+	}
+	charBy := make(map[assembly.ContributorKey]int)
+	counting.WalkChars(asm.Text, func(start, _ int) {
+		seg := asm.Map.SegmentAt(start)
+		if seg == nil {
+			return
+		}
+		charBy[seg.Contributor]++
+	})
+	contribByKey := make(map[assembly.ContributorKey]assembly.Contributor, len(asm.Contributors))
+	for _, c := range asm.Contributors {
+		contribByKey[c.Key] = c
+	}
+	var entries []BreakdownEntry
+	for _, c := range asm.Contributors {
+		t := tokBy[c.Key]
+		ch := charBy[c.Key]
+		if t == 0 && ch == 0 {
+			continue
+		}
+		entries = append(entries, BreakdownEntry{
+			Key: string(c.Key), Label: c.Label, URI: c.URI, Kind: c.Kind,
+			Path: c.Path, Tab: c.Tab, HasTab: c.Kind == "cart-tab",
+			Tokens: t, Chars: ch, AnchorURI: c.AnchorURI, AnchorSpan: c.AnchorSpan,
+		})
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
+		if a.Tokens != b.Tokens {
+			return a.Tokens > b.Tokens
+		}
+		if a.Chars != b.Chars {
+			return a.Chars > b.Chars
+		}
+		if a.Label != b.Label {
+			return a.Label < b.Label
+		}
+		return a.Key < b.Key
+	})
+	return entries
+}
+
+func (u *Unit) resolveSeverity(code string, def source.Severity) (source.Severity, bool) {
+	if !u.Config.Budget.Warnings && (code == "token-threshold" || code == "char-threshold") {
+		return "", false
+	}
+	if ov, ok := u.Config.SeverityOverride(code); ok {
+		switch ov {
+		case "off":
+			return "", false
+		case "error":
+			return source.SeverityError, true
+		case "warning":
+			return source.SeverityWarning, true
+		case "information":
+			return source.SeverityInformation, true
+		case "hint":
+			return source.SeverityHint, true
+		}
+	}
+	return def, true
+}
+
+func (u *Unit) addBudgetDiagnostics() {
+	type metric struct {
+		name, label string
+		used, limit int
+		limitCode   string
+		threshCode  string
+	}
+	metrics := []metric{
+		{"tokens", "Token", u.Tokens.Total, counting.TokenLimit, "token-limit", "token-threshold"},
+		{"chars", "Character", u.Chars, counting.CharLimit, "char-limit", "char-threshold"},
+	}
+	related := make([]RelatedInformation, 0, 5)
+	for _, e := range u.Breakdown {
+		if len(related) >= 5 {
+			break
+		}
+		related = append(related, RelatedInformation{
+			URI: e.AnchorURI, Span: e.AnchorSpan,
+			Message: fmt.Sprintf("%s: %d tokens, %d characters", e.Label, e.Tokens, e.Chars),
+		})
+	}
+	for _, m := range metrics {
+		var code string
+		var sev source.Severity
+		var msg string
+		if m.used > m.limit {
+			code = m.limitCode
+			sev = source.SeverityError
+			msg = fmt.Sprintf("%s limit exceeded: %d / %d (+%d over)", m.label, m.used, m.limit, m.used-m.limit)
+		} else if u.Config.Budget.Warnings && m.used*100 >= m.limit*u.Config.Budget.WarningThreshold {
+			code = m.threshCode
+			sev = source.SeverityWarning
+			msg = fmt.Sprintf("%s usage at %d / %d (%d remaining; warning threshold %d%%)", m.label, m.used, m.limit, m.limit-m.used, u.Config.Budget.WarningThreshold)
+		} else {
+			continue
+		}
+		effective, ok := u.resolveSeverity(code, sev)
+		if !ok {
+			continue
+		}
+		u.Diagnostics = append(u.Diagnostics, Diagnostic{
+			Code: code, Severity: effective, Message: msg, URI: u.RootURI, Span: u.AnchorSpan,
+			Related: related,
+		})
+	}
+}
+
+// IncludedFileLens returns the informational lens title/range for an included
+// .lua file under this parent cart unit, if the file contributes to it.
+func (u *Unit) IncludedFileLens(fileURI string) (source.Span, string, bool) {
+	if u == nil || !u.HasBudget || !u.Config.Budget.CodeLens || u.Kind == UnitUnsupported {
+		return source.Span{}, "", false
+	}
+	for _, e := range u.Breakdown {
+		if e.Kind == "file" && e.URI == fileURI && e.URI != u.RootURI {
+			title := fmt.Sprintf("%s: %d/%d tokens · %d/%d chars · this file: %d tokens / %d chars",
+				u.Name, u.Tokens.Total, counting.TokenLimit, u.Chars, counting.CharLimit, e.Tokens, e.Chars)
+			return source.Span{Start: 0, End: 0}, title, true
+		}
+	}
+	return source.Span{}, "", false
+}
+
+// HoverMarkdown for an included file combines parent cart breakdowns.
+func CombinedHoverMarkdown(units []*Unit, fileURI string) string {
+	if len(units) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, u := range units {
+		if u == nil || !u.HasBudget {
+			continue
+		}
+		if u.RootURI == fileURI {
+			parts = append(parts, u.HoverMarkdown())
+			continue
+		}
+		found := false
+		for _, e := range u.Breakdown {
+			if e.Kind == "file" && e.URI == fileURI && e.URI != u.RootURI {
+				found = true
+				break
+			}
+		}
+		if found {
+			parts = append(parts, u.HoverMarkdown())
+		}
+	}
+	return strings.Join(parts, "\n---\n\n")
+}

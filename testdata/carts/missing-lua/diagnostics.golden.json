@@ -1,0 +1,9 @@
+[
+  {
+    "file": "main.p8",
+    "code": "cart-missing-lua",
+    "severity": "warning",
+    "start": 0,
+    "end": 0
+  }
+]

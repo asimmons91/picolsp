@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "tab-marker-exactness",
+  "description": "Cart with exact -->8 tab marker and comment trivia counted as characters.",
+  "tags": [
+    "carts",
+    "phase2",
+    "tabs",
+    "marker"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 6,
+    "chars": 30,
+    "compressed": 30,
+    "rawInfo": "file: main.p8\ntokens:         6 /  8192\nchars:         30 / 65535\ncompressed:    30 / 15616"
+  },
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via GUI console INFO probe (p2probe_info2.py tab_marker case): exact -->8 marker is a Lua comment counted in chars (30), tokens 6."
+}

@@ -1,0 +1,37 @@
+[
+  {
+    "file": "main.p8",
+    "code": "include-not-found",
+    "severity": "error",
+    "start": 61,
+    "end": 81
+  },
+  {
+    "file": "main.p8",
+    "code": "include-invalid-tab",
+    "severity": "error",
+    "start": 102,
+    "end": 120
+  },
+  {
+    "file": "main.p8",
+    "code": "include-unsupported",
+    "severity": "error",
+    "start": 121,
+    "end": 143
+  },
+  {
+    "file": "main.p8",
+    "code": "include-unsupported",
+    "severity": "error",
+    "start": 144,
+    "end": 156
+  },
+  {
+    "file": "nested.lua",
+    "code": "include-nested",
+    "severity": "error",
+    "start": 0,
+    "end": 18
+  }
+]

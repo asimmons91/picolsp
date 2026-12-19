@@ -134,7 +134,10 @@ Count characters of the flat source independently of tokens:
   loader normalizes CRLF to LF and excludes one final line terminator from
   `INFO`/editor character counts (saved copies are LF; `a=1\r\nb=2\r\n` gives
   `INFO` chars 7; `a=1\n` and `a=1` both give 3). Bare CR is not a clean line
-  ending in the `.p8` loader (raw `loader-bare-cr` INFO = 4 tokens/5 chars).
+  ending in the `.p8` loader: an interior bare CR acts as a line break and
+  consumes the next byte, and a trailing bare CR at EOF drops the CR plus the
+  preceding byte (raw `a=1\rb=2\r` becomes `a=1\n=` and `loader-bare-cr`
+  INFO = 4 tokens/5 chars).
   The Phase 1 counter performs **no normalization**: it counts exactly the
   bytes supplied; flat counting fixtures omit a trailing newline and Phase 2
   assembly owns loader-compatible normalization. Raw loader probe fixtures
@@ -142,10 +145,15 @@ Count characters of the flat source independently of tokens:
   (`testdata/** -text -whitespace`), `TestQuirksFixtures` exact-byte checks,
   and `TestCountingFixtures` capture-cart parity checks (each `capture.p8` must
   contain the exact `main.lua` text plus one final newline).
-- **Include/tab markers:** `-->8` marker lines and tab-name comments are
-  ordinary counted comment characters (`CHAR-005`); exact `#include`
-  replacement/newline accounting (`CHAR-006`, `INC-*`) is Phase 2 assembly
-  (deferred, non-blocking for Phase 1).
+- **Include/tab markers (`CHAR-005`/`CHAR-006`):** `-->8` marker lines and
+  tab-name comments are ordinary counted comment characters. Phase 2 assembly
+  accounts for include replacement bytes (probe-pinned in
+  [cart-format.md](cart-format.md)): a plaintext include replaces the
+  directive line with `\n` + normalized content + `\n\n` (synthetic newlines
+  count as characters), `.p8` includes insert no wrapper newlines and remove
+  recognized marker lines plus their preceding newline for all-tabs includes;
+  root code strips one final newline while plaintext include content keeps its
+  own trailing newlines. Phase 1 flat counters still perform no normalization.
 - **Limits:** character limit is **65,535**; `CountChars` returns a
   non-negative `int`.
 
@@ -169,18 +177,19 @@ Verified examples from the fixture/probe results:
 
 ## Edge cases and quirks
 
-- `CHAR-*` and `TOK-*` rows in [quirks.md](quirks.md) are verified except
-  `CHAR-006` (Phase 2). Flat counting fixtures (`testdata/counting/`) cover
+- All `CHAR-*` and `TOK-*` rows in [quirks.md](quirks.md) are verified. Flat
+  counting fixtures (`testdata/counting/`) cover
   comments/whitespace (including trailing whitespace), operators/shorthands
   and sign-folding contexts, Unicode/P8SCII, invalid bytes, incomplete tokens,
   and malformed numeric runs; the Phase 1 counter never consults parse trees
   or diagnostics and works on incomplete input. Fixture slugs are checked as
   lowercase kebab-case.
 - Include/tab accounting rules interact with [cart-format.md](cart-format.md)
-  (`INC-*`, `CART-*`); those remain Phase 2 work.
+  (`INC-*`, `CART-*`), all verified in Phase 2.
 - PICO-8 `.p8` loader normalization/truncation observations are recorded in
-  [quirks.md](quirks.md) (`CHAR-003`, `CHAR-004`, `CHAR-008`) for Phase 2;
-  they do not change the Phase 1 raw-byte counter contract.
+  [quirks.md](quirks.md) (`CHAR-003`, `CHAR-004`, `CHAR-008`); Phase 2
+  assembly applies them while the Phase 1 raw-byte counter contract stays
+  unchanged.
 
 ## Oracle evidence and fixtures
 
@@ -211,11 +220,10 @@ Verified examples from the fixture/probe results:
 
 ## Open unknowns / probe tasks
 
-- `CHAR-006` (`#include` line replacement/newline character accounting) is
-  deferred to Phase 2 `INC-008`/assembly work; all other `CHAR-*` and `TOK-*`
-  rows affecting Phase 1 exit criteria are verified.
-- Phase 2 boundary rows `INC-*` and `CART-*` remain open and do not block
-  Phase 1 exit.
+All Phase 1 `CHAR-*`/`TOK-*` rows and Phase 2 `INC-*`/`CART-*` rows are
+verified in [quirks.md](quirks.md). Remaining counting edges outside Phase 2
+(such as exact compressed-size reproduction, out of scope) are not required
+for `INFO` token/character parity.
 
 ## Change log
 
@@ -230,3 +238,6 @@ Verified examples from the fixture/probe results:
   raw-byte validation for quirks fixtures, and the `token-edge` oracle fixture
   for folding exclusions, contextual weights, adjacent malformed operators,
   unmatched long comments, and invalid long-bracket cutoff.
+- 2026-12-19: Phase 2 include/loader accounting verified (`CHAR-003`,
+  `CHAR-006`, `INC-*`, `CART-*`) against PICO-8 0.2.7 INFO probes and
+  fixtures.

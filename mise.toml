@@ -53,9 +53,10 @@ if [ "$tokens_line" != "-: 3 tokens, 3 chars" ]; then
   exit 1
 fi
 if ./picolsp >/dev/null 2>&1; then
-  echo "expected no-argument picolsp to exit non-zero" >&2
+  echo "expected no-argument picolsp with closed stdin to exit non-zero" >&2
   exit 1
 fi
+./picolsp check testdata/includes/basic/main.p8 >/dev/null
 """
 
 [tasks.cross]

@@ -1,0 +1,560 @@
+// Package config implements Phase 2 PICO-8 configuration parsing, validation,
+// layering, and POSIX-style glob matching. It has no LSP dependencies.
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Config is the effective configuration for a workspace folder or file.
+type Config struct {
+	Files        FilesConfig
+	Workspace    WorkspaceConfig
+	Budget       BudgetConfig
+	Diagnostics  DiagnosticsConfig
+	MetaFiles    []string
+	Experimental ExperimentalConfig
+}
+
+type FilesConfig struct {
+	StandaloneLuaGlobs []string
+}
+
+type WorkspaceConfig struct {
+	Exclude []string
+}
+
+type BudgetConfig struct {
+	WarningThreshold int
+	Warnings         bool
+	CodeLens         bool
+}
+
+type DiagnosticsConfig struct {
+	Severities map[string]string
+}
+
+type ExperimentalConfig struct {
+	BudgetNotifications bool
+}
+
+// Default returns built-in Phase 2 defaults.
+func Default() Config {
+	return Config{
+		Files:        FilesConfig{StandaloneLuaGlobs: []string{}},
+		Workspace:    WorkspaceConfig{Exclude: []string{}},
+		Budget:       BudgetConfig{WarningThreshold: 90, Warnings: true, CodeLens: true},
+		Diagnostics:  DiagnosticsConfig{Severities: map[string]string{}},
+		MetaFiles:    []string{},
+		Experimental: ExperimentalConfig{BudgetNotifications: true},
+	}
+}
+
+// Layer is a validated partial configuration layer.
+type Layer struct {
+	Files        *FilesLayer
+	Workspace    *WorkspaceLayer
+	Budget       *BudgetLayer
+	Diagnostics  *DiagnosticsLayer
+	MetaFiles    *[]string
+	Experimental *ExperimentalLayer
+	Warnings     []string
+}
+
+type FilesLayer struct {
+	StandaloneLuaGlobs *[]string
+}
+
+type WorkspaceLayer struct {
+	Exclude *[]string
+}
+
+type BudgetLayer struct {
+	WarningThreshold *int
+	Warnings         *bool
+	CodeLens         *bool
+}
+
+type DiagnosticsLayer struct {
+	Severities map[string]string
+	HasMap     bool
+}
+
+type ExperimentalLayer struct {
+	BudgetNotifications *bool
+}
+
+var budgetCodes = map[string]bool{
+	"token-threshold": true,
+	"token-limit":     true,
+	"char-threshold":  true,
+	"char-limit":      true,
+}
+
+var severityValues = map[string]bool{
+	"error": true, "warning": true, "information": true, "hint": true, "off": true,
+}
+
+// LoadFile reads and parses a .picolsp.json layer. File and JSON syntax errors
+// are returned as errors so callers can ignore the file and warn once.
+func LoadFile(file string) (Layer, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return Layer{}, err
+	}
+	return ParseJSON(data)
+}
+
+// ParseJSON parses and validates a JSON configuration object.
+func ParseJSON(data []byte) (Layer, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var raw any
+	if err := dec.Decode(&raw); err != nil {
+		return Layer{}, err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err == nil {
+		return Layer{}, errors.New("trailing data after configuration JSON")
+	} else if !errors.Is(err, io.EOF) {
+		return Layer{}, fmt.Errorf("invalid JSON after configuration object: %w", err)
+	}
+	var l Layer
+	obj, ok := raw.(map[string]any)
+	if !ok {
+		return Layer{}, errors.New("configuration must be a JSON object")
+	}
+	parseObject(obj, &l)
+	return l, nil
+}
+
+func (l *Layer) warn(format string, args ...any) {
+	l.Warnings = append(l.Warnings, fmt.Sprintf(format, args...))
+}
+
+func parseObject(obj map[string]any, l *Layer) {
+	keys := sortedKeys(obj)
+	for _, k := range keys {
+		v := obj[k]
+		switch k {
+		case "files":
+			if m, ok := v.(map[string]any); ok {
+				l.parseFiles(m)
+			} else {
+				l.warn("unknown configuration key %q: must be an object", "files")
+			}
+		case "workspace":
+			if m, ok := v.(map[string]any); ok {
+				l.parseWorkspace(m)
+			} else {
+				l.warn("unknown configuration key %q: must be an object", "workspace")
+			}
+		case "budget":
+			if m, ok := v.(map[string]any); ok {
+				l.parseBudget(m)
+			} else {
+				l.warn("unknown configuration key %q: must be an object", "budget")
+			}
+		case "diagnostics":
+			if m, ok := v.(map[string]any); ok {
+				l.parseDiagnostics(m)
+			} else {
+				l.warn("unknown configuration key %q: must be an object", "diagnostics")
+			}
+		case "metaFiles":
+			arr, ok := stringArray(v)
+			if !ok {
+				l.warn("unknown configuration key %q: must be an array of strings", "metaFiles")
+				continue
+			}
+			l.MetaFiles = &arr
+		case "experimental":
+			if m, ok := v.(map[string]any); ok {
+				l.parseExperimental(m)
+			} else {
+				l.warn("unknown configuration key %q: must be an object", "experimental")
+			}
+		default:
+			l.warn("unknown configuration key %q", k)
+		}
+	}
+}
+
+func stringArray(v any) ([]string, bool) {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(arr))
+	for _, item := range arr {
+		s, ok := item.(string)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func (l *Layer) parseFiles(m map[string]any) {
+	fl := &FilesLayer{}
+	parsed := false
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		switch k {
+		case "standaloneLuaGlobs":
+			arr, ok := stringArray(v)
+			if !ok {
+				l.warn("invalid configuration value for files.standaloneLuaGlobs: expected array of strings")
+				continue
+			}
+			valid := make([]string, 0, len(arr))
+			for _, pat := range arr {
+				if _, err := compileGlob(pat); err != nil {
+					l.warn("invalid glob pattern %q in files.standaloneLuaGlobs: %v", pat, err)
+					continue
+				}
+				valid = append(valid, pat)
+			}
+			fl.StandaloneLuaGlobs = &valid
+			parsed = true
+		default:
+			l.warn("unknown configuration key %q", "files."+k)
+		}
+	}
+	if parsed {
+		l.Files = fl
+	}
+}
+
+func (l *Layer) parseWorkspace(m map[string]any) {
+	wl := &WorkspaceLayer{}
+	parsed := false
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		switch k {
+		case "exclude":
+			arr, ok := stringArray(v)
+			if !ok {
+				l.warn("invalid configuration value for workspace.exclude: expected array of strings")
+				continue
+			}
+			valid := make([]string, 0, len(arr))
+			for _, pat := range arr {
+				if _, err := compileGlob(pat); err != nil {
+					l.warn("invalid glob pattern %q in workspace.exclude: %v", pat, err)
+					continue
+				}
+				valid = append(valid, pat)
+			}
+			wl.Exclude = &valid
+			parsed = true
+		default:
+			l.warn("unknown configuration key %q", "workspace."+k)
+		}
+	}
+	if parsed {
+		l.Workspace = wl
+	}
+}
+
+func (l *Layer) parseBudget(m map[string]any) {
+	bl := &BudgetLayer{}
+	parsed := false
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		switch k {
+		case "warningThreshold":
+			n, ok := v.(json.Number)
+			if !ok {
+				l.warn("invalid configuration value for budget.warningThreshold: expected integer 1..100")
+				continue
+			}
+			iv, err := strconv.Atoi(n.String())
+			if err != nil || iv < 1 || iv > 100 {
+				l.warn("invalid configuration value for budget.warningThreshold: expected integer 1..100")
+				continue
+			}
+			bl.WarningThreshold = &iv
+			parsed = true
+		case "warnings":
+			b, ok := v.(bool)
+			if !ok {
+				l.warn("invalid configuration value for budget.warnings: expected boolean")
+				continue
+			}
+			bl.Warnings = &b
+			parsed = true
+		case "codeLens":
+			b, ok := v.(bool)
+			if !ok {
+				l.warn("invalid configuration value for budget.codeLens: expected boolean")
+				continue
+			}
+			bl.CodeLens = &b
+			parsed = true
+		default:
+			l.warn("unknown configuration key %q", "budget."+k)
+		}
+	}
+	if parsed {
+		l.Budget = bl
+	}
+}
+
+func (l *Layer) parseDiagnostics(m map[string]any) {
+	dl := &DiagnosticsLayer{Severities: map[string]string{}}
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		switch k {
+		case "severities":
+			sm, ok := v.(map[string]any)
+			if !ok {
+				l.warn("invalid configuration value for diagnostics.severities: expected object")
+				continue
+			}
+			dl.HasMap = true
+			for _, code := range sortedKeys(sm) {
+				sv := sm[code]
+				if !budgetCodes[code] {
+					l.warn("unknown diagnostic code %q in diagnostics.severities", code)
+					continue
+				}
+				s, ok := sv.(string)
+				if !ok || !severityValues[s] {
+					l.warn("invalid severity %v for diagnostic code %q", sv, code)
+					continue
+				}
+				dl.Severities[code] = s
+			}
+		default:
+			l.warn("unknown configuration key %q", "diagnostics."+k)
+		}
+	}
+	if dl.HasMap {
+		l.Diagnostics = dl
+	}
+}
+
+func (l *Layer) parseExperimental(m map[string]any) {
+	el := &ExperimentalLayer{}
+	parsed := false
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		switch k {
+		case "budgetNotifications":
+			b, ok := v.(bool)
+			if !ok {
+				l.warn("invalid configuration value for experimental.budgetNotifications: expected boolean")
+				continue
+			}
+			el.BudgetNotifications = &b
+			parsed = true
+		default:
+			l.warn("unknown configuration key %q", "experimental."+k)
+		}
+	}
+	if parsed {
+		l.Experimental = el
+	}
+}
+
+// Merge applies a later layer over base (maps merge key-wise, arrays replace).
+func Merge(base Config, layer Layer) Config {
+	out := base
+	if layer.Files != nil && layer.Files.StandaloneLuaGlobs != nil {
+		out.Files.StandaloneLuaGlobs = append([]string(nil), (*layer.Files.StandaloneLuaGlobs)...)
+	}
+	if layer.Workspace != nil && layer.Workspace.Exclude != nil {
+		out.Workspace.Exclude = append([]string(nil), (*layer.Workspace.Exclude)...)
+	}
+	if layer.Budget != nil {
+		if layer.Budget.WarningThreshold != nil {
+			out.Budget.WarningThreshold = *layer.Budget.WarningThreshold
+		}
+		if layer.Budget.Warnings != nil {
+			out.Budget.Warnings = *layer.Budget.Warnings
+		}
+		if layer.Budget.CodeLens != nil {
+			out.Budget.CodeLens = *layer.Budget.CodeLens
+		}
+	}
+	if layer.MetaFiles != nil {
+		out.MetaFiles = append([]string(nil), (*layer.MetaFiles)...)
+	}
+	if layer.Diagnostics != nil && layer.Diagnostics.HasMap {
+		if out.Diagnostics.Severities == nil {
+			out.Diagnostics.Severities = map[string]string{}
+		} else {
+			copied := make(map[string]string, len(out.Diagnostics.Severities))
+			for k, v := range out.Diagnostics.Severities {
+				copied[k] = v
+			}
+			out.Diagnostics.Severities = copied
+		}
+		for k, v := range layer.Diagnostics.Severities {
+			out.Diagnostics.Severities[k] = v
+		}
+	}
+	if layer.Experimental != nil && layer.Experimental.BudgetNotifications != nil {
+		out.Experimental.BudgetNotifications = *layer.Experimental.BudgetNotifications
+	}
+	return out
+}
+
+// Effective applies layers in increasing precedence to defaults.
+func Effective(layers ...Layer) (Config, []string) {
+	cfg := Default()
+	var warnings []string
+	for _, l := range layers {
+		cfg = Merge(cfg, l)
+		warnings = append(warnings, l.Warnings...)
+	}
+	return cfg, warnings
+}
+
+// --- Glob matching ---
+
+type compiledGlob struct {
+	re *regexp.Regexp
+}
+
+func compileGlob(pattern string) (*compiledGlob, error) {
+	if pattern == "" {
+		return nil, errors.New("empty pattern")
+	}
+	p := filepathToSlash(pattern)
+	var b strings.Builder
+	b.WriteString("^")
+	for i := 0; i < len(p); {
+		c := p[i]
+		switch c {
+		case '*':
+			if i+1 < len(p) && p[i+1] == '*' {
+				for i < len(p) && p[i] == '*' {
+					i++
+				}
+				if i < len(p) && p[i] == '/' {
+					b.WriteString("(?:.*/)?")
+					i++
+				} else {
+					b.WriteString(".*")
+				}
+				continue
+			}
+			b.WriteString("[^/]*")
+			i++
+		case '?':
+			b.WriteString("[^/]")
+			i++
+		case '[':
+			j := i + 1
+			if j < len(p) && p[j] == '!' {
+				return nil, errors.New("negated character classes are not supported")
+			}
+			for j < len(p) && p[j] != ']' {
+				j++
+			}
+			if j >= len(p) {
+				return nil, errors.New("unterminated character class")
+			}
+			cls := p[i+1 : j]
+			if cls == "" {
+				return nil, errors.New("empty character class")
+			}
+			var cb strings.Builder
+			cb.WriteString("[")
+			for k := 0; k < len(cls); k++ {
+				ch := cls[k]
+				if ch == '\\' || ch == ']' || ch == '^' {
+					cb.WriteByte('\\')
+				}
+				cb.WriteByte(ch)
+			}
+			cb.WriteString("]")
+			b.WriteString(cb.String())
+			i = j + 1
+		case '\\':
+			if i+1 < len(p) {
+				b.WriteString(regexp.QuoteMeta(string(p[i+1])))
+				i += 2
+			} else {
+				return nil, errors.New("trailing escape")
+			}
+		case '{', '}':
+			return nil, errors.New("brace expansion is not supported")
+		default:
+			b.WriteString(regexp.QuoteMeta(string(c)))
+			i++
+		}
+	}
+	b.WriteString("$")
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return nil, err
+	}
+	return &compiledGlob{re: re}, nil
+}
+
+func filepathToSlash(p string) string {
+	return filepath.ToSlash(p)
+}
+
+// Match reports whether a POSIX-style relative path matches pattern.
+func Match(pattern, rel string) (bool, error) {
+	re, err := compileGlob(pattern)
+	if err != nil {
+		return false, err
+	}
+	rel = strings.TrimPrefix(filepathToSlash(rel), "./")
+	return re.re.MatchString(rel), nil
+}
+
+// MatchAny reports whether rel matches any pattern; invalid patterns are
+// ignored (validation warns separately).
+func MatchAny(patterns []string, rel string) bool {
+	rel = strings.TrimPrefix(filepathToSlash(rel), "./")
+	for _, pat := range patterns {
+		if ok, err := Match(pat, rel); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseGlob validates a glob pattern.
+func ParseGlob(pattern string) error {
+	_, err := compileGlob(pattern)
+	return err
+}
+
+// SeverityOverride returns the configured severity override for code.
+func (c Config) SeverityOverride(code string) (string, bool) {
+	if c.Diagnostics.Severities == nil {
+		return "", false
+	}
+	v, ok := c.Diagnostics.Severities[code]
+	return v, ok
+}
+
+// DefaultPath is the workspace-root config filename.
+const DefaultPath = ".picolsp.json"

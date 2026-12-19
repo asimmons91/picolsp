@@ -14,8 +14,13 @@ testdata/<category>/<slug>/
   counting/parser fixtures use `main.lua` plus `meta.json`; counting fixtures
   also carry `capture.p8` with the real PICO-8 capture cart, and
   rejection/recovery parser fixtures include `diagnostics.golden.json`.
-  Quirk probe carts under `testdata/quirks/` use `main.p8` plus `meta.json`
-  with captured `expected.rawInfo`/counts.
+  Phase 2 `carts/` and `includes/` fixtures use `main.p8`/`main.lua` (plus
+  included files or raw `main.p8.png` for binary handling) with
+  `diagnostics.golden.json` entries `{file, code, severity, start, end}` in
+  origin byte offsets; fixtures with captured oracle counts carry
+  `expected.tokens`/`chars`/`compressed`/`rawInfo`. Quirk probe carts under
+  `testdata/quirks/` use `main.p8` plus `meta.json` with captured
+  `expected.rawInfo`/counts and are also validated through Phase 2 assembly.
 - `<slug>` is lowercase kebab-case (`[a-z0-9]+(-[a-z0-9]+)*`) and unique
   within its category; `name` in `meta.json` matches the slug.
 - Raw fixture bytes (including CR/CRLF/NUL/trailing newline/high bytes) are

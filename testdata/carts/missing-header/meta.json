@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "missing-header",
+  "description": "Cart whose first line lacks the pico-8 cartridge marker.",
+  "tags": [
+    "carts",
+    "phase2",
+    "structural",
+    "header"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {},
+  "notes": "PicoLSP best-effort structural fixture: PICO-8 0.2.7 rejected carts without the header marker in load probes, so no INFO oracle applies; Phase 2 emits cart-header-missing and analyzes the code."
+}

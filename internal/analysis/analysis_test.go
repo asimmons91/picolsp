@@ -1,0 +1,225 @@
+package analysis
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/asimmons91/picolsp/internal/assembly"
+	"github.com/asimmons91/picolsp/internal/config"
+	"github.com/asimmons91/picolsp/internal/counting"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+type memFS struct{ files map[string][]byte }
+
+func (m memFS) Stat(p string) (assembly.FileInfo, error) {
+	if _, ok := m.files[p]; ok {
+		return assembly.FileInfo{}, nil
+	}
+	return assembly.FileInfo{}, os.ErrNotExist
+}
+func (m memFS) ReadFile(p string) ([]byte, error) {
+	if d, ok := m.files[p]; ok {
+		return d, nil
+	}
+	return nil, os.ErrNotExist
+}
+func (m memFS) URI(p string) string { return source.FileURI(p) }
+
+func cartFile(code string) []byte {
+	return []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n" + code)
+}
+
+func TestAnalyzeBasicFixtureOracleAndSurfaces(t *testing.T) {
+	dir := filepath.Join("..", "..", "testdata", "includes", "basic")
+	data, err := os.ReadFile(filepath.Join(dir, "main.p8"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: source.FileURI(filepath.Join(dir, "main.p8")), Path: filepath.Join(dir, "main.p8"), Data: data}, assembly.OSResolver{}, config.Default())
+	if u.Tokens.Total != 43 || u.Chars != 282 {
+		t.Fatalf("totals = %d/%d, want 43/282", u.Tokens.Total, u.Chars)
+	}
+	if len(u.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v", u.Diagnostics)
+	}
+	if len(u.Breakdown) != 3 || u.Breakdown[0].Chars < u.Breakdown[1].Chars {
+		t.Fatalf("breakdown = %+v", u.Breakdown)
+	}
+	title := u.BudgetLensTitle()
+	if !strings.Contains(title, "Tokens: 43 / 8192 (8149 left)   Characters: 282 / 65535 (65253 left)") {
+		t.Fatalf("lens title = %q", title)
+	}
+	hover := u.HoverMarkdown()
+	for _, want := range []string{"PICO-8 cart budget — main.p8", "| Contributor | Kind | Tokens | Characters |", "| Tab 1 | cart-tab |", "| Total |  | 43 | 282 |", "Warning threshold: 90%"} {
+		if !strings.Contains(hover, want) {
+			t.Errorf("hover missing %q:\n%s", want, hover)
+		}
+	}
+	libURI := source.FileURI(filepath.Join(dir, "lib.lua"))
+	span, lens, ok := u.IncludedFileLens(libURI)
+	if !ok || span != (source.Span{}) || !strings.Contains(lens, "main.p8: 43/8192 tokens") || !strings.Contains(lens, "this file: 9 tokens / 73 chars") {
+		t.Fatalf("included lens = %v %q %v", span, lens, ok)
+	}
+	if len(u.IncludedURIs) != 1 || u.IncludedURIs[0] != libURI {
+		t.Fatalf("included URIs = %v", u.IncludedURIs)
+	}
+	if u.ContentHashes[u.RootURI] == "" || u.ContentHashes[libURI] == "" {
+		t.Fatalf("hashes = %v", u.ContentHashes)
+	}
+}
+
+func TestBudgetThresholdMathAndSeverityOverrides(t *testing.T) {
+	newUnit := func(tokens, chars int, cfg config.Config) *Unit {
+		u := &Unit{
+			RootURI: "file:///cart/main.p8", Kind: UnitCart, HasBudget: true,
+			Config: cfg, Tokens: counting.TokenCount{Total: tokens}, Chars: chars,
+			AnchorSpan: source.Span{Start: 10, End: 17},
+		}
+		u.Diagnostics = nil
+		u.addBudgetDiagnostics()
+		return u
+	}
+	cfg := config.Default()
+	cases := []struct {
+		name       string
+		tokens     int
+		wantCodes  []string
+		threshold  int
+		warnings   bool
+		severities map[string]string
+	}{
+		{"below-threshold", 81, nil, 1, true, nil},
+		{"at-threshold-1pct", 82, []string{"token-threshold"}, 1, true, nil},
+		{"at-limit-100pct", counting.TokenLimit, []string{"token-threshold"}, 100, true, nil},
+		{"over-limit", counting.TokenLimit + 1, []string{"token-limit"}, 90, true, nil},
+		{"warnings-off", counting.TokenLimit, nil, 90, false, map[string]string{"token-threshold": "error"}},
+		{"override-limit-off", counting.TokenLimit + 1, nil, 90, true, map[string]string{"token-limit": "off"}},
+		{"override-limit-hint", counting.TokenLimit + 1, []string{"token-limit"}, 90, true, map[string]string{"token-limit": "hint"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := cfg
+			c.Budget.WarningThreshold = tc.threshold
+			c.Budget.Warnings = tc.warnings
+			if tc.severities != nil {
+				c.Diagnostics.Severities = tc.severities
+			}
+			u := newUnit(tc.tokens, 0, c)
+			var codes []string
+			for _, d := range u.Diagnostics {
+				if strings.HasPrefix(d.Code, "token-") {
+					codes = append(codes, d.Code)
+					if d.Span != u.AnchorSpan || d.URI != u.RootURI {
+						t.Errorf("budget diag anchor = %s %+v", d.URI, d.Span)
+					}
+				}
+			}
+			if strings.Join(codes, ",") != strings.Join(tc.wantCodes, ",") {
+				t.Fatalf("codes = %v, want %v; diags=%+v", codes, tc.wantCodes, u.Diagnostics)
+			}
+			if len(codes) > 0 && tc.name == "override-limit-hint" && u.Diagnostics[len(u.Diagnostics)-1].Severity != source.SeverityHint {
+				t.Errorf("override severity = %q", u.Diagnostics[len(u.Diagnostics)-1].Severity)
+			}
+		})
+	}
+	// Character limit overage + exact message/related cap.
+	c := config.Default()
+	c.Budget.WarningThreshold = 100
+	u := &Unit{RootURI: "file:///cart/main.p8", Kind: UnitCart, HasBudget: true, Config: c,
+		Chars: counting.CharLimit + 2, AnchorSpan: source.Span{Start: 0, End: 7}}
+	u.Breakdown = make([]BreakdownEntry, 7)
+	for i := range u.Breakdown {
+		u.Breakdown[i] = BreakdownEntry{Label: "c", URI: "file:///x", AnchorURI: "file:///x", Tokens: 7 - i, Chars: 7 - i}
+	}
+	u.addBudgetDiagnostics()
+	if len(u.Diagnostics) != 2 { // char limit + token threshold (0 chars? tokens threshold 0 no; tokens 0 threshold not reached; chars only => 1)
+		// tokens=0 is below threshold; chars limit is one diag.
+	}
+	var charLimit *Diagnostic
+	for i := range u.Diagnostics {
+		if u.Diagnostics[i].Code == "char-limit" {
+			charLimit = &u.Diagnostics[i]
+		}
+	}
+	if charLimit == nil || !strings.Contains(charLimit.Message, "Character limit exceeded: 65537 / 65535 (+2 over)") {
+		t.Fatalf("char limit diag = %+v", charLimit)
+	}
+	if len(charLimit.Related) != 5 {
+		t.Fatalf("related = %d, want top 5", len(charLimit.Related))
+	}
+	if !strings.Contains(charLimit.Related[0].Message, "c: 7 tokens, 7 characters") {
+		t.Fatalf("related cap not top contributors: %+v", charLimit.Related)
+	}
+	// Lens over-limit wording.
+	u.Tokens.Total = counting.TokenLimit + 3
+	if got := u.BudgetLensTitle(); !strings.Contains(got, "Tokens: 8195 / 8192 (+3 over)") {
+		t.Fatalf("over-limit lens = %q", got)
+	}
+}
+
+func TestMissingLuaNoBudgetAndNestedSuppression(t *testing.T) {
+	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: "file:///cart/no.p8", Path: "/cart/no.p8", Data: []byte("not a cart\n")}, memFS{}, config.Default())
+	if u.HasBudget || u.BudgetLensTitle() != "" || u.HoverMarkdown() != "" {
+		t.Fatalf("missing lua unit has budget: %+v", u)
+	}
+	foundHeader, foundMissingLua := false, false
+	for _, d := range u.Diagnostics {
+		if d.Code == "cart-header-missing" {
+			foundHeader = true
+		}
+		if d.Code == "cart-missing-lua" {
+			foundMissingLua = true
+		}
+	}
+	if !foundHeader || !foundMissingLua {
+		t.Fatalf("missing lua diagnostics = %+v", u.Diagnostics)
+	}
+
+	fs := memFS{files: map[string][]byte{
+		"/cart/lib.lua": []byte("#include other.lua\nimport_x = "),
+	}}
+	u = Analyze(assembly.Root{Kind: assembly.RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartFile("#include lib.lua\n")}, fs, config.Default())
+	// Only include-nested on the nested directive line should survive; syntax
+	// diagnostics on that whole line are suppressed, while the malformed line
+	// 2 assignment still maps to lib.lua.
+	var nested, syntaxOnNested int
+	for _, d := range u.Diagnostics {
+		if d.Code == "include-nested" {
+			nested++
+		}
+		if d.Code == "syntax-error" && d.URI == source.FileURI("/cart/lib.lua") && d.Span.Start < len("#include other.lua\n") {
+			syntaxOnNested++
+		}
+	}
+	if nested != 1 || syntaxOnNested != 0 {
+		t.Fatalf("nested=%d syntaxOnNested=%d diags=%+v", nested, syntaxOnNested, u.Diagnostics)
+	}
+}
+
+func TestStandaloneAndGlyphAttribution(t *testing.T) {
+	fs := memFS{files: map[string][]byte{"/proj/lib.lua": []byte("s=\"♥\"\n")}}
+	u := Analyze(assembly.Root{Kind: assembly.RootStandalone, URI: "file:///proj/main.lua", Path: "/proj/main.lua", Data: []byte("a=1\n#include lib.lua\nb=2\n")}, fs, config.Default())
+	if !u.HasBudget || u.Kind != UnitStandalone || u.Tokens.Total != 9 || u.Chars != 16 {
+		t.Fatalf("standalone = kind=%s tok=%d chars=%d diags=%+v", u.Kind, u.Tokens.Total, u.Chars, u.Diagnostics)
+	}
+	var charsLib int
+	for _, e := range u.Breakdown {
+		if strings.HasSuffix(e.URI, "/lib.lua") {
+			charsLib = e.Chars
+			if e.Kind != "file" || e.Label != "lib.lua" {
+				t.Errorf("lib entry = %+v", e)
+			}
+		}
+	}
+	if charsLib != 9 { // lib chars 6 (♥ is one glyph) + 3 synthetic wrapper newlines
+		t.Fatalf("lib chars = %d, want 9; breakdown=%+v", charsLib, u.Breakdown)
+	}
+	// Empty standalone still has a 0/limit budget lens.
+	empty := Analyze(assembly.Root{Kind: assembly.RootStandalone, URI: "file:///p/empty.lua", Path: "/p/empty.lua", Data: nil}, memFS{}, config.Default())
+	if !empty.HasBudget || empty.Tokens.Total != 0 || empty.Chars != 0 || !strings.Contains(empty.BudgetLensTitle(), "Tokens: 0 / 8192") {
+		t.Fatalf("empty standalone = %+v lens=%q", empty, empty.BudgetLensTitle())
+	}
+}

@@ -48,6 +48,12 @@ type Severity string
 const (
 	// SeverityError marks a syntax error.
 	SeverityError Severity = "error"
+	// SeverityWarning marks a warning diagnostic.
+	SeverityWarning Severity = "warning"
+	// SeverityInformation marks an informational diagnostic.
+	SeverityInformation Severity = "information"
+	// SeverityHint marks a hint diagnostic.
+	SeverityHint Severity = "hint"
 )
 
 // Diagnostic is a front-end diagnostic anchored to a flat byte span.

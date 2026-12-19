@@ -242,8 +242,20 @@ func TestTokensJSONStdinAndMixedHumanErrors(t *testing.T) {
 	})
 }
 
-func TestTokensRejectsCartPaths(t *testing.T) {
-	for _, name := range []string{"main.p8", "main.P8.PNG", "game.p8.rom"} {
+func TestTokensCartAndBinaryPaths(t *testing.T) {
+	cart := filepath.Join(t.TempDir(), "main.p8")
+	cartData := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1"
+	if err := os.WriteFile(cart, []byte(cartData), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runIO([]string{"tokens", cart}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("tokens main.p8 exit code = %d, stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), cart+": 3 tokens, 3 chars\n") {
+		t.Fatalf("tokens main.p8 stdout = %q", stdout.String())
+	}
+	for _, name := range []string{"main.P8.PNG", "game.p8.rom"} {
 		path := filepath.Join(t.TempDir(), name)
 		if err := os.WriteFile(path, []byte("pico-8 cartridge"), 0o644); err != nil {
 			t.Fatal(err)
@@ -255,8 +267,8 @@ func TestTokensRejectsCartPaths(t *testing.T) {
 		if stdout.Len() != 0 {
 			t.Fatalf("tokens %s stdout = %q, want empty", name, stdout.String())
 		}
-		if !strings.Contains(stderr.String(), "Phase 2") {
-			t.Fatalf("tokens %s stderr = %q, want Phase 2 message", name, stderr.String())
+		if !strings.Contains(stderr.String(), "not supported") {
+			t.Fatalf("tokens %s stderr = %q, want unsupported message", name, stderr.String())
 		}
 	}
 }
@@ -318,7 +330,7 @@ func TestTokensAllFailingTotalsAndJSONCartError(t *testing.T) {
 		t.Fatalf("stderr = %q, want two file errors", stderr.String())
 	}
 
-	cart := filepath.Join(dir, "main.p8")
+	cart := filepath.Join(dir, "main.p8.png")
 	if err := os.WriteFile(cart, []byte("pico-8 cartridge"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +338,7 @@ func TestTokensAllFailingTotalsAndJSONCartError(t *testing.T) {
 	stderr.Reset()
 	code = runIO([]string{"tokens", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
 	if code == 0 {
-		t.Fatal("JSON cart error exit code = 0, want non-zero")
+		t.Fatal("JSON binary cart error exit code = 0, want non-zero")
 	}
 	var out struct {
 		Files []map[string]any `json:"files"`
@@ -404,4 +416,108 @@ func TestTokensIOErrors(t *testing.T) {
 			t.Fatalf("exit=%d stderr=%q, want totals write error", code, stderr.String())
 		}
 	})
+}
+
+func TestTokensCartBreakdownAndDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	main := filepath.Join(dir, "main.p8")
+	writeCLIFile(t, main, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include lib.lua\na=1")
+	writeCLIFile(t, filepath.Join(dir, "lib.lua"), "b=2\n")
+	var stdout, stderr bytes.Buffer
+	if code := runIO([]string{"tokens", main}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("tokens cart exit=%d stderr=%q", code, stderr.String())
+	}
+	want := main + ": 6 tokens, 10 chars\n  lib.lua: 3 tokens, 7 chars\n  Tab 1: 3 tokens, 3 chars\n"
+	if stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runIO([]string{"tokens", "--json", main}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("json exit=%d stderr=%q", code, stderr.String())
+	}
+	var out struct {
+		SchemaVersion int `json:"schemaVersion"`
+		Files         []struct {
+			Path      string `json:"path"`
+			Tokens    int    `json:"tokens"`
+			Chars     int    `json:"chars"`
+			Breakdown []struct {
+				Label  string `json:"label"`
+				URI    string `json:"uri"`
+				Kind   string `json:"kind"`
+				Tab    *int   `json:"tab"`
+				Path   string `json:"path"`
+				Tokens int    `json:"tokens"`
+				Chars  int    `json:"chars"`
+			} `json:"breakdown"`
+		} `json:"files"`
+		Total tokenTotals `json:"total"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stdout.String())
+	}
+	if len(out.Files) != 1 || out.Files[0].Tokens != 6 || out.Files[0].Chars != 10 || out.Total.Tokens != 6 || out.Total.Chars != 10 {
+		t.Fatalf("file totals = %+v total=%+v", out.Files, out.Total)
+	}
+	if len(out.Files[0].Breakdown) != 2 {
+		t.Fatalf("breakdown = %+v", out.Files[0].Breakdown)
+	}
+	fileEntry, tab := out.Files[0].Breakdown[0], out.Files[0].Breakdown[1]
+	if tab.Kind != "cart-tab" || tab.Tab == nil || *tab.Tab != 0 || tab.Path != "" || tab.Tokens != 3 || tab.Chars != 3 {
+		t.Errorf("tab breakdown = %+v", tab)
+	}
+	if fileEntry.Kind != "file" || fileEntry.Tab != nil || !strings.HasSuffix(fileEntry.Path, "/lib.lua") || fileEntry.Tokens != 3 || fileEntry.Chars != 7 {
+		t.Errorf("file breakdown = %+v", fileEntry)
+	}
+	if !strings.Contains(fileEntry.URI, "lib.lua") || stderr.Len() != 0 {
+		t.Errorf("file uri=%q stderr=%q", fileEntry.URI, stderr.String())
+	}
+}
+
+func TestTokensCartDiagnosticsAndExitCodes(t *testing.T) {
+	dir := t.TempDir()
+	main := filepath.Join(dir, "main.p8")
+	writeCLIFile(t, main, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include missing.lua\na=1")
+	var stdout, stderr bytes.Buffer
+	if code := runIO([]string{"tokens", main}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("tokens include error exit=%d, want 1; stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), main+": 3 tokens, 6 chars\n") {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), main+":4:1: error include-not-found:") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runIO([]string{"tokens", "--json", main}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("JSON include error exit=%d", code)
+	}
+	var out struct {
+		Files []struct {
+			Diagnostics []tokenDiagnostic `json:"diagnostics"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Files[0].Diagnostics) != 1 || out.Files[0].Diagnostics[0].Code != "include-not-found" ||
+		out.Files[0].Diagnostics[0].Severity != "error" || out.Files[0].Diagnostics[0].Start == 0 || stderr.Len() != 0 {
+		t.Fatalf("JSON diagnostics = %+v stderr=%q", out.Files[0].Diagnostics, stderr.String())
+	}
+	// Structural warnings report in diagnostics but do not fail exit code.
+	warn := filepath.Join(dir, "future.p8")
+	writeCLIFile(t, warn, "pico-8 cartridge // http://www.pico-8.com\nversion 99\n__lua__\na=1\n")
+	stdout.Reset()
+	stderr.Reset()
+	if code := runIO([]string{"tokens", "--json", warn}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("warning-only cart exit=%d, want 0; stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"code":"cart-future-version"`) || !strings.Contains(stdout.String(), `"severity":"warning"`) {
+		t.Fatalf("warning JSON = %s", stdout.String())
+	}
 }
