@@ -33,7 +33,8 @@ workspace/LSP layers; later phases add keys alongside these.
 - **Glob semantics:** POSIX-style paths relative to the workspace folder;
   `*`/`?` do not cross `/`; `**` crosses segments (and `**/` matches zero or
   more leading segments); `[...]` character classes; backslash escapes a
-  literal character; no brace expansion or `!` negation in Phase 2. Excludes
+  literal character on every platform (glob patterns are not slash-converted);
+  no brace expansion or `!` negation in Phase 2. Excludes
   match file and directory paths (excluding a directory prunes its subtree;
   `dir/**` excludes everything under `dir`). Invalid patterns warn and are
   ignored.
@@ -64,8 +65,9 @@ workspace/LSP layers; later phases add keys alongside these.
 
 - Top-level value must be a JSON object; trailing data after the object is an
   error. Non-object top-level values are ignored with a warning/error.
-- Unknown keys at any active object level warn and are ignored; invalid value
-  types/bounds warn and fall back to the lower layer/default for that key
+- An optional root `$schema` string is accepted and ignored (documented example
+  and editor convention). Unknown keys at any active object level warn and are
+  ignored; invalid value types/bounds warn and fall back to the lower layer/default for that key
   (sibling valid keys in the same object still apply).
 - `budget.warningThreshold` must be a JSON integer in `1..100` (JSON numbers
   with fractions/exponents are invalid); `warnings`/`codeLens` must be

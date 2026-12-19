@@ -419,6 +419,11 @@ func (b *builder) processDirective(site DirectiveSite, lineSpan source.Span, roo
 			"Unsupported include target '%s': directory", site.Filename)
 		failedReplacement(target.isP8)
 		return
+	} else if !fi.IsRegular {
+		b.addDiagnostic("include-not-found", source.SeverityError, b.root.URI, lineSpan,
+			"Could not include '%s': not a regular file", site.Filename)
+		failedReplacement(target.isP8)
+		return
 	}
 	data, err := b.resolver.ReadFile(targetPath)
 	if err != nil {
@@ -488,7 +493,11 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 	}
 	tabCount := len(markers) + 1
 	if len(nt.data) == 0 {
-		tabCount = 0
+		if model.HasLua() {
+			tabCount = 1
+		} else {
+			tabCount = 0
+		}
 	}
 	type selection struct {
 		data    []byte

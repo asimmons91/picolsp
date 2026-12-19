@@ -291,7 +291,11 @@ func (u *Unit) IncludedFileLens(fileURI string) (source.Span, string, bool) {
 		if e.Kind == "file" && e.URI == fileURI && e.URI != u.RootURI {
 			title := fmt.Sprintf("%s: %d/%d tokens · %d/%d chars · this file: %d tokens / %d chars",
 				u.Name, u.Tokens.Total, counting.TokenLimit, u.Chars, counting.CharLimit, e.Tokens, e.Chars)
-			return source.Span{Start: 0, End: 0}, title, true
+			span := source.Span{}
+			if raw, ok := u.OriginSources[fileURI]; ok {
+				span = firstLineSpan(raw)
+			}
+			return span, title, true
 		}
 	}
 	return source.Span{}, "", false

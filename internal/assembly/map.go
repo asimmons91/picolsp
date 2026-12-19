@@ -125,14 +125,17 @@ func (m *SourceMap) MapSpan(flat source.Span) (string, source.Span, bool) {
 	if flat.End > flat.Start {
 		if flat.End <= startSeg.FlatEnd {
 			endOff = startSeg.OriginStart + (flat.End - startSeg.FlatStart)
-		} else if endSeg := m.SegmentAt(flat.End - 1); endSeg != nil && endSeg.Kind != SegmentSynthetic && endSeg.OriginURI == startSeg.OriginURI {
+		} else if endSeg := m.SegmentAt(flat.End - 1); endSeg != nil && endSeg.Kind != SegmentSynthetic &&
+			endSeg.OriginURI == startSeg.OriginURI && endSeg != startSeg &&
+			endSeg.FlatStart == startSeg.FlatEnd && endSeg.OriginStart == startSeg.OriginEnd {
+			// Contiguous split segment of the same origin occurrence (for
+			// example a normalization boundary) can extend the span.
 			endOff = endSeg.OriginStart + (flat.End - endSeg.FlatStart)
-		} else if seg := m.nextNonSynthetic(startSeg.FlatEnd); seg != nil && seg.OriginURI == startSeg.OriginURI {
-			endOff = seg.OriginStart
-		} else if flat.End == startSeg.FlatEnd {
-			endOff = startSeg.OriginEnd
 		} else {
-			endOff = origin.Offset + (flat.End - flat.Start)
+			// Span crosses synthetic bytes or another occurrence of the same
+			// file; clamp to the end of the starting verbatim segment rather
+			// than collapsing into a different occurrence.
+			endOff = startSeg.OriginEnd
 		}
 	}
 	if endOff < origin.Offset {

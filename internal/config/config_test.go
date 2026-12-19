@@ -193,7 +193,7 @@ func TestSchemaMatchesValidator(t *testing.T) {
 	if !ok {
 		t.Fatal("schema missing properties")
 	}
-	for _, key := range []string{"files", "workspace", "budget", "diagnostics", "metaFiles", "experimental"} {
+	for _, key := range []string{"$schema", "files", "workspace", "budget", "diagnostics", "metaFiles", "experimental"} {
 		if _, ok := props[key]; !ok {
 			t.Errorf("schema missing property %q", key)
 		}
@@ -210,12 +210,40 @@ func TestSchemaMatchesValidator(t *testing.T) {
 		}
 	}
 	// Canonical good config parses without warnings; bad key warns.
-	good, err := ParseJSON([]byte(`{"files":{"standaloneLuaGlobs":["*.lua"]},"budget":{"warningThreshold":90},"diagnostics":{"severities":{"token-limit":"error"}},"experimental":{"budgetNotifications":true}}`))
+	good, err := ParseJSON([]byte(`{"$schema":"./docs/schemas/picolsp.schema.json","files":{"standaloneLuaGlobs":["*.lua"]},"budget":{"warningThreshold":90},"diagnostics":{"severities":{"token-limit":"error"}},"experimental":{"budgetNotifications":true}}`))
 	if err != nil || len(good.Warnings) != 0 {
 		t.Fatalf("canonical good config rejected: %+v %v", good.Warnings, err)
 	}
 	bad, err := ParseJSON([]byte(`{"budget":{"warningThreshold":0},"unknown":true}`))
 	if err != nil || len(bad.Warnings) == 0 {
 		t.Fatalf("canonical bad config accepted without warnings")
+	}
+}
+
+func TestGlobUnicodeAndEscapes(t *testing.T) {
+	cases := []struct {
+		pat, path string
+		want      bool
+	}{
+		{"café.lua", "café.lua", true},
+		{"café/*.lua", "café/menu.lua", true},
+		{"données/**", "données/sous/a.p8", true},
+		{"?.lua", "♥.lua", true},
+		{"foo\\*.lua", "foo*.lua", true},
+		{"foo\\*.lua", "foo/bar.lua", false},
+		{"literal\\[1\\].lua", "literal[1].lua", true},
+	}
+	for _, tc := range cases {
+		got, err := Match(tc.pat, tc.path)
+		if err != nil || got != tc.want {
+			t.Errorf("Match(%q,%q) = %v,%v want %v", tc.pat, tc.path, got, err, tc.want)
+		}
+	}
+	if _, err := ParseJSON([]byte(`{"$schema":123}`)); err != nil {
+		t.Fatal(err)
+	}
+	bad, _ := ParseJSON([]byte(`{"$schema":123}`))
+	if len(bad.Warnings) != 1 || !strings.Contains(bad.Warnings[0], "$schema") {
+		t.Fatalf("invalid $schema warnings = %v", bad.Warnings)
 	}
 }

@@ -23,7 +23,7 @@ func (m *mockFS) Stat(path string) (FileInfo, error) {
 		return FileInfo{IsDir: true}, nil
 	}
 	if _, ok := m.files[path]; ok {
-		return FileInfo{}, nil
+		return FileInfo{IsRegular: true}, nil
 	}
 	return FileInfo{}, errors.New("missing")
 }
@@ -538,7 +538,7 @@ func TestRepeatedIncludesAndSyntheticMapRules(t *testing.T) {
 
 type fuzzResolver struct{}
 
-func (fuzzResolver) Stat(string) (FileInfo, error)   { return FileInfo{}, nil }
+func (fuzzResolver) Stat(string) (FileInfo, error)   { return FileInfo{IsRegular: true}, nil }
 func (fuzzResolver) ReadFile(string) ([]byte, error) { return []byte("x=1\n-->8\ny=2\n"), nil }
 func (fuzzResolver) URI(path string) string          { return source.FileURI(path) }
 
@@ -588,4 +588,100 @@ func FuzzAssemble(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestMapSpanAcrossSyntheticRepeatedIncludeClampsToOriginSegment(t *testing.T) {
+	fs := &mockFS{files: map[string][]byte{"/cart/lib.lua": []byte("--[[")}}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include lib.lua\n#include lib.lua\nb=2")}
+	a := Assemble(root, fs)
+	// Flat starts with synthetic newline, then both copies of lib, wrappers, b=2.
+	libURI := source.FileURI("/cart/lib.lua")
+	segs := a.Map.SegmentsForOrigin(libURI)
+	if len(segs) != 2 {
+		t.Fatalf("lib segments = %+v", segs)
+	}
+	first := segs[0]
+	uri, sp, ok := a.Map.MapSpan(source.Span{Start: first.FlatStart, End: len(a.Text)})
+	if !ok || uri != libURI || sp.Start != first.OriginStart || sp.End != first.OriginEnd || sp.End <= sp.Start {
+		t.Fatalf("crossing span map = %s %+v %v, want %s %d..%d", uri, sp, ok, libURI, first.OriginStart, first.OriginEnd)
+	}
+}
+
+func TestIncludeRejectsNonRegularFilesAndEmptyP8Tab(t *testing.T) {
+	// A resolver reporting a non-regular file yields include-not-found.
+	fs := &mockFS{files: map[string][]byte{"/cart/pipe": []byte("x"), "/cart/none": nil}}
+	// Override Stat behavior via special mock? Extend mockFS using dirs marker?
+	// Use a tiny custom resolver here.
+	bad := nonRegularResolver{}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include pipe")}
+	a := Assemble(root, bad)
+	if len(a.Diagnostics) != 1 || a.Diagnostics[0].Code != "include-not-found" || !strings.Contains(a.Diagnostics[0].Message, "not a regular file") {
+		t.Fatalf("non-regular diagnostics = %+v", a.Diagnostics)
+	}
+	// A .p8 target with an existing empty __lua__ section has tab 0, which
+	// selects empty content rather than an invalid-tab diagnostic.
+	fs = &mockFS{files: map[string][]byte{"/cart/empty.p8": cartBytes("")}}
+	root = Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include empty.p8:0")}
+	a = Assemble(root, fs)
+	if len(a.Diagnostics) != 0 {
+		t.Fatalf("empty tab diagnostics = %+v", a.Diagnostics)
+	}
+	if len(a.Text) != 0 {
+		t.Fatalf("empty tab flat = %q, want empty", a.Text)
+	}
+}
+
+type nonRegularResolver struct{}
+
+func (nonRegularResolver) Stat(string) (FileInfo, error) { return FileInfo{}, nil }
+func (nonRegularResolver) ReadFile(string) ([]byte, error) {
+	return nil, errors.New("should not read non-regular file")
+}
+func (nonRegularResolver) URI(path string) string { return source.FileURI(path) }
+
+func TestDirectiveScanningTracksLuaLexicalContext(t *testing.T) {
+	code := strings.Join([]string{
+		`s=[[`,
+		`#include nope.lua`,
+		`]]`,
+		`--[[`,
+		`#include nope.lua`,
+		`]]`,
+		`--[==[`,
+		`#include nope.lua`,
+		`]==]`,
+		`-- #include nope.lua`,
+		`// #include nope.lua`,
+		`ls=[=[`,
+		`#include nope.lua`,
+		`]=]`,
+		`q="\"" .. '#include nope.lua'`,
+		`#include lib.lua`,
+		`a=1`,
+	}, "\n")
+	fs := &mockFS{files: map[string][]byte{"/cart/lib.lua": []byte("y=1\n")}}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes(code)}
+	a := Assemble(root, fs)
+	if len(a.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v", a.Diagnostics)
+	}
+	if len(a.Contributors) != 2 || a.Contributors[1].URI != source.FileURI("/cart/lib.lua") {
+		t.Fatalf("contributors = %+v, want only lib.lua external", a.Contributors)
+	}
+	if !strings.Contains(string(a.Text), "\ny=1\n\n") {
+		t.Fatalf("valid directive after strings/comments was not expanded: %q", a.Text)
+	}
+	if strings.Contains(string(a.Text), "#include lib.lua") {
+		t.Fatalf("directive line remained in flat output: %q", a.Text)
+	}
+	// A directive-like line inside included content gets nested diagnostics
+	// only in normal lexical context, not while inside a long string.
+	fs = &mockFS{files: map[string][]byte{
+		"/cart/inner.lua": []byte("--[[\n#include nope.lua\n]]\n#include real.lua\n"),
+	}}
+	root = Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include inner.lua\n")}
+	a = Assemble(root, fs)
+	if len(a.Diagnostics) != 1 || a.Diagnostics[0].Code != "include-nested" {
+		t.Fatalf("nested diagnostics = %+v, want one include-nested for real.lua line", a.Diagnostics)
+	}
 }

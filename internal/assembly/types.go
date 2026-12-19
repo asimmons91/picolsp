@@ -101,7 +101,8 @@ type Resolver interface {
 
 // FileInfo is the minimal stat information assembly needs.
 type FileInfo struct {
-	IsDir bool
+	IsDir     bool
+	IsRegular bool
 }
 
 // RootKind distinguishes cart and standalone .lua roots.

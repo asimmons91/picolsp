@@ -94,7 +94,7 @@ func (c *PositionCodec) OffsetToPosition(offset int) protocol.Position {
 	if offset > line.contentEnd {
 		offset = line.contentEnd
 	}
-	col := c.unitsInPrefix(offset - line.start)
+	col := c.unitsInPrefix(line.start, offset)
 	return protocol.Position{Line: uint32(lo), Character: uint32(col)}
 }
 
@@ -137,26 +137,32 @@ func (c *PositionCodec) PositionToOffset(pos protocol.Position) (int, bool) {
 	return 0, false
 }
 
-func (c *PositionCodec) unitsInPrefix(n int) int {
-	if n <= 0 {
+func (c *PositionCodec) unitsInPrefix(start, end int) int {
+	if end <= start {
 		return 0
 	}
-	if n > len(c.text) {
-		n = len(c.text)
+	if start < 0 {
+		start = 0
+	}
+	if end > len(c.text) {
+		end = len(c.text)
+	}
+	if start >= end {
+		return 0
 	}
 	if c.enc == EncodingUTF8 {
-		return n
+		return end - start
 	}
 	units := 0
-	for i := 0; i < n; {
-		u, size := utf16Units(c.text[i:n])
+	for i := start; i < end; {
+		u, size := utf16Units(c.text[i:end])
 		if size == 0 {
 			break
 		}
 		// Count partial rune deterministically as one unit for invalid/partial bytes.
-		if i+size > n {
+		if i+size > end {
 			units++
-			i = n
+			i = end
 			break
 		}
 		units += u

@@ -104,3 +104,30 @@ func TestPositionCodecUTF8UTF16UnicodeAndInvalidBytes(t *testing.T) {
 		t.Errorf("invalid byte end = %d,%v", off, ok)
 	}
 }
+
+func TestPositionCodecUTF16LaterLinesUseLineStart(t *testing.T) {
+	// Line 0 has multi-byte glyphs; line 1 offsets must count only line 1.
+	text := []byte("♥=1\nx=\"♥\" =")
+	u16 := NewPositionCodec(text, EncodingUTF16)
+	line1Start := len("♥=1\n")
+	// Line 1 content: x(0) =(1) "(2) ♥(3..5) "(6) space(7) =(8)
+	// UTF-16 units before '=' (byte offset line1Start+8): x,=,",♥,",space = 6.
+	got := u16.OffsetToPosition(line1Start + 8)
+	if got.Line != 1 || got.Character != 6 {
+		t.Fatalf("utf16 later-line position = %+v, want line 1 char 6", got)
+	}
+	if back, ok := u16.PositionToOffset(got); !ok || back != line1Start+8 {
+		t.Fatalf("utf16 later-line roundtrip = %d,%v want %d", back, ok, line1Start+8)
+	}
+	// End of line 0 and beginning of line 1.
+	if got := u16.OffsetToPosition(line1Start); got.Line != 1 || got.Character != 0 {
+		t.Fatalf("line1 start = %+v", got)
+	}
+	if got := u16.OffsetToPosition(len(text)); got.Line != 1 || got.Character != 7 {
+		t.Fatalf("later EOF = %+v, want line1 char7", got)
+	}
+	u8 := NewPositionCodec(text, EncodingUTF8)
+	if got := u8.OffsetToPosition(line1Start + 8); got.Line != 1 || got.Character != 8 {
+		t.Fatalf("utf8 later-line position = %+v, want line 1 char 8", got)
+	}
+}

@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -254,4 +256,72 @@ func asExitError(err error, target **exec.ExitError) bool {
 		*target = e
 	}
 	return ok
+}
+
+func TestTCPListenerServesSequentialSessions(t *testing.T) {
+	dir := t.TempDir()
+	bin := buildPicolsp(t, dir)
+	logPath := filepath.Join(dir, "tcp.log")
+	cmd := exec.Command(bin, "--log-level", "info", "--log-file", logPath, "--tcp", "127.0.0.1:0")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	var addr string
+	deadline := time.Now().Add(5 * time.Second)
+	for addr == "" {
+		data, _ := os.ReadFile(logPath)
+		if m := regexp.MustCompile(`listening on ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+)`).FindSubmatch(data); m != nil {
+			addr = string(m[1])
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for tcp listener address in log %q", data)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	runSession := func(idBase int) {
+		t.Helper()
+		conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+		if err != nil {
+			t.Fatalf("dial %s: %v", addr, err)
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		reader := bufio.NewReader(conn)
+		initReq := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"initialize","params":{"processId":null,"capabilities":{}}}`, idBase)
+		if _, err := conn.Write(lspFrame(initReq)); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			msg, err := readLSPFrame(reader)
+			if err != nil {
+				t.Fatalf("reading initialize response: %v", err)
+			}
+			if id, ok := msg["id"].(float64); ok && int(id) == idBase {
+				break
+			}
+		}
+		shutdownReq := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"shutdown","params":null}`, idBase+1)
+		if _, err := conn.Write(lspFrame(shutdownReq)); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			msg, err := readLSPFrame(reader)
+			if err != nil {
+				t.Fatalf("reading shutdown response: %v", err)
+			}
+			if id, ok := msg["id"].(float64); ok && int(id) == idBase+1 {
+				break
+			}
+		}
+		if _, err := conn.Write(lspFrame(`{"jsonrpc":"2.0","method":"exit"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runSession(1)
+	runSession(10)
 }

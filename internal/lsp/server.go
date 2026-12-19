@@ -91,6 +91,12 @@ type ioDiscard struct{}
 
 func (ioDiscard) Write(p []byte) (int, error) { return len(p), nil }
 
+func (s *Server) isShutdownRequested() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.shutdownRequested
+}
+
 // SetLogLevel sets the minimum level emitted by the server logger.
 func (s *Server) SetLogLevel(level LogLevel) {
 	s.mu.Lock()
@@ -374,10 +380,9 @@ func (s *Server) DidChange(ctx context.Context, params *protocol.DidChangeTextDo
 					text = &v
 				}
 			case *protocol.TextDocumentContentChangePartial:
-				if c != nil {
-					v := c.Text
-					text = &v
-				}
+				// Full-sync server: ignore unsupported ranged edits rather than
+				// treating the fragment as the whole document.
+				s.logWarn("ignoring unsupported partial content change for %s", params.TextDocument.URI)
 			}
 		}
 		if text != nil {
@@ -497,22 +502,13 @@ func (s *Server) CodeLens(_ context.Context, params *protocol.CodeLensParams) ([
 	if root == nil && len(parents) > 0 {
 		text, _ := snap.OriginText(docURI)
 		codec := NewPositionCodec(text, s.encoding)
-		span := source.Span{}
-		if len(text) > 0 {
-			end := 0
-			for end < len(text) && text[end] != '\n' && text[end] != '\r' {
-				end++
-			}
-			span = source.Span{Start: 0, End: end}
-		}
-		rng := codec.RangeForSpan(span.Start, span.End)
 		for _, parent := range parents {
 			if parent == nil || parent.Kind == analysis.UnitUnsupported {
 				continue
 			}
-			if _, title, ok := parent.IncludedFileLens(docURI); ok {
+			if span, title, ok := parent.IncludedFileLens(docURI); ok {
 				lenses = append(lenses, protocol.CodeLens{
-					Range: rng, Command: protocol.Command{Title: title},
+					Range: codec.RangeForSpan(span.Start, span.End), Command: protocol.Command{Title: title},
 				})
 			}
 		}

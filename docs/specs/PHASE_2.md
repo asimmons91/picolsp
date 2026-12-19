@@ -462,10 +462,12 @@ include used/limit/overage or path/reason as applicable. Default severities:
   pairs count as 2 UTF-16 units; invalid UTF-8 bytes count as single units
   deterministically (UTF-8 preferred when offered). Round-trip and mixed
   line-ending tests are required.
-- Document URIs are normalized `file://` URIs; non-`file` URIs are accepted
-  only as open-document overlays and are inert in Phase 2 (no analysis,
-  diagnostics, lenses, hover, or disk/include resolution; `untitled:` is not
-  treated as a standalone unit).
+- Document URIs are normalized `file://` URIs; paths are percent-encoded once
+  (spaces and literal `%XX` sequences round-trip) and decoded once on the
+  host-path boundary; Windows drive paths use `file:///C:/...` with a leading
+  slash. Non-`file` URIs are accepted only as open-document overlays and are
+  inert in Phase 2 (no analysis, diagnostics, lenses, hover, or disk/include
+  resolution; `untitled:` is not treated as a standalone unit).
 
 ### 7.3 Document lifecycle and snapshots
 
@@ -489,8 +491,10 @@ include used/limit/overage or path/reason as applicable. Default severities:
     context wins (no duplicate standalone unit).
 - **Concurrency:** each change produces a new immutable `workspace.Snapshot`
   (copy-on-write/derived); analysis runs with cancellation/version checks;
-  handlers read a single snapshot for the whole request. Stale analysis
-  results are never published or applied.
+  handlers read a single snapshot for the whole request. Incoming LSP
+  messages are dispatched in wire order (while the read loop remains free for
+  client callbacks), so notifications and subsequent requests cannot overtake
+  each other. Stale analysis results are never published or applied.
 - **Discovery:** on initialize (and workspace-folder changes), recursively
   find `.p8` files under each workspace folder, skipping any directory whose
   name starts with `.` and any path/directory matching `workspace.exclude`
@@ -716,8 +720,8 @@ include used/limit/overage or path/reason as applicable. Default severities:
   `missing-lua`, `duplicate-lua`, `tab-marker-exactness`,
   `unsupported-binary`) and `testdata/includes/` (`basic` 43/282/206,
   `plaintext-newline` 6/9/9, `plaintext-crlf` 6/10/10, `p8-tab-all` 6/7/7,
-  `p8-tab-selected` 3/4/4, `directive-grammar`, `include-errors`, `lua-root`)
-  with
+  `p8-tab-selected` 3/4/4, `directive-grammar`, `directive-context`,
+  `include-errors`, `lua-root`) with
   `diagnostics.golden.json`; `testdata/quirks/` loader fixtures also pass
   through Phase 2 assembly against their captured `INFO` counts.
 - **Verification:** unit/fixture tests for cart/assembly/config/workspace/

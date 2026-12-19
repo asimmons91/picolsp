@@ -133,12 +133,32 @@ func TestPhase2Fixtures(t *testing.T) {
 			// Binary fixtures are asserted by LSP/CLI tests; ensure raw extension
 			// and bytes are preserved and skip cart analysis.
 			if _, err := os.Stat(filepath.Join(dir, "main.p8.png")); err == nil {
-				data, err := os.ReadFile(filepath.Join(dir, "main.p8.png"))
+				binPath := filepath.Join(dir, "main.p8.png")
+				data, err := os.ReadFile(binPath)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if !bytes.HasPrefix(data, []byte("\x89PNG")) {
 					t.Errorf("%s: binary fixture lost raw PNG-like bytes", dir)
+				}
+				goldenPath := filepath.Join(dir, "diagnostics.golden.json")
+				goldenRaw, err := os.ReadFile(goldenPath)
+				if err != nil {
+					t.Errorf("%s: missing binary diagnostics.golden.json: %v", slug, err)
+					continue
+				}
+				var want []goldenDiagnostic
+				if err := json.Unmarshal(goldenRaw, &want); err != nil {
+					t.Fatalf("%s: %v", goldenPath, err)
+				}
+				abs, _ := filepath.Abs(binPath)
+				unit := UnsupportedUnit(source.FileURI(abs), abs)
+				var got []goldenDiagnostic
+				for _, d := range unit.Diagnostics {
+					got = append(got, goldenDiagnostic{File: "main.p8.png", Code: d.Code, Severity: string(d.Severity), Start: d.Span.Start, End: d.Span.End})
+				}
+				if len(got) != len(want) || (len(got) == 1 && got[0] != want[0]) {
+					t.Errorf("%s: binary diagnostics = %+v, want %+v", slug, got, want)
 				}
 				continue
 			}
@@ -282,5 +302,45 @@ func TestExternalCartCorpus(t *testing.T) {
 	}
 	if count == 0 {
 		t.Logf("no .p8 carts under %s", root)
+	}
+}
+
+func TestCountingCaptureCartsMatchOracle(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join("..", "..", "testdata", "counting", "*", "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) == 0 {
+		t.Fatal("no counting fixtures found")
+	}
+	for _, metaPath := range paths {
+		dir := filepath.Dir(metaPath)
+		var meta struct {
+			Name     string `json:"name"`
+			Expected struct {
+				Tokens *int `json:"tokens"`
+				Chars  *int `json:"chars"`
+			} `json:"expected"`
+		}
+		raw, err := os.ReadFile(metaPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &meta); err != nil {
+			t.Fatalf("%s: %v", metaPath, err)
+		}
+		if meta.Expected.Tokens == nil || meta.Expected.Chars == nil {
+			continue
+		}
+		capture := filepath.Join(dir, "capture.p8")
+		data, err := os.ReadFile(capture)
+		if err != nil {
+			t.Fatalf("%s: %v", capture, err)
+		}
+		abs, _ := filepath.Abs(capture)
+		unit := Analyze(assembly.Root{Kind: assembly.RootCart, URI: source.FileURI(abs), Path: abs, Data: data}, assembly.OSResolver{}, config.Default())
+		if unit.Tokens.Total != *meta.Expected.Tokens || unit.Chars != *meta.Expected.Chars {
+			t.Errorf("%s: capture.p8 assembled counts = %d tokens/%d chars, want %d/%d", meta.Name, unit.Tokens.Total, unit.Chars, *meta.Expected.Tokens, *meta.Expected.Chars)
+		}
 	}
 }

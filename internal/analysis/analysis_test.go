@@ -16,7 +16,7 @@ type memFS struct{ files map[string][]byte }
 
 func (m memFS) Stat(p string) (assembly.FileInfo, error) {
 	if _, ok := m.files[p]; ok {
-		return assembly.FileInfo{}, nil
+		return assembly.FileInfo{IsRegular: true}, nil
 	}
 	return assembly.FileInfo{}, os.ErrNotExist
 }
@@ -53,15 +53,17 @@ func TestAnalyzeBasicFixtureOracleAndSurfaces(t *testing.T) {
 		t.Fatalf("lens title = %q", title)
 	}
 	hover := u.HoverMarkdown()
-	for _, want := range []string{"PICO-8 cart budget — main.p8", "| Contributor | Kind | Tokens | Characters |", "| Tab 1 | cart-tab |", "| Total |  | 43 | 282 |", "Warning threshold: 90%"} {
+	for _, want := range []string{"PICO-8 cart budget — main.p8", "Tokens: 43 / 8192 (8149 left)", "Characters: 282 / 65535 (65253 left)", "| Contributor | Kind | Tokens | Characters |", "| Tab 1 | cart-tab |", "| Total |  | 43 | 282 |", "Warning threshold: 90%"} {
 		if !strings.Contains(hover, want) {
 			t.Errorf("hover missing %q:\n%s", want, hover)
 		}
 	}
 	libURI := source.FileURI(filepath.Join(dir, "lib.lua"))
 	span, lens, ok := u.IncludedFileLens(libURI)
-	if !ok || span != (source.Span{}) || !strings.Contains(lens, "main.p8: 43/8192 tokens") || !strings.Contains(lens, "this file: 9 tokens / 73 chars") {
-		t.Fatalf("included lens = %v %q %v", span, lens, ok)
+	libRaw, _ := os.ReadFile(filepath.Join(dir, "lib.lua"))
+	wantFirstLine := firstLineSpan(libRaw)
+	if !ok || span != wantFirstLine || !strings.Contains(lens, "main.p8: 43/8192 tokens") || !strings.Contains(lens, "this file: 9 tokens / 73 chars") {
+		t.Fatalf("included lens = %v (want %v) %q %v", span, wantFirstLine, lens, ok)
 	}
 	if len(u.IncludedURIs) != 1 || u.IncludedURIs[0] != libURI {
 		t.Fatalf("included URIs = %v", u.IncludedURIs)
@@ -158,6 +160,9 @@ func TestBudgetThresholdMathAndSeverityOverrides(t *testing.T) {
 	if got := u.BudgetLensTitle(); !strings.Contains(got, "Tokens: 8195 / 8192 (+3 over)") {
 		t.Fatalf("over-limit lens = %q", got)
 	}
+	if got := u.HoverMarkdown(); !strings.Contains(got, "Tokens: 8195 / 8192 (+3 over)") || strings.Contains(got, "((") {
+		t.Fatalf("over-limit hover = %q", got)
+	}
 }
 
 func TestMissingLuaNoBudgetAndNestedSuppression(t *testing.T) {
@@ -221,5 +226,70 @@ func TestStandaloneAndGlyphAttribution(t *testing.T) {
 	empty := Analyze(assembly.Root{Kind: assembly.RootStandalone, URI: "file:///p/empty.lua", Path: "/p/empty.lua", Data: nil}, memFS{}, config.Default())
 	if !empty.HasBudget || empty.Tokens.Total != 0 || empty.Chars != 0 || !strings.Contains(empty.BudgetLensTitle(), "Tokens: 0 / 8192") {
 		t.Fatalf("empty standalone = %+v lens=%q", empty, empty.BudgetLensTitle())
+	}
+}
+
+func TestCharBudgetBoundariesAndOverrides(t *testing.T) {
+	newUnit := func(chars, threshold int, warnings bool, severities map[string]string) *Unit {
+		cfg := config.Default()
+		cfg.Budget.WarningThreshold = threshold
+		cfg.Budget.Warnings = warnings
+		cfg.Diagnostics.Severities = severities
+		u := &Unit{
+			RootURI: "file:///cart/main.p8", Kind: UnitCart, HasBudget: true,
+			Config: cfg, Chars: chars, AnchorSpan: source.Span{Start: 5, End: 12},
+		}
+		u.addBudgetDiagnostics()
+		return u
+	}
+	codes := func(u *Unit) []string {
+		var out []string
+		for _, d := range u.Diagnostics {
+			if strings.HasPrefix(d.Code, "char-") {
+				out = append(out, d.Code+":"+string(d.Severity))
+			}
+		}
+		return out
+	}
+	cases := []struct {
+		name       string
+		chars      int
+		threshold  int
+		warnings   bool
+		severities map[string]string
+		want       string
+	}{
+		{"below-threshold-90", 58981, 90, true, nil, ""},
+		{"exact-threshold-edge-90", 58982, 90, true, nil, "char-threshold:warning"},
+		{"threshold-1-percent", 656, 1, true, nil, "char-threshold:warning"},
+		{"threshold-100-at-limit", 65535, 100, true, nil, "char-threshold:warning"},
+		{"limit-exact-not-error-threshold100", 65535, 93, true, nil, "char-threshold:warning"},
+		{"over-limit", 65536, 90, true, nil, "char-limit:error"},
+		{"over-limit-threshold100", 65536, 100, true, nil, "char-limit:error"},
+		{"warnings-off-suppresses-threshold", 60000, 90, false, map[string]string{"char-threshold": "error"}, ""},
+		{"limit-still-emits-warnings-off", 65536, 90, false, nil, "char-limit:error"},
+		{"override-limit-off", 65536, 90, true, map[string]string{"char-limit": "off"}, ""},
+		{"override-threshold-hint", 60000, 90, true, map[string]string{"char-threshold": "hint"}, "char-threshold:hint"},
+		{"override-limit-information", 65536, 90, true, map[string]string{"char-limit": "information"}, "char-limit:information"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newUnit(tc.chars, tc.threshold, tc.warnings, tc.severities)
+			if got := strings.Join(codes(u), ","); got != tc.want {
+				t.Fatalf("char codes = %q, want %q (diags=%+v)", got, tc.want, u.Diagnostics)
+			}
+			for _, d := range u.Diagnostics {
+				if strings.HasPrefix(d.Code, "char-") && (d.URI != u.RootURI || d.Span != u.AnchorSpan) {
+					t.Errorf("char diagnostic anchor = %s %+v", d.URI, d.Span)
+				}
+			}
+		})
+	}
+	// Exact over/limit message templates for characters.
+	if u := newUnit(65536, 90, true, nil); !strings.Contains(u.Diagnostics[0].Message, "Character limit exceeded: 65536 / 65535 (+1 over)") {
+		t.Fatalf("char limit message = %q", u.Diagnostics[0].Message)
+	}
+	if u := newUnit(58982, 90, true, nil); !strings.Contains(u.Diagnostics[0].Message, "Character usage at 58982 / 65535 (6553 remaining; warning threshold 90%)") {
+		t.Fatalf("char threshold message = %q", u.Diagnostics[0].Message)
 	}
 }

@@ -15,7 +15,7 @@ func (OSResolver) Stat(path string) (FileInfo, error) {
 	if err != nil {
 		return FileInfo{}, err
 	}
-	return FileInfo{IsDir: fi.IsDir()}, nil
+	return FileInfo{IsDir: fi.IsDir(), IsRegular: fi.Mode().IsRegular()}, nil
 }
 
 func (OSResolver) ReadFile(path string) ([]byte, error) {

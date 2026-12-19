@@ -6,6 +6,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -99,20 +100,23 @@ func (m *Manager) SetFolders(folders []Folder) {
 	seen := map[string]bool{}
 	out := make([]Folder, 0, len(folders))
 	for _, f := range folders {
-		if f.URI == "" && f.Path != "" {
-			f.Path = canonicalFolderPath(f.Path)
-			f.URI = source.FileURI(f.Path)
-		}
-		if f.Path == "" && f.URI != "" {
+		// Always canonicalize a file URI, even when Path was also pre-populated
+		// by the caller; folder-settings keys and config lookup must agree.
+		if f.URI != "" {
 			if p, ok := source.URIToPath(f.URI); ok {
 				f.Path = canonicalFolderPath(p)
 				f.URI = source.FileURI(f.Path)
+			} else if f.Path == "" {
+				continue
 			}
+		} else if f.Path != "" {
+			f.Path = canonicalFolderPath(f.Path)
+			f.URI = source.FileURI(f.Path)
 		}
-		if f.URI == "" || f.Path == "" || seen[strings.ToLower(f.URI)] {
+		if f.URI == "" || f.Path == "" || seen[f.URI] {
 			continue
 		}
-		seen[strings.ToLower(f.URI)] = true
+		seen[f.URI] = true
 		out = append(out, Folder{URI: f.URI, Path: f.Path})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].URI < out[j].URI })
@@ -223,20 +227,90 @@ type workspaceResolver struct {
 	overlays map[string]Document // canonical path -> document for open file docs
 }
 
-func (r *workspaceResolver) Stat(path string) (assembly.FileInfo, error) {
+func (r *workspaceResolver) resolvePath(path string) string {
 	p := canonicalFolderPath(path)
 	if _, ok := r.overlays[p]; ok {
-		return assembly.FileInfo{IsDir: false}, nil
+		return p
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		if resolved, ok := resolveCaseInsensitivePath(p, true); ok {
+			return resolved
+		}
+		for k := range r.overlays {
+			if strings.EqualFold(k, p) {
+				return k
+			}
+		}
+	}
+	return p
+}
+
+func resolveCaseInsensitivePath(path string, enabled bool) (string, bool) {
+	if !enabled {
+		return "", false
+	}
+	path = canonicalFolderPath(path)
+	vol := filepath.VolumeName(path)
+	rest := strings.TrimPrefix(path, vol)
+	sep := string(filepath.Separator)
+	root := vol + sep
+	if !strings.HasPrefix(rest, sep) {
+		root = vol
+	}
+	parts := strings.Split(strings.Trim(rest, sep), sep)
+	cur := root
+	resolvedAny := false
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		entries, err := os.ReadDir(cur)
+		if err != nil {
+			// Component missing; append remaining original components.
+			cur = filepath.Join(append([]string{cur}, parts[i:]...)...)
+			return filepath.Clean(cur), resolvedAny
+		}
+		match := ""
+		for _, e := range entries {
+			if e.Name() == part {
+				match = e.Name()
+				break
+			}
+		}
+		if match == "" {
+			for _, e := range entries {
+				if strings.EqualFold(e.Name(), part) {
+					match = e.Name()
+					break
+				}
+			}
+		}
+		if match == "" {
+			cur = filepath.Join(append([]string{cur}, parts[i:]...)...)
+			return filepath.Clean(cur), resolvedAny
+		}
+		if match != part {
+			resolvedAny = true
+		}
+		cur = filepath.Join(cur, match)
+	}
+	return filepath.Clean(cur), resolvedAny
+}
+
+func (r *workspaceResolver) Stat(path string) (assembly.FileInfo, error) {
+	p := r.resolvePath(path)
+	if _, ok := r.overlays[p]; ok {
+		return assembly.FileInfo{IsRegular: true}, nil
 	}
 	fi, err := os.Stat(p)
 	if err != nil {
 		return assembly.FileInfo{}, err
 	}
-	return assembly.FileInfo{IsDir: fi.IsDir()}, nil
+	return assembly.FileInfo{IsDir: fi.IsDir(), IsRegular: fi.Mode().IsRegular()}, nil
 }
 
 func (r *workspaceResolver) ReadFile(path string) ([]byte, error) {
-	p := canonicalFolderPath(path)
+	p := r.resolvePath(path)
 	if doc, ok := r.overlays[p]; ok {
 		return append([]byte(nil), doc.Text...), nil
 	}
@@ -244,7 +318,7 @@ func (r *workspaceResolver) ReadFile(path string) ([]byte, error) {
 }
 
 func (r *workspaceResolver) URI(path string) string {
-	return source.FileURI(canonicalFolderPath(path))
+	return source.FileURI(r.resolvePath(path))
 }
 
 func buildSnapshot(st managerState) *Snapshot {
@@ -258,21 +332,27 @@ func buildSnapshot(st managerState) *Snapshot {
 	for _, f := range st.folders {
 		var layers []config.Layer
 		cfgPath := filepath.Join(f.Path, config.DefaultPath)
-		if _, err := os.Stat(cfgPath); err == nil {
-			layer, err := config.LoadFile(cfgPath)
-			if err != nil {
+		if fi, err := os.Stat(cfgPath); err == nil {
+			if !fi.Mode().IsRegular() {
 				snap.ConfigWarnings = append(snap.ConfigWarnings, ConfigWarning{
-					URI: f.URI, Message: cfgPath + ": " + err.Error(),
+					URI: f.URI, Message: cfgPath + ": not a regular file",
 				})
 			} else {
-				layers = append(layers, layer)
+				layer, err := config.LoadFile(cfgPath)
+				if err != nil {
+					snap.ConfigWarnings = append(snap.ConfigWarnings, ConfigWarning{
+						URI: f.URI, Message: cfgPath + ": " + err.Error(),
+					})
+				} else {
+					layers = append(layers, layer)
+				}
 			}
 		} else if !os.IsNotExist(err) {
 			snap.ConfigWarnings = append(snap.ConfigWarnings, ConfigWarning{
 				URI: f.URI, Message: cfgPath + ": " + err.Error(),
 			})
 		}
-		if layer, ok := st.folderSettings[f.URI]; ok {
+		if layer, ok := st.folderSettings[NormalizeURI(f.URI)]; ok {
 			layers = append(layers, layer)
 		}
 		cfg, warns := config.Effective(layers...)
@@ -301,7 +381,11 @@ func buildSnapshot(st managerState) *Snapshot {
 	overlaysByPath := make(map[string]Document)
 	for uri, doc := range st.docs {
 		if doc.Path != "" {
-			overlaysByPath[canonicalFolderPath(doc.Path)] = doc
+			p := canonicalFolderPath(doc.Path)
+			if resolved, ok := resolveCaseInsensitivePath(p, runtime.GOOS == "darwin" || runtime.GOOS == "windows"); ok {
+				p = resolved
+			}
+			overlaysByPath[p] = doc
 		}
 		// Ensure canonical URI for file docs.
 		if doc.URI == "" {
@@ -373,7 +457,14 @@ func buildSnapshot(st managerState) *Snapshot {
 		case strings.HasSuffix(lower, ".p8"):
 			// Already analyzed as cart root above (open overlay used).
 		case strings.HasSuffix(lower, ".lua"):
-			if len(snap.IncludedParents[uri]) > 0 {
+			cartIncluded := false
+			for _, parent := range snap.IncludedParents[uri] {
+				if parent.Kind == analysis.UnitCart {
+					cartIncluded = true
+					break
+				}
+			}
+			if cartIncluded {
 				// Cart context wins; no standalone budget unit.
 				continue
 			}
@@ -400,35 +491,82 @@ func buildSnapshot(st managerState) *Snapshot {
 			}
 		}
 	}
-	// A standalone unit that is itself included by another kept unit (cart or
-	// standalone) must not remain a root: cart context wins, and standalone
-	// parents win over their included files. Resolve iteratively for the rare
-	// case where an included file was processed before its standalone parent.
-	removedStandalone := map[string]bool{}
-	for changed := true; changed; {
-		changed = false
-		for uri, unit := range snap.RootUnits {
-			if unit.Kind != analysis.UnitStandalone || removedStandalone[uri] {
-				continue
-			}
-			for _, parent := range snap.IncludedParents[uri] {
-				if parent.Kind == analysis.UnitCart || !removedStandalone[parent.RootURI] {
-					removedStandalone[uri] = true
-					changed = true
-					break
-				}
+	// A standalone unit included by another kept unit (cart or standalone) must
+	// not remain a root. Resolve parents deterministically with memoized DFS so
+	// map iteration order cannot change which units survive; non-recursive
+	// includes mean removing a parent does not suppress its grandchildren.
+	candidates := make(map[string]*analysis.Unit)
+	for uri, unit := range snap.RootUnits {
+		if unit.Kind == analysis.UnitStandalone {
+			candidates[uri] = unit
+		}
+	}
+	standaloneParents := make(map[string][]string)
+	cartIncluded := make(map[string]bool)
+	for uri, parents := range snap.IncludedParents {
+		for _, parent := range parents {
+			if parent.Kind == analysis.UnitCart {
+				cartIncluded[uri] = true
+			} else if parent.Kind == analysis.UnitStandalone {
+				standaloneParents[uri] = append(standaloneParents[uri], parent.RootURI)
 			}
 		}
 	}
-	if len(removedStandalone) > 0 {
-		for uri := range removedStandalone {
-			delete(snap.RootUnits, uri)
+	candidateURIs := make([]string, 0, len(candidates))
+	for uri := range candidates {
+		candidateURIs = append(candidateURIs, uri)
+	}
+	sort.Strings(candidateURIs)
+	const (
+		standaloneUnvisited = iota
+		standaloneVisiting
+		standaloneKept
+		standaloneDropped
+	)
+	state := make(map[string]int, len(candidates))
+	var keepStandalone func(uri string) bool
+	keepStandalone = func(uri string) bool {
+		if cartIncluded[uri] {
+			state[uri] = standaloneDropped
+			return false
 		}
-		snap.IncludedParents = make(map[string][]*analysis.Unit)
-		for _, unit := range snap.RootUnits {
-			for _, inc := range unit.IncludedURIs {
-				snap.IncludedParents[inc] = append(snap.IncludedParents[inc], unit)
+		switch state[uri] {
+		case standaloneKept:
+			return true
+		case standaloneDropped, standaloneVisiting:
+			return false
+		}
+		state[uri] = standaloneVisiting
+		for _, parentURI := range standaloneParents[uri] {
+			if parentURI == uri {
+				continue
 			}
+			if _, ok := candidates[parentURI]; !ok {
+				continue
+			}
+			if keepStandalone(parentURI) {
+				state[uri] = standaloneDropped
+				return false
+			}
+		}
+		state[uri] = standaloneKept
+		return true
+	}
+	for _, uri := range candidateURIs {
+		if state[uri] != standaloneUnvisited {
+			continue
+		}
+		if keepStandalone(uri) {
+			continue
+		}
+		delete(snap.RootUnits, uri)
+	}
+	// Rebuild include parents from surviving roots so dropped standalone units
+	// do not leak edges.
+	snap.IncludedParents = make(map[string][]*analysis.Unit)
+	for _, unit := range snap.RootUnits {
+		for _, inc := range unit.IncludedURIs {
+			snap.IncludedParents[inc] = append(snap.IncludedParents[inc], unit)
 		}
 	}
 	// Sort included parents after standalone additions (already sorted carts,
@@ -473,15 +611,19 @@ func discoverCarts(folder FolderState, out map[string]bool) {
 			if strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
-			if d.Type()&os.ModeSymlink != 0 {
-				return filepath.SkipDir
-			}
 			if config.MatchAny(folder.Config.Workspace.Exclude, relSlash) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		if d.Type()&os.ModeSymlink != 0 {
+			// Do not traverse directory symlinks, but do accept symlinks to
+			// regular .p8 files (os.Stat follows the link safely).
+			fi, err := os.Stat(p)
+			if err != nil || fi.IsDir() || !fi.Mode().IsRegular() {
+				return nil
+			}
+		} else if !d.Type().IsRegular() {
 			return nil
 		}
 		lower := strings.ToLower(d.Name())
@@ -552,14 +694,16 @@ func (s *Snapshot) OriginText(uri string) ([]byte, bool) {
 	if doc, ok := s.Documents[curi]; ok {
 		return append([]byte(nil), doc.Text...), true
 	}
-	if p, ok := source.URIToPath(uri); ok {
-		if data, err := os.ReadFile(p); err == nil {
-			return data, true
-		}
-	}
+	// Prefer the exact bytes used to build this snapshot before falling back
+	// to disk, so spans and text never come from different snapshots.
 	for _, u := range s.RootUnits {
 		if data, ok := u.OriginSources[curi]; ok {
 			return append([]byte(nil), data...), true
+		}
+	}
+	if p, ok := source.URIToPath(uri); ok {
+		if data, err := os.ReadFile(p); err == nil {
+			return data, true
 		}
 	}
 	return nil, false

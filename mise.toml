@@ -52,7 +52,7 @@ if [ "$tokens_line" != "-: 3 tokens, 3 chars" ]; then
   echo "unexpected tokens output: $tokens_line" >&2
   exit 1
 fi
-if ./picolsp >/dev/null 2>&1; then
+if ./picolsp </dev/null >/dev/null 2>&1; then
   echo "expected no-argument picolsp with closed stdin to exit non-zero" >&2
   exit 1
 fi

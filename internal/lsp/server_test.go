@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -744,6 +745,7 @@ func TestConfigWarningDedupeAndReset(t *testing.T) {
 	writeTestFile(t, filepath.Join(root, "game.p8"), testCart("a=1"))
 	s := startSession(t)
 	s.initialize(root, nil, true, false, false)
+	_ = s.waitDiag(source.FileURI(filepath.Join(root, "game.p8")))
 	cfgPath := filepath.Join(root, ".picolsp.json")
 	if err := os.WriteFile(cfgPath, []byte(`{bad`), 0o644); err != nil {
 		t.Fatal(err)
@@ -879,4 +881,260 @@ func TestUntitledDocumentIsInert(t *testing.T) {
 		return len(p.Diagnostics) == 0
 	})
 	_ = s.close()
+}
+
+func TestOrderedDocumentNotificationsAndImmediateRequests(t *testing.T) {
+	root := t.TempDir()
+	cartPath := filepath.Join(root, "game.p8")
+	writeTestFile(t, cartPath, testCart("a=1"))
+	cartURI := source.FileURI(cartPath)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	_ = s.waitDiag(cartURI)
+	// Send open/change notifications back-to-back without waiting; ordered
+	// dispatch must apply them in wire order and not drop the edit or leave the
+	// older version as the final snapshot.
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(cartURI), LanguageID: "pico8", Version: 1, Text: testCart("a=1"),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}, Version: 2},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{&protocol.TextDocumentContentChangeWholeDocument{Text: testCart("if")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}, Version: 3},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{&protocol.TextDocumentContentChangeWholeDocument{Text: testCart("a=1\nb=2")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A request sent immediately after notifications observes the latest state.
+	lenses, err := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}})
+	if err != nil || len(lenses) != 1 || !strings.Contains(lenses[0].Command.Title, "Tokens: 6 / 8192") {
+		t.Fatalf("immediate codeLens = %+v, %v", lenses, err)
+	}
+	diag := s.waitDiagVersion(cartURI, 3)
+	if len(diag.Diagnostics) != 0 {
+		t.Fatalf("version 3 diagnostics = %+v", diag.Diagnostics)
+	}
+	// No stale version-2 publish may arrive afterwards.
+	select {
+	case p := <-s.client.diagCh:
+		if v, ok := p.Version.Get(); ok && v < 3 && string(p.URI) == cartURI {
+			t.Fatalf("stale diagnostic publish after v3: %+v", p)
+		}
+	case <-time.After(100 * time.Millisecond):
+	}
+	// Partial edits are ignored rather than corrupting the full-sync overlay.
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}, Version: 4},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{&protocol.TextDocumentContentChangePartial{Text: "if"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lenses, _ = s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}})
+	if len(lenses) != 1 || !strings.Contains(lenses[0].Command.Title, "Tokens: 6 / 8192") {
+		t.Fatalf("partial edit corrupted overlay: %+v", lenses)
+	}
+	_ = s.close()
+}
+
+func TestBudgetDiagnosticsAndLensRefreshViaLSP(t *testing.T) {
+	root := t.TempDir()
+	cartPath := filepath.Join(root, "big.p8")
+	writeTestFile(t, cartPath, testCart("a=1"))
+	cartURI := source.FileURI(cartPath)
+	s := startSession(t)
+	s.initialize(root, nil, false, true, false)
+	_ = s.waitDiag(source.FileURI(cartPath))
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(cartURI), LanguageID: "pico8", Version: 1, Text: testCart("a=1"),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(cartURI, 1)
+	// Drain initial refresh notifications.
+	for len(s.client.refreshCh) > 0 {
+		<-s.client.refreshCh
+	}
+	thresholdText := testCart(strings.Repeat("a=1\n", 2458))
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}, Version: 2},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{&protocol.TextDocumentContentChangeWholeDocument{Text: thresholdText}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	diag := s.waitDiagVersion(cartURI, 2)
+	foundThreshold := false
+	for _, d := range diag.Diagnostics {
+		if d.Code == protocol.String("token-threshold") && d.Severity == protocol.DiagnosticSeverityWarning {
+			foundThreshold = true
+			if d.Range.Start.Line != 2 || d.Range.Start.Character != 0 {
+				t.Errorf("budget diag range = %+v", d.Range)
+			}
+			if len(d.RelatedInformation) == 0 {
+				t.Error("budget diag missing relatedInformation")
+			}
+		}
+	}
+	if !foundThreshold {
+		t.Fatalf("version 2 diagnostics = %+v, want token-threshold", diag.Diagnostics)
+	}
+	lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}})
+	if len(lenses) != 1 || !strings.Contains(lenses[0].Command.Title, "Tokens: 7374 / 8192 (818 left)") {
+		t.Fatalf("threshold lens = %+v", lenses)
+	}
+	select {
+	case <-s.client.refreshCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no codeLens refresh after budget edit")
+	}
+	overText := testCart(strings.Repeat("a=1\n", 2731))
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}, Version: 3},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{&protocol.TextDocumentContentChangeWholeDocument{Text: overText}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	diag = s.waitDiagVersion(cartURI, 3)
+	foundLimit := false
+	for _, d := range diag.Diagnostics {
+		if d.Code == protocol.String("token-limit") && d.Severity == protocol.DiagnosticSeverityError &&
+			fmt.Sprint(d.Message) == "Token limit exceeded: 8193 / 8192 (+1 over)" {
+			foundLimit = true
+		}
+	}
+	if !foundLimit {
+		t.Fatalf("version 3 diagnostics = %+v, want token-limit", diag.Diagnostics)
+	}
+	lenses, _ = s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}})
+	if len(lenses) != 1 || !strings.Contains(lenses[0].Command.Title, "Tokens: 8193 / 8192 (+1 over)") {
+		t.Fatalf("over-limit lens = %+v", lenses)
+	}
+	charText := testCart("--" + strings.Repeat("x", 59000))
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}, Version: 4},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{&protocol.TextDocumentContentChangeWholeDocument{Text: charText}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	diag = s.waitDiagVersion(cartURI, 4)
+	foundChar := false
+	for _, d := range diag.Diagnostics {
+		if d.Code == protocol.String("char-threshold") && d.Severity == protocol.DiagnosticSeverityWarning {
+			foundChar = true
+		}
+	}
+	if !foundChar {
+		t.Fatalf("version 4 diagnostics = %+v, want char-threshold", diag.Diagnostics)
+	}
+	_ = s.close()
+}
+
+func TestShutdownRejectsFurtherRequests(t *testing.T) {
+	s := startSession(t)
+	s.initialize("", nil, false, false, false)
+	if err := s.srv.Shutdown(s.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var out any
+	err := protocol.Call(s.ctx, s.conn, "textDocument/hover", &protocol.HoverParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI("file:///tmp/nope.p8")},
+			Position:     protocol.Position{Line: 0, Character: 0},
+		},
+	}, &out)
+	if err == nil {
+		t.Fatal("post-shutdown request succeeded")
+	}
+	var rpcErr *jsonrpc2.Error
+	if !errors.As(err, &rpcErr) || rpcErr.Code != jsonrpc2.ErrInvalidRequest.Code {
+		t.Fatalf("post-shutdown error = %v, want InvalidRequest", err)
+	}
+	// Notifications after shutdown are ignored; exit still terminates cleanly.
+	_ = s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI("file:///tmp/nope.p8"), LanguageID: "pico8", Version: 1, Text: testCart("a=1"),
+	}})
+	_ = s.srv.Exit(s.ctx)
+	select {
+	case code := <-s.done:
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0", code)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("server did not exit after shutdown/exit")
+	}
+}
+
+func TestStandalonePico8LuaOptInAndRootURIFallback(t *testing.T) {
+	t.Run("pico8-lua opt-in via LSP", func(t *testing.T) {
+		root := t.TempDir()
+		path := filepath.Join(root, "solo.lua")
+		writeTestFile(t, path, "if")
+		docURI := source.FileURI(path)
+		s := startSession(t)
+		s.initialize(root, nil, false, false, false)
+		if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+			URI: uri.URI(docURI), LanguageID: "pico8-lua", Version: 1, Text: "if",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		diag := s.waitDiagVersion(docURI, 1)
+		if len(diag.Diagnostics) == 0 || diag.Diagnostics[0].Code != protocol.String("syntax-error") {
+			t.Fatalf("pico8-lua diagnostics = %+v", diag.Diagnostics)
+		}
+		lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)}})
+		if len(lenses) != 1 || !strings.Contains(lenses[0].Command.Title, "Tokens: 1 / 8192") {
+			t.Fatalf("pico8-lua lens = %+v", lenses)
+		}
+		_ = s.close()
+	})
+	t.Run("rootUri fallback", func(t *testing.T) {
+		root := t.TempDir()
+		cartPath := filepath.Join(root, "game.p8")
+		writeTestFile(t, cartPath, testCart("if"))
+		cartURI := source.FileURI(cartPath)
+		s := startSession(t)
+		rootURI := uri.URI(root)
+		params := &protocol.InitializeParams{
+			Capabilities: protocol.ClientCapabilities{},
+			RootURI:      &rootURI,
+		}
+		if _, err := s.srv.Initialize(s.ctx, params); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.srv.Initialized(s.ctx, &protocol.InitializedParams{}); err != nil {
+			t.Fatal(err)
+		}
+		diag := s.waitDiag(cartURI)
+		if len(diag.Diagnostics) == 0 {
+			t.Fatal("rootUri fallback did not discover cart")
+		}
+		_ = s.close()
+	})
+	t.Run("rootPath fallback", func(t *testing.T) {
+		root := t.TempDir()
+		cartPath := filepath.Join(root, "game.p8")
+		writeTestFile(t, cartPath, testCart("if"))
+		cartURI := source.FileURI(cartPath)
+		s := startSession(t)
+		params := &protocol.InitializeParams{
+			Capabilities: protocol.ClientCapabilities{},
+			RootPath:     protocol.NewNullable(root),
+		}
+		if _, err := s.srv.Initialize(s.ctx, params); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.srv.Initialized(s.ctx, &protocol.InitializedParams{}); err != nil {
+			t.Fatal(err)
+		}
+		diag := s.waitDiag(cartURI)
+		if len(diag.Diagnostics) == 0 {
+			t.Fatal("rootPath fallback did not discover cart")
+		}
+		_ = s.close()
+	})
 }

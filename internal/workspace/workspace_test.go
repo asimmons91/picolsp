@@ -302,3 +302,123 @@ func TestStandaloneLuaParentWinsOverIncludedLua(t *testing.T) {
 		t.Fatalf("standalone included lens = %q ok=%v", title, ok)
 	}
 }
+
+func TestFolderURISettingsNormalizeAndCaseDistinctFolders(t *testing.T) {
+	root := t.TempDir()
+	upper := filepath.Join(root, "App")
+	lower := filepath.Join(root, "app")
+	writeFile(t, filepath.Join(upper, "a.p8"), cartContent("a=1"))
+	writeFile(t, filepath.Join(lower, "b.p8"), cartContent("b=2"))
+	m := NewManager()
+	// Raw/noncanonical URI plus a distinct case-sensitive folder must both survive.
+	rawUpperURI := source.FileURI(upper) + "/"
+	lowerURI := source.FileURI(lower)
+	m.SetFolders([]Folder{{URI: rawUpperURI, Path: upper}, {URI: lowerURI, Path: lower}})
+	// Use a real parsed setting layer.
+	layer, err := config.ParseJSON([]byte(`{"budget":{"warningThreshold":42}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetFolderSettings(rawUpperURI, layer)
+	snap := m.Snapshot()
+	if len(snap.Folders) != 2 {
+		t.Fatalf("folders = %+v, want 2 case-distinct roots", snap.Folders)
+	}
+	u := snap.ConfigForPath(filepath.Join(upper, "a.p8"))
+	if u.Budget.WarningThreshold != 42 {
+		t.Fatalf("noncanonical folder URI settings ignored: threshold=%d", u.Budget.WarningThreshold)
+	}
+	if snap.RootUnits[source.FileURI(filepath.Join(upper, "a.p8"))] == nil ||
+		snap.RootUnits[source.FileURI(filepath.Join(lower, "b.p8"))] == nil {
+		t.Fatalf("case-distinct carts missing: %+v", snap.RootUnits)
+	}
+}
+
+func TestStandaloneChainDeterministicAndSnapshotText(t *testing.T) {
+	root := t.TempDir()
+	a := filepath.Join(root, "a.lua")
+	b := filepath.Join(root, "b.lua")
+	c := filepath.Join(root, "c.lua")
+	writeFile(t, a, "#include b.lua\nx=1\n")
+	writeFile(t, b, "y=2\n")
+	writeFile(t, c, "#include a.lua\nz=3\n")
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	aURI, bURI, cURI := source.FileURI(a), source.FileURI(b), source.FileURI(c)
+	for _, uri := range []string{aURI, bURI, cURI} {
+		data, _ := os.ReadFile(map[string]string{aURI: a, bURI: b, cURI: c}[uri])
+		m.DidOpen(uri, data, 1, "pico8-lua")
+	}
+	// Non-recursive includes: c kept, a included by c dropped, b not included
+	// by kept c so b remains standalone. Repeated snapshots must agree.
+	for i := 0; i < 25; i++ {
+		snap := m.Snapshot()
+		if snap.RootUnits[cURI] == nil || snap.RootUnits[bURI] == nil {
+			t.Fatalf("iteration %d roots missing: %+v", i, snap.RootUnits)
+		}
+		if _, exists := snap.RootUnits[aURI]; exists {
+			t.Fatalf("iteration %d included parent a stayed standalone: %+v", i, snap.RootUnits)
+		}
+		if parents := snap.IncludedParents[bURI]; len(parents) != 0 {
+			t.Fatalf("iteration %d leak parent for b: %+v", i, parents)
+		}
+	}
+	snap := m.Snapshot()
+	orig, ok := snap.OriginText(cURI)
+	if !ok || !strings.Contains(string(orig), "z=3") {
+		t.Fatalf("origin text = %q %v", orig, ok)
+	}
+	// Mutate the disk file after snapshot; snapshot text must remain the
+	// analyzed bytes, not a fresh disk read.
+	writeFile(t, c, "#include a.lua\nz=999999999\n")
+	orig2, ok := snap.OriginText(cURI)
+	if !ok || string(orig2) != string(orig) {
+		t.Fatalf("snapshot OriginText changed after disk mutation: %q vs %q", orig2, orig)
+	}
+	// New snapshot with an open overlay wins over disk.
+	m.DidChange(cURI, []byte("#include a.lua\nz=4\n"), 2)
+	snap = m.Snapshot()
+	orig3, _ := snap.OriginText(cURI)
+	if !strings.Contains(string(orig3), "z=4") {
+		t.Fatalf("overlay text not used: %q", orig3)
+	}
+}
+
+func TestResolveCaseInsensitivePath(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "Dir")
+	writeFile(t, filepath.Join(sub, "Lib.LUA"), "x=1")
+	want := filepath.Join(sub, "Lib.LUA")
+	got, ok := resolveCaseInsensitivePath(filepath.Join(dir, "dir", "lib.lua"), true)
+	if !ok || got != want {
+		t.Fatalf("resolveCaseInsensitivePath = %q,%v want %q", got, ok, want)
+	}
+	if _, ok := resolveCaseInsensitivePath(filepath.Join(dir, "missing", "x"), true); ok {
+		t.Fatal("missing path reported resolved")
+	}
+}
+
+func TestDiscoveryFollowsRegularFileSymlinkButNotDirectorySymlink(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "real.p8")
+	writeFile(t, target, cartContent("a=1"))
+	linkFile := filepath.Join(root, "linked.p8")
+	if err := os.Symlink(target, linkFile); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(outside, "outside.p8"), cartContent("b=2"))
+	linkDir := filepath.Join(root, "linkdir")
+	if err := os.Symlink(outside, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	if snap.RootUnits[source.FileURI(linkFile)] == nil {
+		t.Fatalf("symlinked .p8 file not discovered: %+v", snap.RootUnits)
+	}
+	if snap.RootUnits[source.FileURI(filepath.Join(linkDir, "outside.p8"))] != nil {
+		t.Fatal("directory symlink was traversed")
+	}
+}

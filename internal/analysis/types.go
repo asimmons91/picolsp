@@ -111,9 +111,9 @@ func (u *Unit) HoverMarkdown() string {
 	}
 	status := func(used, limit int) string {
 		if used > limit {
-			return formatOver(used - limit)
+			return "+" + itoa(used-limit) + " over"
 		}
-		return formatLeft(limit - used)
+		return itoa(limit-used) + " left"
 	}
 	out := "## PICO-8 cart budget — " + u.Name + "\n\n"
 	out += "Tokens: " + itoa(u.Tokens.Total) + " / " + itoa(counting.TokenLimit) + " (" + status(u.Tokens.Total, counting.TokenLimit) + ")\n\n"

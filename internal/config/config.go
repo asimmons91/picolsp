@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Config is the effective configuration for a workspace folder or file.
@@ -183,6 +184,10 @@ func parseObject(obj map[string]any, l *Layer) {
 				l.parseExperimental(m)
 			} else {
 				l.warn("unknown configuration key %q: must be an object", "experimental")
+			}
+		case "$schema":
+			if _, ok := v.(string); !ok {
+				l.warn("invalid configuration value for $schema: expected string")
 			}
 		default:
 			l.warn("unknown configuration key %q", k)
@@ -442,7 +447,9 @@ func compileGlob(pattern string) (*compiledGlob, error) {
 	if pattern == "" {
 		return nil, errors.New("empty pattern")
 	}
-	p := filepathToSlash(pattern)
+	// Patterns are POSIX-style; backslashes are escapes on every platform, so
+	// do not run filepath.ToSlash on the pattern itself.
+	p := pattern
 	var b strings.Builder
 	b.WriteString("^")
 	for i := 0; i < len(p); {
@@ -495,16 +502,23 @@ func compileGlob(pattern string) (*compiledGlob, error) {
 			i = j + 1
 		case '\\':
 			if i+1 < len(p) {
-				b.WriteString(regexp.QuoteMeta(string(p[i+1])))
-				i += 2
+				r, size := utf8.DecodeRuneInString(p[i+1:])
+				b.WriteString(regexp.QuoteMeta(string(r)))
+				i += 1 + size
 			} else {
 				return nil, errors.New("trailing escape")
 			}
 		case '{', '}':
 			return nil, errors.New("brace expansion is not supported")
 		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
-			i++
+			if c >= utf8.RuneSelf {
+				r, size := utf8.DecodeRuneInString(p[i:])
+				b.WriteString(regexp.QuoteMeta(string(r)))
+				i += size
+			} else {
+				b.WriteString(regexp.QuoteMeta(string(c)))
+				i++
+			}
 		}
 	}
 	b.WriteString("$")

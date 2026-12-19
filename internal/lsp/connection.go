@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"sync"
 	"time"
 
 	"go.lsp.dev/jsonrpc2"
@@ -116,6 +117,82 @@ var standardMethods = func() map[string]struct{} {
 	return methods
 }()
 
+// orderedHandler processes incoming LSP messages in wire order while still
+// releasing jsonrpc2's read loop so handlers can issue client requests
+// (workspace/configuration, refresh, etc.) without deadlocking.
+type orderedHandler struct {
+	handler jsonrpc2.Handler
+	done    <-chan struct{}
+	wake    chan struct{}
+	mu      sync.Mutex
+	queue   []*orderedJob
+}
+
+type orderedJob struct {
+	ctx    context.Context
+	req    *jsonrpc2.Request
+	result any
+	err    error
+	done   chan struct{}
+}
+
+func newOrderedHandler(handler jsonrpc2.Handler, done <-chan struct{}) *orderedHandler {
+	o := &orderedHandler{handler: handler, done: done, wake: make(chan struct{}, 1)}
+	go o.loop()
+	return o
+}
+
+func (o *orderedHandler) loop() {
+	for {
+		select {
+		case <-o.wake:
+			for {
+				o.mu.Lock()
+				if len(o.queue) == 0 {
+					o.mu.Unlock()
+					break
+				}
+				job := o.queue[0]
+				o.queue[0] = nil
+				o.queue = o.queue[1:]
+				o.mu.Unlock()
+				job.result, job.err = o.handler(job.ctx, job.req)
+				close(job.done)
+			}
+		case <-o.done:
+			o.mu.Lock()
+			pending := o.queue
+			o.queue = nil
+			o.mu.Unlock()
+			for _, job := range pending {
+				job.err = context.Canceled
+				close(job.done)
+			}
+			return
+		}
+	}
+}
+
+func (o *orderedHandler) Handle(ctx context.Context, req *jsonrpc2.Request) (any, error) {
+	// Runs inline on the jsonrpc2 read goroutine: enqueue before releasing the
+	// loop so arrival order is preserved. Clone the borrowed request first.
+	job := &orderedJob{ctx: ctx, req: req.Clone(), done: make(chan struct{})}
+	o.mu.Lock()
+	o.queue = append(o.queue, job)
+	o.mu.Unlock()
+	jsonrpc2.Async(ctx)
+	select {
+	case o.wake <- struct{}{}:
+	default:
+	}
+	select {
+	case <-job.done:
+		return job.result, job.err
+	case <-o.done:
+		return nil, context.Canceled
+	}
+}
+
 func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *Server) (context.Context, jsonrpc2.Conn, protocol.Client) {
 	conn := jsonrpc2.NewConn(stream, jsonrpc2.WithCodec(lspCodec{}))
 	client := protocol.ClientDispatcher(conn)
@@ -125,6 +202,12 @@ func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *Server) (co
 		var result any
 		var err error
 		method := req.Method()
+		if srv.isShutdownRequested() && method != protocol.MethodExit {
+			if req.IsCall() {
+				return nil, jsonrpc2.ErrInvalidRequest
+			}
+			return nil, nil
+		}
 		if req.Params() == nil {
 			if method == protocol.MethodInitialized {
 				err = srv.Initialized(ctx, &protocol.InitializedParams{})
@@ -146,7 +229,7 @@ func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *Server) (co
 		}
 		return result, err
 	}
-	conn.Go(ctx, jsonrpc2.AsyncHandler(handler))
+	conn.Go(ctx, newOrderedHandler(handler, ctx.Done()).Handle)
 	return ctx, conn, client
 }
 
@@ -182,11 +265,18 @@ func Run(ctx context.Context, conn io.ReadWriteCloser, logger *log.Logger, srv *
 	case code := <-srv.exitCh:
 		return shutdown(code)
 	case <-rpcConn.Done():
+		// Allow a queued exit notification handler to deliver its code before
+		// treating EOF as an error (client may close stdin immediately after exit).
 		select {
 		case code := <-srv.exitCh:
 			return shutdown(code)
-		default:
-			return shutdown(1)
+		case <-time.After(100 * time.Millisecond):
+			select {
+			case code := <-srv.exitCh:
+				return shutdown(code)
+			default:
+				return shutdown(1)
+			}
 		}
 	case <-stream.errCh:
 		select {
