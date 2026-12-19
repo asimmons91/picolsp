@@ -90,7 +90,16 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				data, err = io.ReadAll(stdin)
 			}
 		case binaryPath:
-			_, err = os.Stat(path)
+			fi, statErr := os.Stat(path)
+			if statErr != nil {
+				err = statErr
+			} else if !fi.Mode().IsRegular() {
+				err = fmt.Errorf("not a regular file")
+			} else if f, openErr := os.Open(path); openErr != nil {
+				err = openErr
+			} else {
+				_ = f.Close()
+			}
 		default:
 			data, err = os.ReadFile(path)
 		}

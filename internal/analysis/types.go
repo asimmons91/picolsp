@@ -106,9 +106,21 @@ func (u *Unit) BudgetLensTitle() string {
 		"   Characters: " + itoa(u.Chars) + " / " + itoa(counting.CharLimit) + " " + left(u.Chars, counting.CharLimit)
 }
 
+func markdownText(s string) string {
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "\\", "\\\\")
+	replacer := strings.NewReplacer(
+		"#", "\\#", "*", "\\*", "_", "\\_", "`", "\\`",
+		"[", "\\[", "]", "\\]", "<", "\\<", ">", "\\>",
+	)
+	return replacer.Replace(s)
+}
+
 func markdownCell(s string) string {
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "\\", "\\\\")
 	return strings.ReplaceAll(s, "|", "\\|")
 }
 
@@ -123,7 +135,7 @@ func (u *Unit) HoverMarkdown() string {
 		}
 		return itoa(limit-used) + " left"
 	}
-	out := "## PICO-8 cart budget — " + u.Name + "\n\n"
+	out := "## PICO-8 cart budget — " + markdownText(u.Name) + "\n\n"
 	out += "Tokens: " + itoa(u.Tokens.Total) + " / " + itoa(counting.TokenLimit) + " (" + status(u.Tokens.Total, counting.TokenLimit) + ")\n\n"
 	out += "Characters: " + itoa(u.Chars) + " / " + itoa(counting.CharLimit) + " (" + status(u.Chars, counting.CharLimit) + ")\n\n"
 	out += "| Contributor | Kind | Tokens | Characters |\n"

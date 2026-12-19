@@ -181,6 +181,18 @@ func TestCheckBinaryAndStdin(t *testing.T) {
 	if !strings.Contains(stdout.String(), `"code":"unsupported-cart-format"`) {
 		t.Fatalf("rom check JSON = %s", stdout.String())
 	}
+	dirPRG := filepath.Join(dir, "dir.p8.png")
+	if err := os.Mkdir(dirPRG, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runIO([]string{"check", "--json", dirPRG}, strings.NewReader(""), &stdout, &stderr); code == 0 {
+		t.Fatalf("directory binary check exit = 0, want I/O error exit 1")
+	}
+	if !strings.Contains(stdout.String(), `"error":`) || strings.Contains(stdout.String(), "unsupported-cart-format") {
+		t.Fatalf("directory binary check JSON = %s", stdout.String())
+	}
 
 	stdout.Reset()
 	stderr.Reset()

@@ -207,12 +207,12 @@ func (o *orderedHandler) loop() {
 // waitIdle blocks until the queue has been fully processed and no handler is
 // running, or ctx is done. Used after EOF to let a queued exit notification
 // deliver its exit code without relying on a wall-clock timeout.
-func (o *orderedHandler) waitIdle(ctx context.Context) {
+func (o *orderedHandler) waitIdle(ctx context.Context) bool {
 	for {
 		o.mu.Lock()
 		if len(o.queue) == 0 && !o.processing {
 			o.mu.Unlock()
-			return
+			return true
 		}
 		ch := make(chan struct{})
 		o.idleWaiters = append(o.idleWaiters, ch)
@@ -220,7 +220,7 @@ func (o *orderedHandler) waitIdle(ctx context.Context) {
 		select {
 		case <-ch:
 		case <-ctx.Done():
-			return
+			return false
 		}
 	}
 }
@@ -286,15 +286,48 @@ func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *Server) (co
 	return ctx, conn, client, order
 }
 
-// stdioConn adapts stdin/stdout without closing process streams.
+// stdioConn adapts stdin/stdout without closing process streams, while still
+// allowing Close to interrupt a blocked stdout write so shutdown can complete.
 type stdioConn struct {
-	r io.Reader
-	w io.Writer
+	r         io.Reader
+	w         io.Writer
+	closeOnce sync.Once
+	closed    chan struct{}
 }
 
-func (c stdioConn) Read(p []byte) (int, error)  { return c.r.Read(p) }
-func (c stdioConn) Write(p []byte) (int, error) { return c.w.Write(p) }
-func (c stdioConn) Close() error                { return nil }
+func newStdioConn(r io.Reader, w io.Writer) *stdioConn {
+	return &stdioConn{r: r, w: w, closed: make(chan struct{})}
+}
+
+func (c *stdioConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+func (c *stdioConn) Write(p []byte) (int, error) {
+	select {
+	case <-c.closed:
+		return 0, io.ErrClosedPipe
+	default:
+	}
+	type writeResult struct {
+		n   int
+		err error
+	}
+	done := make(chan writeResult, 1)
+	go func() {
+		n, err := c.w.Write(p)
+		done <- writeResult{n: n, err: err}
+	}()
+	select {
+	case res := <-done:
+		return res.n, res.err
+	case <-c.closed:
+		return 0, io.ErrClosedPipe
+	}
+}
+
+func (c *stdioConn) Close() error {
+	c.closeOnce.Do(func() { close(c.closed) })
+	return nil
+}
 
 // Run serves one LSP session over conn until exit/EOF and returns the exit code.
 func Run(ctx context.Context, conn io.ReadWriteCloser, logger *log.Logger, srv *Server) int {
@@ -315,13 +348,19 @@ func Run(ctx context.Context, conn io.ReadWriteCloser, logger *log.Logger, srv *
 		return code
 	}
 	awaitExit := func() int {
-		// Close the stream first so a handler blocked writing diagnostics
-		// unblocks, then drain already-read messages (including a queued exit
-		// notification) with a bounded wait; EOF without exit yields code 1.
-		_ = stream.Close()
-		waitCtx, waitCancel := context.WithTimeout(ctx, time.Second)
-		order.waitIdle(waitCtx)
-		waitCancel()
+		// Give already-read messages (including a queued exit notification and
+		// pending responses) a short chance to drain before closing the stream.
+		// If a handler is stalled writing diagnostics, close the stream to
+		// interrupt the write, then wait a bounded time for the ordered loop.
+		graceCtx, graceCancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		idle := order.waitIdle(graceCtx)
+		graceCancel()
+		if !idle {
+			_ = stream.Close()
+			waitCtx, waitCancel := context.WithTimeout(ctx, time.Second)
+			order.waitIdle(waitCtx)
+			waitCancel()
+		}
 		select {
 		case code := <-srv.exitCh:
 			return code
@@ -343,5 +382,5 @@ func Run(ctx context.Context, conn io.ReadWriteCloser, logger *log.Logger, srv *
 
 // RunIO serves one LSP session over separate reader/writer streams.
 func RunIO(ctx context.Context, r io.Reader, w io.Writer, logger *log.Logger, srv *Server) int {
-	return Run(ctx, stdioConn{r: r, w: w}, logger, srv)
+	return Run(ctx, newStdioConn(r, w), logger, srv)
 }

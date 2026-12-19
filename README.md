@@ -40,7 +40,7 @@ mise run build   # build ./picolsp
 ## Usage
 
 PicoLSP ships as a single static `picolsp` binary that runs an LSP server over
-stdio, plus thin editor plugins for Neovim and VS Code (Phase 7).
+stdio; thin editor plugins for Neovim and VS Code are planned for Phase 7.
 
 ```sh
 picolsp version                 # print server and supported PICO-8 versions

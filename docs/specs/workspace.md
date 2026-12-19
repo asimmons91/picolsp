@@ -15,7 +15,8 @@ outline captures recorded decisions.
 ## Decisions recorded
 
 - **Index membership:** all `.p8` carts under workspace folders (hidden dirs +
-  `workspace.exclude` skipped; directory symlinks not traversed) plus opened
+  `workspace.exclude` skipped; directory symlinks inside the tree not
+  traversed, an explicitly configured root symlink resolved) plus opened
   `.p8` docs; configured standalone `.lua` units; configured `metaFiles`.
   Explicit `#include` targets are followed even outside roots/excludes
   (read-only). Shared `.lua` remains one physical file analyzed per parent

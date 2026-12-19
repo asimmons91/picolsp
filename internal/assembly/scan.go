@@ -59,15 +59,17 @@ func normalizeChunks(chunks []rawChunk, truncateNUL, stripFinalNL, ensureFinalNL
 		if i < len(raw) {
 			if raw[i] == '\r' {
 				if i+1 < len(raw) && raw[i+1] == '\n' {
-					// CRLF normalizes to LF.
+					// CRLF normalizes to LF. Map the normalized LF to the origin
+					// LF byte so non-synthetic segments stay verbatim byte maps;
+					// the CR byte is the dropped gap.
 					out.data = append(out.data, '\n')
-					out.origins = append(out.origins, rawOrig[i])
+					out.origins = append(out.origins, rawOrig[i+1])
 					i += 2
 				} else {
 					// Bare CR in loader input acts as a line break and also
 					// consumes the following byte (probed CHAR-003 quirk).
 					out.data = append(out.data, '\n')
-					out.origins = append(out.origins, rawOrig[i])
+					out.origins = append(out.origins, -1)
 					i += 2
 				}
 			} else {

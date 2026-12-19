@@ -371,14 +371,23 @@ func TestBudgetDiagnosticsRealAnchorsAndTokenThresholdTemplate(t *testing.T) {
 	}
 }
 
-func TestHoverMarkdownEscapesTablePipes(t *testing.T) {
+func TestHoverMarkdownEscapesTablePipesAndHeading(t *testing.T) {
 	u := &Unit{
-		Name: "main.p8", Kind: UnitCart, HasBudget: true,
+		Name: "main #1\n| x.p8", Kind: UnitCart, HasBudget: true,
 		Config: config.Default(), Tokens: counting.TokenCount{Total: 3}, Chars: 5,
-		Breakdown: []BreakdownEntry{{Label: "Tab 2 (a | b)", Kind: "cart-tab", Tokens: 3, Chars: 5}},
+		Breakdown: []BreakdownEntry{
+			{Label: "Tab 2 (a | b)", Kind: "cart-tab", Tokens: 3, Chars: 5},
+			{Label: `Tab 3 (a\|b)`, Kind: "cart-tab", Tokens: 1, Chars: 2},
+		},
 	}
 	hover := u.HoverMarkdown()
 	if !strings.Contains(hover, `| Tab 2 (a \| b) | cart-tab | 3 | 5 |`) {
-		t.Fatalf("hover table not escaped: %q", hover)
+		t.Fatalf("hover table bare pipe not escaped: %q", hover)
+	}
+	if !strings.Contains(hover, `| Tab 3 (a\\\|b) | cart-tab | 1 | 2 |`) {
+		t.Fatalf("hover table backslash pipe not escaped: %q", hover)
+	}
+	if !strings.HasPrefix(hover, `## PICO-8 cart budget — main \#1 | x.p8`+"\n\n") {
+		t.Fatalf("hover heading not escaped/sanitized: %q", hover)
 	}
 }

@@ -135,6 +135,17 @@ func (m *Manager) SetFolders(folders []Folder) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].URI < out[j].URI })
 	m.folders = out
+	if m.folderSettings != nil {
+		active := make(map[string]bool, len(out))
+		for _, f := range out {
+			active[NormalizeURI(f.URI)] = true
+		}
+		for uri := range m.folderSettings {
+			if !active[uri] {
+				delete(m.folderSettings, uri)
+			}
+		}
+	}
 }
 
 // Folders returns a copy of the configured workspace folders.

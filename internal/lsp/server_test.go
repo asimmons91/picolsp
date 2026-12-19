@@ -403,6 +403,11 @@ func TestIncludedLuaOverlayDiagnosticsLensAndEdit(t *testing.T) {
 	if err != nil || hover == nil {
 		t.Fatalf("included hover = %+v %v", hover, err)
 	}
+	if h, err := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)}, Position: protocol.Position{Line: 1, Character: 0},
+	}}); err != nil || h != nil {
+		t.Fatalf("included non-anchor hover = %+v, %v; want nil", h, err)
+	}
 	// Fix overlay -> diagnostics clear, parent cart totals updated.
 	_ = s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
 		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)}, Version: 2},
@@ -487,6 +492,11 @@ func TestConfigPrecedenceReloadWarningsAndExcludedDiscovers(t *testing.T) {
 	settingsLayer := `{"budget":{"codeLens":true,"warningThreshold":100}}`
 	s.client.setSettings([]protocol.LSPAny{protocol.LSPAny(settingsLayer), protocol.LSPAny([]byte("null"))})
 	s.initialize(root, nil, true, false, false)
+	select {
+	case <-s.client.configReqs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no initial configuration request")
+	}
 	_ = s.waitDiag(gameURI)
 	lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(gameURI)}})
 	if len(lenses) != 1 {
@@ -505,6 +515,11 @@ func TestConfigPrecedenceReloadWarningsAndExcludedDiscovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{{URI: uri.File(cfgPath), Type: protocol.FileChangeTypeChanged}}})
+	select {
+	case <-s.client.configReqs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("watched config change did not re-pull settings")
+	}
 	select {
 	case msg := <-s.client.msgCh:
 		if msg.Type != protocol.MessageTypeWarning || !strings.Contains(msg.Message, ".picolsp.json") {
@@ -1298,6 +1313,185 @@ func TestHiddenDirectorySkippedOverLSP(t *testing.T) {
 	lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(hiddenURI)}})
 	if len(lenses) != 0 {
 		t.Fatalf("hidden cart lenses = %+v", lenses)
+	}
+	_ = s.close()
+}
+
+func TestIncludedLuaNeverReceivesBudgetDiagnosticsButParentRepublishes(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"budget":{"warningThreshold":1}}`)
+	cartPath := filepath.Join(root, "game.p8")
+	libPath := filepath.Join(root, "lib.lua")
+	writeTestFile(t, cartPath, testCart("#include lib.lua"))
+	writeTestFile(t, libPath, "a=1\n")
+	cartURI := source.FileURI(cartPath)
+	libURI := source.FileURI(libPath)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(libURI), LanguageID: "lua", Version: 1, Text: "a=1\n",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(libURI, 1)
+	bigLib := strings.Repeat("a=1\n", 34)
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)}, Version: 2},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{&protocol.TextDocumentContentChangeWholeDocument{Text: bigLib}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Targets publish in URI order (game.p8 before lib.lua), so wait for the
+	// parent cart diagnostic first to avoid discarding it while waiting on the
+	// included document version.
+	parentDiag := s.waitDiagWhere(cartURI, "parent-token-threshold", func(p *protocol.PublishDiagnosticsParams) bool {
+		for _, d := range p.Diagnostics {
+			if fmt.Sprint(d.Code) == "token-threshold" {
+				return true
+			}
+		}
+		return false
+	})
+	libDiag := s.waitDiagVersion(libURI, 2)
+	for _, d := range libDiag.Diagnostics {
+		if strings.HasPrefix(fmt.Sprint(d.Code), "token-") || strings.HasPrefix(fmt.Sprint(d.Code), "char-") {
+			t.Fatalf("included lua received budget diagnostic: %+v", d)
+		}
+	}
+	found := false
+	for _, d := range parentDiag.Diagnostics {
+		if fmt.Sprint(d.Code) == "token-threshold" && d.Severity == protocol.DiagnosticSeverityWarning {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("parent cart diagnostics = %+v, want token-threshold", parentDiag.Diagnostics)
+	}
+	_ = s.close()
+}
+
+func TestIncludedLensHiddenWhenParentCodeLensDisabledAndHoverStillWorks(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"budget":{"codeLens":false}}`)
+	cartPath := filepath.Join(root, "game.p8")
+	libPath := filepath.Join(root, "lib.lua")
+	writeTestFile(t, cartPath, testCart("#include lib.lua\na=1"))
+	writeTestFile(t, libPath, "b=2\n")
+	cartURI := source.FileURI(cartPath)
+	libURI := source.FileURI(libPath)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(libURI), LanguageID: "lua", Version: 1, Text: "b=2\n",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(libURI, 1)
+	for _, u := range []string{cartURI, libURI} {
+		lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(u)}})
+		if len(lenses) != 0 {
+			t.Fatalf("codeLens=false lenses for %s = %+v", u, lenses)
+		}
+	}
+	hover, _ := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)}, Position: protocol.Position{Line: 0, Character: 0},
+	}})
+	if hover == nil {
+		t.Fatal("hover should remain available when codeLens=false")
+	}
+	_ = s.close()
+}
+
+func TestConfigShortResponseClearsLayersAndWatchedConfigRepulls(t *testing.T) {
+	root := t.TempDir()
+	cartPath := filepath.Join(root, "game.p8")
+	writeTestFile(t, cartPath, testCart("a=1"))
+	cartURI := source.FileURI(cartPath)
+	off := `{"budget":{"codeLens":false}}`
+	s := startSession(t)
+	s.client.setSettings([]protocol.LSPAny{protocol.LSPAny(off), protocol.LSPAny([]byte("null"))})
+	s.initialize(root, nil, true, false, false)
+	_ = s.waitDiag(cartURI)
+	lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}})
+	if len(lenses) != 0 {
+		t.Fatalf("initial codeLens=false lenses = %+v", lenses)
+	}
+	// Short response clears the folder layer instead of retaining codeLens=false.
+	s.client.setSettings([]protocol.LSPAny{protocol.LSPAny([]byte("null"))})
+	if err := s.srv.DidChangeConfiguration(s.ctx, &protocol.DidChangeConfigurationParams{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.client.configReqs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no configuration request after didChangeConfiguration")
+	}
+	_ = s.waitDiag(cartURI)
+	lenses, _ = s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}})
+	if len(lenses) != 1 {
+		t.Fatalf("short response did not clear folder layer: %+v", lenses)
+	}
+	// A watched config change re-pulls settings and applies the new layer.
+	s.client.setSettings([]protocol.LSPAny{protocol.LSPAny(off), protocol.LSPAny([]byte("null"))})
+	cfgPath := filepath.Join(root, ".picolsp.json")
+	writeTestFile(t, cfgPath, `{}`)
+	if err := s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{{
+		URI: uri.File(cfgPath), Type: protocol.FileChangeTypeChanged,
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.client.configReqs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("watched config change did not re-pull settings")
+	}
+	_ = s.waitDiag(cartURI)
+	lenses, _ = s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}})
+	if len(lenses) != 0 {
+		t.Fatalf("watched config re-pull did not apply settings: %+v", lenses)
+	}
+	_ = s.close()
+}
+
+func TestLSPBudgetSeverityOverridesMapInformationAndHint(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"budget":{"warningThreshold":1},"diagnostics":{"severities":{"token-threshold":"information","token-limit":"hint"}}}`)
+	cartPath := filepath.Join(root, "game.p8")
+	writeTestFile(t, cartPath, testCart("a=1"))
+	cartURI := source.FileURI(cartPath)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	_ = s.waitDiag(cartURI)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(cartURI), LanguageID: "pico8", Version: 1, Text: testCart(strings.Repeat("a=1\n", 34)),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	diag := s.waitDiagVersion(cartURI, 1)
+	foundInfo := false
+	for _, d := range diag.Diagnostics {
+		if fmt.Sprint(d.Code) == "token-threshold" && d.Severity == protocol.DiagnosticSeverityInformation {
+			foundInfo = true
+		}
+	}
+	if !foundInfo {
+		t.Fatalf("v1 diagnostics = %+v, want information token-threshold", diag.Diagnostics)
+	}
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)}, Version: 2},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{&protocol.TextDocumentContentChangeWholeDocument{Text: testCart(strings.Repeat("a=1\n", 2731))}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	diag = s.waitDiagVersion(cartURI, 2)
+	foundHint := false
+	for _, d := range diag.Diagnostics {
+		if fmt.Sprint(d.Code) == "token-limit" && d.Severity == protocol.DiagnosticSeverityHint {
+			foundHint = true
+		}
+	}
+	if !foundHint {
+		t.Fatalf("v2 diagnostics = %+v, want hint token-limit", diag.Diagnostics)
 	}
 	_ = s.close()
 }

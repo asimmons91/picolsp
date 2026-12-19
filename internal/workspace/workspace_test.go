@@ -102,7 +102,7 @@ func TestOverlaysIncludesStandaloneAndPublishTargets(t *testing.T) {
 	writeFile(t, cartPath, cartContent("#include lib.lua\na=1"))
 	writeFile(t, libPath, "function lib() return 1 end\n")
 	writeFile(t, inertPath, "x=1\n")
-	if err := os.WriteFile(filepath.Join(root, ".picolsp.json"), []byte(`{"files":{"standaloneLuaGlobs":["solo.lua"]}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".picolsp.json"), []byte(`{"files":{"standaloneLuaGlobs":["solo.lua","lib.lua"]}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	m := NewManager()

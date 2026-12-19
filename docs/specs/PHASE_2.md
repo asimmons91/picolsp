@@ -500,9 +500,10 @@ include used/limit/overage or path/reason as applicable. Default severities:
 - **Discovery:** on initialize (and workspace-folder changes), recursively
   find `.p8` files under each workspace folder, skipping any directory whose
   name starts with `.` and any path/directory matching `workspace.exclude`
-  (§8.1); do not traverse directory symlinks; canonicalize and dedupe paths
-  (deepest folder owns a file in nested roots); opened documents outside roots
-  are tracked session-wide. `workspace/didChangeWatchedFiles` registration is
+  (§8.1); do not traverse directory symlinks inside the tree (an explicitly
+  configured workspace-root symlink is resolved); canonicalize and dedupe
+  paths (deepest folder owns a file in nested roots); opened documents outside
+  roots are tracked session-wide. `workspace/didChangeWatchedFiles` registration is
   limited in Phase 2 to `**/.picolsp.json` (when dynamic registration is
   supported) for config reload; broader `.p8`/`.lua` watchers and background
   indexing belong to Phase 5. Closed files are read from disk on demand.
@@ -608,6 +609,8 @@ include used/limit/overage or path/reason as applicable. Default severities:
   "relatedInformation"?}]}], "total":{...}}` where `start`/`end` are 0-based
   byte offsets in the origin file/path; `uri` is present when a diagnostic is
   anchored in an included origin file different from the checked root.
+  Per-file I/O failures in JSON mode use `{"path": ..., "error": "...",
+  "diagnostics": []}` and omit `tokens`/`chars` (mirroring `tokens --json`).
   Breakdown optional as in §8.2. Exit 0 if no Error-severity diagnostics, 1
   if any Error or I/O/usage error.
 - `picolsp version`/`--version` remain as Phase 0/1 (server version + PICO-8

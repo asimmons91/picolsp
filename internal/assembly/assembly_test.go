@@ -1,6 +1,7 @@
 package assembly
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -893,5 +894,50 @@ func TestIncludeRejectsP8RomTarget(t *testing.T) {
 	a := Assemble(root, fs)
 	if len(a.Diagnostics) != 1 || a.Diagnostics[0].Code != "include-unsupported" {
 		t.Fatalf(".p8.rom diagnostics = %+v", a.Diagnostics)
+	}
+}
+
+func TestCRLFSourceMapSegmentsAreVerbatimAndOffsetsDoNotAliasNextLine(t *testing.T) {
+	raw := []byte("a=1\r\nb=2\r\n")
+	fs := &mockFS{files: map[string][]byte{"/cart/lib.lua": raw}}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include lib.lua")}
+	a := Assemble(root, fs)
+	libURI := source.FileURI("/cart/lib.lua")
+	for _, seg := range a.Map.SegmentsForOrigin(libURI) {
+		flat := a.Text[seg.FlatStart:seg.FlatEnd]
+		orig := raw[seg.OriginStart:seg.OriginEnd]
+		if !bytes.Equal(flat, orig) {
+			t.Errorf("non-synthetic segment not verbatim: flat=%q origin=%q seg=%+v", flat, orig, seg)
+		}
+	}
+	lf4 := a.Map.OriginToFlat(libURI, 4) // raw LF of first CRLF
+	lf5 := a.Map.OriginToFlat(libURI, 5) // 'b' of next line
+	if len(lf4) == 0 || len(lf5) == 0 || lf4[0].Offset == lf5[0].Offset {
+		t.Fatalf("LF and next-line offsets alias: lf=%+v b=%+v", lf4, lf5)
+	}
+	// A span from file start through EOF maps to the full raw file length.
+	segs := a.Map.SegmentsForOrigin(libURI)
+	uri, sp, ok := a.Map.MapSpan(source.Span{Start: segs[0].FlatStart, End: len(a.Text)})
+	if !ok || uri != libURI || sp.Start != 0 || sp.End != len(raw) {
+		t.Fatalf("CRLF EOF span map = %s %+v %v, want 0..%d", uri, sp, ok, len(raw))
+	}
+}
+
+type failingReadResolver struct{}
+
+func (failingReadResolver) Stat(string) (FileInfo, error) { return FileInfo{IsRegular: true}, nil }
+func (failingReadResolver) ReadFile(string) ([]byte, error) {
+	return nil, errors.New("permission denied")
+}
+func (failingReadResolver) URI(path string) string { return source.FileURI(path) }
+
+func TestIncludeReadErrorAfterStatProducesNotFoundAndReplacement(t *testing.T) {
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include secret.lua\na=1")}
+	a := Assemble(root, failingReadResolver{})
+	if len(a.Diagnostics) != 1 || a.Diagnostics[0].Code != "include-not-found" {
+		t.Fatalf("read error diagnostics = %+v", a.Diagnostics)
+	}
+	if string(a.Text) != "\n\n\na=1" {
+		t.Fatalf("read error flat = %q, want three synthetic newlines + a=1", a.Text)
 	}
 }
