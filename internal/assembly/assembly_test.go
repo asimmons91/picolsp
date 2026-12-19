@@ -685,3 +685,76 @@ func TestDirectiveScanningTracksLuaLexicalContext(t *testing.T) {
 		t.Fatalf("nested diagnostics = %+v, want one include-nested for real.lua line", a.Diagnostics)
 	}
 }
+
+func TestDirectiveScannerHandlesZStringContinuation(t *testing.T) {
+	code := "s=\"x\\z\n#include nope.lua\n\"\na=1\n#include lib.lua\n"
+	fs := &mockFS{files: map[string][]byte{"/cart/lib.lua": []byte("y=2\n")}}
+	a := Assemble(Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes(code)}, fs)
+	if len(a.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v", a.Diagnostics)
+	}
+	if len(a.Contributors) != 2 || a.Contributors[1].URI != source.FileURI("/cart/lib.lua") {
+		t.Fatalf("contributors = %+v", a.Contributors)
+	}
+	if !strings.Contains(string(a.Text), "#include nope.lua") {
+		t.Fatalf("directive inside \\z string was expanded: %q", a.Text)
+	}
+	if !strings.Contains(string(a.Text), "\ny=2\n\n") {
+		t.Fatalf("real directive after string was not expanded: %q", a.Text)
+	}
+}
+
+func TestP8AllTabsNestedDirectiveDiagnosticsUseOriginalLines(t *testing.T) {
+	files := map[string][]byte{
+		"/cart/later.p8":   cartBytes("a=1\n-->8\n#include other.lua\nb=2\n"),
+		"/cart/earlier.p8": cartBytes("#include other.lua\n-->8\nb=2\n"),
+	}
+	fs := &mockFS{files: files}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include later.p8\n#include earlier.p8\nx=1")}
+	a := Assemble(root, fs)
+	var nested []OriginDiagnostic
+	for _, d := range a.Diagnostics {
+		if d.Code == "include-nested" {
+			nested = append(nested, d)
+		}
+	}
+	if len(nested) != 2 {
+		t.Fatalf("nested diagnostics = %+v, want 2", a.Diagnostics)
+	}
+	laterURI := source.FileURI("/cart/later.p8")
+	earlierURI := source.FileURI("/cart/earlier.p8")
+	for _, d := range nested {
+		switch d.URI {
+		case laterURI:
+			if !strings.Contains(d.Message, "'other.lua'") {
+				t.Errorf("later nested message = %q", d.Message)
+			}
+		case earlierURI:
+			if !strings.Contains(d.Message, "'other.lua'") {
+				t.Errorf("earlier nested message = %q", d.Message)
+			}
+		default:
+			t.Errorf("unexpected nested URI %s", d.URI)
+		}
+	}
+	if len(a.SuppressedSyntaxSpans) != 2 {
+		t.Fatalf("suppressed syntax spans = %+v, want 2", a.SuppressedSyntaxSpans)
+	}
+}
+
+func TestMapSpanExtendsAcrossNormalizedLineEndings(t *testing.T) {
+	fs := &mockFS{files: map[string][]byte{"/cart/crlf.lua": []byte("x=[[\r\na\r\nb")}}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include crlf.lua")}
+	a := Assemble(root, fs)
+	libURI := source.FileURI("/cart/crlf.lua")
+	segs := a.Map.SegmentsForOrigin(libURI)
+	if len(segs) == 0 {
+		t.Fatal("no lib segments")
+	}
+	start := segs[0].FlatStart
+	end := segs[len(segs)-1].FlatEnd
+	uri, sp, ok := a.Map.MapSpan(source.Span{Start: start, End: end})
+	if !ok || uri != libURI || sp.Start != 0 || sp.End != len("x=[[\r\na\r\nb") {
+		t.Fatalf("normalized span map = %s %+v %v, want %s 0..%d", uri, sp, ok, libURI, len("x=[[\r\na\r\nb"))
+	}
+}

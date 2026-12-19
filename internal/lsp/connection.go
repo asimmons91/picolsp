@@ -283,7 +283,12 @@ func Run(ctx context.Context, conn io.ReadWriteCloser, logger *log.Logger, srv *
 		case code := <-srv.exitCh:
 			return shutdown(code)
 		case <-time.After(100 * time.Millisecond):
-			return shutdown(1)
+			select {
+			case code := <-srv.exitCh:
+				return shutdown(code)
+			default:
+				return shutdown(1)
+			}
 		}
 	case <-runCtx.Done():
 		return shutdown(1)

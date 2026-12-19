@@ -106,7 +106,11 @@ func sectionKind(line []byte) (string, bool) {
 		}
 	}
 	if bytes.HasPrefix(line, []byte("__meta:")) {
-		return string(line), true
+		rest := line[len("__meta:"):]
+		if idx := bytes.Index(rest, []byte("__")); idx > 0 {
+			return string(line[:len("__meta:")+idx+2]), true
+		}
+		return "", false
 	}
 	return "", false
 }
@@ -242,6 +246,17 @@ func (c *Cart) AnchorForCodeOffset(off int) source.Span {
 
 type codeLine struct{ start, contentEnd, end int }
 
+func longCommentOpener(s string) bool {
+	if !strings.HasPrefix(s, "[") {
+		return false
+	}
+	i := 1
+	for i < len(s) && s[i] == '=' {
+		i++
+	}
+	return i < len(s) && s[i] == '['
+}
+
 func buildTabs(c *Cart) []Tab {
 	if len(c.CodeRegions) == 0 {
 		return nil
@@ -276,6 +291,9 @@ func buildTabs(c *Cart) []Tab {
 		}
 		switch {
 		case strings.HasPrefix(text, "--"):
+			if longCommentOpener(text[2:]) {
+				return ""
+			}
 			return strings.TrimSpace(strings.TrimPrefix(text, "--"))
 		case strings.HasPrefix(text, "//"):
 			return strings.TrimSpace(strings.TrimPrefix(text, "//"))

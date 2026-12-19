@@ -583,14 +583,40 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 		Label: label, AnchorURI: anchorURI, AnchorSpan: anchor,
 	})
 	contentFlatStart := len(b.flat)
-	for _, ns := range scanDirectiveSites(sel.data) {
-		sp := originSpanForNormRange(sel.origins, ns.LineStart, ns.ContentEnd)
-		b.addDiagnostic("include-nested", source.SeverityError, uri, sp,
-			"Nested #include '%s' is not expanded", ns.Filename)
-		b.suppressed = append(b.suppressed, source.Span{
-			Start: contentFlatStart + ns.LineStart,
-			End:   contentFlatStart + ns.LineEnd,
-		})
+	if !target.hasTab {
+		// All-tabs flattening removes/joins marker lines, so scan the original
+		// normalized target content before marker removal to detect nested
+		// directives at their real line starts and avoid corrupted filenames.
+		for _, ns := range scanDirectiveSites(nt.data) {
+			sp := originSpanForNormRange(nt.origins, ns.LineStart, ns.ContentEnd)
+			b.addDiagnostic("include-nested", source.SeverityError, uri, sp,
+				"Nested #include '%s' is not expanded", ns.Filename)
+			flatStart, flatEnd := -1, -1
+			for idx, origin := range sel.origins {
+				if origin >= sp.Start && origin < sp.End {
+					if flatStart < 0 {
+						flatStart = idx
+					}
+					flatEnd = idx + 1
+				}
+			}
+			if flatStart >= 0 {
+				b.suppressed = append(b.suppressed, source.Span{
+					Start: contentFlatStart + flatStart,
+					End:   contentFlatStart + flatEnd,
+				})
+			}
+		}
+	} else {
+		for _, ns := range scanDirectiveSites(sel.data) {
+			sp := originSpanForNormRange(sel.origins, ns.LineStart, ns.ContentEnd)
+			b.addDiagnostic("include-nested", source.SeverityError, uri, sp,
+				"Nested #include '%s' is not expanded", ns.Filename)
+			b.suppressed = append(b.suppressed, source.Span{
+				Start: contentFlatStart + ns.LineStart,
+				End:   contentFlatStart + ns.LineEnd,
+			})
+		}
 	}
 	b.appendMapped(sel.data, sel.origins, SegmentIncludedCode, uri, key)
 }

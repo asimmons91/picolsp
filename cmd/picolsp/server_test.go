@@ -29,7 +29,8 @@ func TestParseServerArgsAndLogFile(t *testing.T) {
 		t.Fatalf("opts = %+v", opts)
 	}
 	for _, bad := range [][]string{
-		{"--log-level"}, {"--log-level", "verbose"}, {"--log-file"}, {"--tcp"}, {"--bogus"},
+		{"--log-level"}, {"--log-level", "verbose"}, {"--log-file"}, {"--log-file="},
+		{"--tcp"}, {"--tcp="}, {"--tcp", ""}, {"--bogus"},
 	} {
 		if _, err := parseServerArgs(bad); err == nil {
 			t.Errorf("parseServerArgs(%v) succeeded, want error", bad)

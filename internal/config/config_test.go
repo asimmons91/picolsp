@@ -247,3 +247,47 @@ func TestGlobUnicodeAndEscapes(t *testing.T) {
 		t.Fatalf("invalid $schema warnings = %v", bad.Warnings)
 	}
 }
+
+func TestGlobClassEscapesAndIntegralThresholdForms(t *testing.T) {
+	cases := []struct {
+		pat, path string
+		want      bool
+	}{
+		{`[\]]`, "]", true},
+		{`[\]]`, `\`, false},
+		{`[\-]`, "-", true},
+		{`[\-]`, `\`, false},
+		{`[a\-z]`, "-", true},
+		{`[a\-z]`, "m", false},
+		{`[a]`, "a", true},
+		{`foo[\]]/**`, "foo]/a.p8", true},
+	}
+	for _, tc := range cases {
+		got, err := Match(tc.pat, tc.path)
+		if err != nil || got != tc.want {
+			t.Errorf("Match(%q,%q) = %v,%v want %v", tc.pat, tc.path, got, err, tc.want)
+		}
+	}
+	for _, raw := range []struct {
+		js   string
+		want int
+	}{
+		{`{"budget":{"warningThreshold":95.0}}`, 95},
+		{`{"budget":{"warningThreshold":9.5e1}}`, 95},
+		{`{"budget":{"warningThreshold":1e2}}`, 100},
+	} {
+		l, err := ParseJSON([]byte(raw.js))
+		if err != nil || l.Budget == nil || l.Budget.WarningThreshold == nil || *l.Budget.WarningThreshold != raw.want || len(l.Warnings) != 0 {
+			t.Errorf("ParseJSON(%s) = %+v, warnings=%v, err=%v", raw.js, l.Budget, l.Warnings, err)
+		}
+	}
+	for _, bad := range []string{`95.5`, `0`, `101`, `1e400`, `"90"`} {
+		l, err := ParseJSON([]byte(`{"budget":{"warningThreshold":` + bad + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l.Budget != nil || len(l.Warnings) == 0 {
+			t.Errorf("invalid threshold %s accepted: %+v warnings=%v", bad, l.Budget, l.Warnings)
+		}
+	}
+}

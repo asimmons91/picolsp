@@ -126,10 +126,9 @@ func (m *SourceMap) MapSpan(flat source.Span) (string, source.Span, bool) {
 		if flat.End <= startSeg.FlatEnd {
 			endOff = startSeg.OriginStart + (flat.End - startSeg.FlatStart)
 		} else if endSeg := m.SegmentAt(flat.End - 1); endSeg != nil && endSeg.Kind != SegmentSynthetic &&
-			endSeg.OriginURI == startSeg.OriginURI && endSeg != startSeg &&
-			endSeg.FlatStart == startSeg.FlatEnd && endSeg.OriginStart == startSeg.OriginEnd {
-			// Contiguous split segment of the same origin occurrence (for
-			// example a normalization boundary) can extend the span.
+			endSeg.OriginURI == startSeg.OriginURI && m.sameOriginSpan(startSeg, endSeg) {
+			// Span continues through adjacent segments of the same origin
+			// occurrence (line-ending normalization gaps, tabs, etc.).
 			endOff = endSeg.OriginStart + (flat.End - endSeg.FlatStart)
 		} else {
 			// Span crosses synthetic bytes or another occurrence of the same
@@ -142,6 +141,39 @@ func (m *SourceMap) MapSpan(flat source.Span) (string, source.Span, bool) {
 		endOff = origin.Offset
 	}
 	return origin.URI, source.Span{Start: origin.Offset, End: endOff}, true
+}
+
+// sameOriginSpan reports whether segments between start and end all belong to
+// the same origin URI occurrence with monotonically increasing origin ranges.
+func (m *SourceMap) sameOriginSpan(start, end *Segment) bool {
+	if start == nil || end == nil || start == end {
+		return true
+	}
+	startIdx, endIdx := -1, -1
+	for i := range m.Segments {
+		seg := &m.Segments[i]
+		if seg == start {
+			startIdx = i
+		}
+		if seg == end {
+			endIdx = i
+		}
+	}
+	if startIdx < 0 || endIdx < startIdx {
+		return false
+	}
+	prevEnd := -1
+	for i := startIdx; i <= endIdx; i++ {
+		seg := &m.Segments[i]
+		if seg.Kind == SegmentSynthetic || seg.OriginURI != start.OriginURI {
+			return false
+		}
+		if prevEnd >= 0 && seg.OriginStart < prevEnd {
+			return false
+		}
+		prevEnd = seg.OriginEnd
+	}
+	return true
 }
 
 type mapRangeResult struct {

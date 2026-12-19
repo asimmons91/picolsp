@@ -175,6 +175,7 @@ type scanState struct {
 	quote     byte
 	longLevel int
 	escaped   bool
+	zSkip     bool // after a \z escape, skip following whitespace/newlines
 }
 
 func longBracketOpenAt(data []byte, i int) (level, openEnd int, ok bool) {
@@ -231,7 +232,7 @@ func scanDirectiveSites(text []byte) []DirectiveSite {
 		if st.mode == modeShortString {
 			if st.escaped {
 				st.escaped = false
-			} else {
+			} else if !st.zSkip {
 				st.mode = modeNormal
 			}
 		}
@@ -279,11 +280,23 @@ func scanLineState(line []byte, st *scanState) {
 				i++
 				continue
 			}
+			if st.zSkip {
+				for i < len(line) && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r') {
+					i++
+				}
+				if i >= len(line) {
+					return
+				}
+				st.zSkip = false
+			}
 			c := line[i]
 			if c == '\\' {
 				if i+1 >= len(line) {
 					st.escaped = true
 					return
+				}
+				if line[i+1] == 'z' {
+					st.zSkip = true
 				}
 				st.escaped = false
 				i += 2

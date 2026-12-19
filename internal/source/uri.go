@@ -37,10 +37,9 @@ func URIToPath(raw string) (string, bool) {
 		return "", false
 	}
 	p := u.Path
-	if p == "" && u.Opaque != "" {
-		p = u.Opaque
-	}
-	if p == "" {
+	if p == "" || !strings.HasPrefix(p, "/") {
+		// Reject relative/opaque file URIs (e.g. "file:game.p8") so malformed
+		// client URIs remain inert instead of resolving against process cwd.
 		return "", false
 	}
 	if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {

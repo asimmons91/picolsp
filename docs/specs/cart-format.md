@@ -175,7 +175,8 @@ function _draw() cls() end
 - `testdata/includes/basic/` (43 tokens / 282 chars / 206 compressed; header
   `version 43`, `__lua__`, `#include lib.lua`, `-->8` tab).
 - `testdata/includes/` probe fixtures: `plaintext-newline`, `plaintext-crlf`,
-  `p8-tab-all`, `p8-tab-selected`, `include-errors`, `lua-root`.
+  `p8-tab-all`, `p8-tab-selected`, `directive-grammar`, `directive-context`,
+  `include-errors`, `lua-root`.
 - `testdata/carts/` structural fixtures: `future-version`, `missing-header`,
   `missing-lua`, `duplicate-lua`, `tab-marker-exactness`,
   `unsupported-binary`.

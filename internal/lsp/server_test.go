@@ -103,7 +103,7 @@ func startSession(t *testing.T) *testSession {
 	logs := &lockedBuffer{}
 	done := make(chan int, 1)
 	go func() {
-		done <- Run(ctx, serverConn, log.New(&lockedBuffer{}, "", 0), NewServer(log.New(logs, "", 0)))
+		done <- Run(ctx, serverConn, log.New(logs, "", 0), NewServer(log.New(logs, "", 0)))
 	}()
 	client := newTestClient()
 	rpcCtx, conn, srv := protocol.NewClient(ctx, client, jsonrpc2.NewStream(clientConn))
@@ -226,6 +226,19 @@ func TestInitializeCapabilitiesAndConfigPull(t *testing.T) {
 	if res.ServerInfo.Name != "picolsp" {
 		t.Errorf("serverInfo = %+v", res.ServerInfo)
 	}
+	if v, ok := res.ServerInfo.Version.Get(); !ok || v == "" {
+		t.Errorf("serverInfo.Version = %v,%v, want non-empty", v, ok)
+	}
+	ws := res.Capabilities.Workspace
+	if ws == nil || ws.WorkspaceFolders == nil || ws.WorkspaceFolders.Supported == nil || !*ws.WorkspaceFolders.Supported ||
+		ws.WorkspaceFolders.ChangeNotifications != protocol.Boolean(true) {
+		t.Errorf("workspace capabilities = %+v", ws)
+	}
+	if res.Capabilities.CompletionProvider != nil || res.Capabilities.DefinitionProvider != nil ||
+		res.Capabilities.ReferencesProvider != nil || res.Capabilities.DocumentSymbolProvider != nil ||
+		res.Capabilities.DocumentFormattingProvider != nil {
+		t.Errorf("unexpected Phase 2 feature capabilities: %+v", res.Capabilities)
+	}
 	// Configuration request was issued with folder scope + section.
 	select {
 	case req := <-s.client.configReqs:
@@ -280,6 +293,12 @@ func TestCartOpenEditDiagnosticsCodeLensHover(t *testing.T) {
 	}
 	if got := lenses[0].Command.Title; got != "Tokens: 3 / 8192 (8189 left)   Characters: 3 / 65535 (65532 left)" {
 		t.Fatalf("lens title = %q", got)
+	}
+	// didSave is a content no-op and keeps the overlay/diagnostics intact.
+	if err := s.srv.DidSave(s.ctx, &protocol.DidSaveTextDocumentParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)},
+	}); err != nil {
+		t.Fatalf("didSave: %v", err)
 	}
 	// Anchor line is __lua__ (line 2). Hover anywhere on line 2 returns markdown.
 	hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{
@@ -1137,4 +1156,113 @@ func TestStandalonePico8LuaOptInAndRootURIFallback(t *testing.T) {
 		}
 		_ = s.close()
 	})
+}
+
+func TestGlobalSettingsAndOutsideRootDocuments(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	insidePath := filepath.Join(root, "inside.p8")
+	writeTestFile(t, insidePath, testCart("a=1"))
+	outsideCart := filepath.Join(outside, "outside.p8")
+	writeTestFile(t, outsideCart, testCart("a=1"))
+	outsideLua := filepath.Join(outside, "solo.lua")
+	writeTestFile(t, outsideLua, "a=1\n")
+	insideURI := source.FileURI(insidePath)
+	outsideCartURI := source.FileURI(outsideCart)
+	outsideLuaURI := source.FileURI(outsideLua)
+	s := startSession(t)
+	s.client.setSettings([]protocol.LSPAny{
+		protocol.LSPAny([]byte("null")),
+		protocol.LSPAny(`{"budget":{"warningThreshold":1,"codeLens":true}}`),
+	})
+	s.initialize(root, nil, true, false, false)
+	_ = s.waitDiag(insideURI)
+	// Inside folder uses defaults (threshold 90): no budget diagnostics.
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(insideURI), LanguageID: "pico8", Version: 1, Text: testCart("a=1"),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	insideDiag := s.waitDiagVersion(insideURI, 1)
+	if len(insideDiag.Diagnostics) != 0 {
+		t.Fatalf("inside folder got unexpected budget diagnostics: %+v", insideDiag.Diagnostics)
+	}
+	// Outside-root .p8 uses defaults + global settings (threshold 1%).
+	budgetCode := strings.Repeat("a=1\n", 34)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(outsideCartURI), LanguageID: "pico8", Version: 1, Text: testCart(budgetCode),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	outDiag := s.waitDiagVersion(outsideCartURI, 1)
+	foundBudget := false
+	for _, d := range outDiag.Diagnostics {
+		if d.Code == protocol.String("token-threshold") {
+			foundBudget = true
+		}
+	}
+	if !foundBudget {
+		t.Fatalf("outside-root cart missing global threshold diagnostic: %+v", outDiag.Diagnostics)
+	}
+	lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(outsideCartURI)}})
+	if len(lenses) != 1 || !strings.Contains(lenses[0].Command.Title, "Tokens: 102 / 8192") {
+		t.Fatalf("outside-root cart lens = %+v", lenses)
+	}
+	hover, _ := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(outsideCartURI)}, Position: protocol.Position{Line: 2, Character: 0},
+	}})
+	if hover == nil {
+		t.Fatal("outside-root cart hover nil")
+	}
+	// Outside-root standalone .lua opt-in by language ID gets global settings.
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(outsideLuaURI), LanguageID: "pico8-lua", Version: 1, Text: budgetCode,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	luaDiag := s.waitDiagVersion(outsideLuaURI, 1)
+	foundBudget = false
+	for _, d := range luaDiag.Diagnostics {
+		if d.Code == protocol.String("token-threshold") {
+			foundBudget = true
+		}
+	}
+	if !foundBudget {
+		t.Fatalf("outside-root lua missing global threshold diagnostic: %+v", luaDiag.Diagnostics)
+	}
+	luaLenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(outsideLuaURI)}})
+	if len(luaLenses) != 1 {
+		t.Fatalf("outside-root lua lenses = %+v", luaLenses)
+	}
+	_ = s.close()
+}
+
+func TestHiddenDirectorySkippedOverLSP(t *testing.T) {
+	root := t.TempDir()
+	visible := filepath.Join(root, "good.p8")
+	hidden := filepath.Join(root, ".drafts", "bad.p8")
+	writeTestFile(t, visible, testCart("a=1"))
+	writeTestFile(t, hidden, testCart("if"))
+	visibleURI := source.FileURI(visible)
+	hiddenURI := source.FileURI(hidden)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	_ = s.waitDiag(visibleURI)
+	// Drain any queued frames and ensure the hidden cart was never published.
+	for {
+		select {
+		case p := <-s.client.diagCh:
+			if string(p.URI) == hiddenURI {
+				t.Fatalf("hidden-directory cart published diagnostics: %+v", p)
+			}
+		case <-time.After(150 * time.Millisecond):
+			goto checked
+		}
+	}
+checked:
+	lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(hiddenURI)}})
+	if len(lenses) != 0 {
+		t.Fatalf("hidden cart lenses = %+v", lenses)
+	}
+	_ = s.close()
 }

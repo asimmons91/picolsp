@@ -422,3 +422,85 @@ func TestDiscoveryFollowsRegularFileSymlinkButNotDirectorySymlink(t *testing.T) 
 		t.Fatal("directory symlink was traversed")
 	}
 }
+
+func TestStandaloneDirectIncludedAndCyclePruning(t *testing.T) {
+	// Direct child included by kept root must be removed even when DFS visits it
+	// first via recursion (a <- m <- z; kept roots are a and z).
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a.lua"), "a=1\n")
+	writeFile(t, filepath.Join(root, "m.lua"), "#include a.lua\nm=2\n")
+	writeFile(t, filepath.Join(root, "z.lua"), "#include m.lua\nz=3\n")
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	for _, name := range []string{"a.lua", "m.lua", "z.lua"} {
+		data, _ := os.ReadFile(filepath.Join(root, name))
+		m.DidOpen(source.FileURI(filepath.Join(root, name)), data, 1, "pico8-lua")
+	}
+	snap := m.Snapshot()
+	aURI := source.FileURI(filepath.Join(root, "a.lua"))
+	mURI := source.FileURI(filepath.Join(root, "m.lua"))
+	zURI := source.FileURI(filepath.Join(root, "z.lua"))
+	if snap.RootUnits[zURI] == nil || snap.RootUnits[aURI] == nil {
+		t.Fatalf("expected roots a and z: %+v", snap.RootUnits)
+	}
+	if _, exists := snap.RootUnits[mURI]; exists {
+		t.Fatalf("directly included m remained root: %+v", snap.RootUnits)
+	}
+	// Cycle must never keep two roots where one includes the other.
+	cyc := t.TempDir()
+	writeFile(t, filepath.Join(cyc, "a.lua"), "#include b.lua\na=1\n")
+	writeFile(t, filepath.Join(cyc, "b.lua"), "#include c.lua\nb=2\n")
+	writeFile(t, filepath.Join(cyc, "c.lua"), "#include a.lua\nc=3\n")
+	m2 := NewManager()
+	m2.SetFolders([]Folder{{Path: cyc}})
+	for _, name := range []string{"a.lua", "b.lua", "c.lua"} {
+		data, _ := os.ReadFile(filepath.Join(cyc, name))
+		m2.DidOpen(source.FileURI(filepath.Join(cyc, name)), data, 1, "pico8-lua")
+	}
+	s2 := m2.Snapshot()
+	for uri, unit := range s2.RootUnits {
+		for _, parent := range s2.IncludedParents[uri] {
+			if parent.Kind == analysis.UnitStandalone {
+				if _, alsoRoot := s2.RootUnits[parent.RootURI]; alsoRoot {
+					t.Fatalf("cycle kept both root %s and parent %s", uri, parent.RootURI)
+				}
+			}
+			_ = unit
+		}
+	}
+}
+
+func TestExplicitIncludesIgnoreWorkspaceExcludesAndAllowParentPaths(t *testing.T) {
+	base := t.TempDir()
+	ws := filepath.Join(base, "ws")
+	writeFile(t, filepath.Join(base, "shared.lua"), "s=1\n")
+	writeFile(t, filepath.Join(ws, "vendor", "lib.lua"), "v=2\n")
+	writeFile(t, filepath.Join(ws, "vendor", "skip.p8"), cartContent("skip=1"))
+	writeFile(t, filepath.Join(ws, "main.p8"), cartContent("#include vendor/lib.lua\n#include ../shared.lua\nm=3"))
+	if err := os.WriteFile(filepath.Join(ws, ".picolsp.json"), []byte(`{"workspace":{"exclude":["vendor/**"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: ws}})
+	snap := m.Snapshot()
+	mainURI := source.FileURI(filepath.Join(ws, "main.p8"))
+	u := snap.RootUnits[mainURI]
+	if u == nil {
+		t.Fatalf("main cart missing: %+v", snap.RootUnits)
+	}
+	if len(u.Diagnostics) != 0 {
+		t.Fatalf("explicit includes diagnostics = %+v", u.Diagnostics)
+	}
+	labels := map[string]bool{}
+	for _, e := range u.Breakdown {
+		if e.Kind == "file" {
+			labels[e.Label] = true
+		}
+	}
+	if !labels["vendor/lib.lua"] || !labels["../shared.lua"] {
+		t.Fatalf("included contributor labels = %v", labels)
+	}
+	if _, exists := snap.RootUnits[source.FileURI(filepath.Join(ws, "vendor", "skip.p8"))]; exists {
+		t.Fatal("excluded vendor cart was discovered")
+	}
+}

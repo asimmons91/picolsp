@@ -293,3 +293,80 @@ func TestCharBudgetBoundariesAndOverrides(t *testing.T) {
 		t.Fatalf("char threshold message = %q", u.Diagnostics[0].Message)
 	}
 }
+
+func TestBudgetDiagnosticsRealAnchorsAndTokenThresholdTemplate(t *testing.T) {
+	dir := t.TempDir()
+	mainData := cartFile("a=1\n" + strings.Repeat("n=0\n", 28) + "-->8\n-- second tab\n#include lib.lua\n#include tabs.p8:1\n")
+	libData := []byte("function hi() return 1 end\n")
+	tabsData := cartFile("x=1\n-->8\ny=2\n")
+	if err := os.WriteFile(filepath.Join(dir, "main.p8"), mainData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib.lua"), libData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tabs.p8"), tabsData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Budget.WarningThreshold = 1
+	mainPath := filepath.Join(dir, "main.p8")
+	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: source.FileURI(mainPath), Path: mainPath, Data: mainData}, assembly.OSResolver{}, cfg)
+	var tokenThresh *Diagnostic
+	for i := range u.Diagnostics {
+		if u.Diagnostics[i].Code == "token-threshold" {
+			tokenThresh = &u.Diagnostics[i]
+		}
+	}
+	if tokenThresh == nil {
+		t.Fatalf("no token-threshold diagnostic: %+v", u.Diagnostics)
+	}
+	wantMsg := "Token usage at " + itoa(u.Tokens.Total) + " / 8192 (" + itoa(counting.TokenLimit-u.Tokens.Total) + " remaining; warning threshold 1%)"
+	if tokenThresh.Message != wantMsg {
+		t.Fatalf("token-threshold message = %q, want %q", tokenThresh.Message, wantMsg)
+	}
+	if len(tokenThresh.Related) == 0 {
+		t.Fatal("no relatedInformation contributors")
+	}
+	deliStart := strings.Index(string(mainData), "__lua__")
+	markerStart := strings.Index(string(mainData), "-->8")
+	mainURI := source.FileURI(mainPath)
+	libURI := source.FileURI(filepath.Join(dir, "lib.lua"))
+	tabsURI := source.FileURI(filepath.Join(dir, "tabs.p8"))
+	tabMarkerStart := strings.Index(string(tabsData), "-->8")
+	wantAnchors := map[string]source.Span{
+		mainURI: {Start: deliStart, End: deliStart + len("__lua__")},
+		libURI:  {},
+		tabsURI: {Start: tabMarkerStart, End: tabMarkerStart + len("-->8")},
+	}
+	// Root tab 1 (second tab) anchor uses the marker line, not the delimiter.
+	seenURIs := map[string]bool{}
+	for _, rel := range tokenThresh.Related {
+		seenURIs[rel.URI] = true
+		switch rel.URI {
+		case libURI:
+			if rel.Span != (source.Span{}) {
+				t.Errorf("lib.lua related anchor = %+v, want [0,0)", rel.Span)
+			}
+		case tabsURI:
+			if rel.Span != wantAnchors[tabsURI] {
+				t.Errorf("tabs.p8 related anchor = %+v, want %+v", rel.Span, wantAnchors[tabsURI])
+			}
+		case mainURI:
+			if rel.Span != (source.Span{Start: deliStart, End: deliStart + len("__lua__")}) &&
+				rel.Span != (source.Span{Start: markerStart, End: markerStart + len("-->8")}) {
+				t.Errorf("main.p8 related anchor = %+v, want delimiter or marker line", rel.Span)
+			}
+		default:
+			t.Errorf("unexpected related URI %s", rel.URI)
+		}
+		if !strings.Contains(rel.Message, " tokens, ") || !strings.Contains(rel.Message, " characters") {
+			t.Errorf("related message = %q", rel.Message)
+		}
+	}
+	for _, uri := range []string{mainURI, libURI, tabsURI} {
+		if !seenURIs[uri] {
+			t.Errorf("relatedInformation missing contributor %s: %+v", uri, tokenThresh.Related)
+		}
+	}
+}

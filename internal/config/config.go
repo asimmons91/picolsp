@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -294,11 +295,12 @@ func (l *Layer) parseBudget(m map[string]any) {
 				l.warn("invalid configuration value for budget.warningThreshold: expected integer 1..100")
 				continue
 			}
-			iv, err := strconv.Atoi(n.String())
-			if err != nil || iv < 1 || iv > 100 {
+			f, err := strconv.ParseFloat(n.String(), 64)
+			if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || math.Trunc(f) != f || f < 1 || f > 100 {
 				l.warn("invalid configuration value for budget.warningThreshold: expected integer 1..100")
 				continue
 			}
+			iv := int(f)
 			bl.WarningThreshold = &iv
 			parsed = true
 		case "warnings":
@@ -474,32 +476,51 @@ func compileGlob(pattern string) (*compiledGlob, error) {
 			b.WriteString("[^/]")
 			i++
 		case '[':
-			j := i + 1
-			if j < len(p) && p[j] == '!' {
-				return nil, errors.New("negated character classes are not supported")
-			}
-			for j < len(p) && p[j] != ']' {
-				j++
-			}
-			if j >= len(p) {
+			i++
+			if i >= len(p) {
 				return nil, errors.New("unterminated character class")
 			}
-			cls := p[i+1 : j]
-			if cls == "" {
-				return nil, errors.New("empty character class")
+			if p[i] == '!' {
+				return nil, errors.New("negated character classes are not supported")
 			}
 			var cb strings.Builder
-			cb.WriteString("[")
-			for k := 0; k < len(cls); k++ {
-				ch := cls[k]
-				if ch == '\\' || ch == ']' || ch == '^' {
-					cb.WriteByte('\\')
+			cb.WriteByte('[')
+			count := 0
+			for i < len(p) && p[i] != ']' {
+				var r rune
+				var size int
+				escaped := false
+				if p[i] == '\\' {
+					if i+1 >= len(p) {
+						return nil, errors.New("trailing escape in character class")
+					}
+					r, size = utf8.DecodeRuneInString(p[i+1:])
+					i += 1 + size
+					escaped = true
+				} else {
+					r, size = utf8.DecodeRuneInString(p[i:])
+					i += size
 				}
-				cb.WriteByte(ch)
+				if r == '-' && !escaped {
+					cb.WriteByte('-')
+				} else {
+					switch r {
+					case ']', '\\', '^', '-', '[':
+						cb.WriteByte('\\')
+					}
+					cb.WriteRune(r)
+				}
+				count++
 			}
-			cb.WriteString("]")
+			if i >= len(p) || p[i] != ']' {
+				return nil, errors.New("unterminated character class")
+			}
+			if count == 0 {
+				return nil, errors.New("empty character class")
+			}
+			i++ // consume ']'
+			cb.WriteByte(']')
 			b.WriteString(cb.String())
-			i = j + 1
 		case '\\':
 			if i+1 < len(p) {
 				r, size := utf8.DecodeRuneInString(p[i+1:])

@@ -47,6 +47,8 @@ func TestURIToPathVariantsAndRejections(t *testing.T) {
 		{"not a uri", "", false},
 		{"http://example.com/x", "", false},
 		{"file://", "", false},
+		{"file:game.p8", "", false},
+		{"file:foo%20bar.p8", "", false},
 	}
 	for _, tc := range cases {
 		got, ok := URIToPath(tc.uri)

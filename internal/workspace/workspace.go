@@ -81,7 +81,7 @@ func NewManager() *Manager {
 // NormalizeURI canonicalizes file URIs; non-file URIs are returned unchanged.
 func NormalizeURI(raw string) string {
 	if p, ok := source.URIToPath(raw); ok {
-		return source.FileURI(p)
+		return source.FileURI(canonicalExistingPath(p))
 	}
 	return raw
 }
@@ -91,6 +91,16 @@ func canonicalFolderPath(path string) string {
 		path = abs
 	}
 	return filepath.Clean(path)
+}
+
+func canonicalExistingPath(path string) string {
+	p := canonicalFolderPath(path)
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		if resolved, ok := resolveCaseInsensitivePath(p, true); ok {
+			return resolved
+		}
+	}
+	return p
 }
 
 // SetFolders replaces workspace folders.
@@ -104,13 +114,13 @@ func (m *Manager) SetFolders(folders []Folder) {
 		// by the caller; folder-settings keys and config lookup must agree.
 		if f.URI != "" {
 			if p, ok := source.URIToPath(f.URI); ok {
-				f.Path = canonicalFolderPath(p)
+				f.Path = canonicalExistingPath(p)
 				f.URI = source.FileURI(f.Path)
 			} else if f.Path == "" {
 				continue
 			}
 		} else if f.Path != "" {
-			f.Path = canonicalFolderPath(f.Path)
+			f.Path = canonicalExistingPath(f.Path)
 			f.URI = source.FileURI(f.Path)
 		}
 		if f.URI == "" || f.Path == "" || seen[f.URI] {
@@ -152,7 +162,7 @@ func (m *Manager) DidOpen(uri string, text []byte, version int, languageID strin
 	curi := NormalizeURI(uri)
 	path := ""
 	if p, ok := source.URIToPath(uri); ok {
-		path = canonicalFolderPath(p)
+		path = canonicalExistingPath(p)
 		curi = source.FileURI(path)
 	}
 	m.docs[curi] = Document{
@@ -228,14 +238,11 @@ type workspaceResolver struct {
 }
 
 func (r *workspaceResolver) resolvePath(path string) string {
-	p := canonicalFolderPath(path)
+	p := canonicalExistingPath(path)
 	if _, ok := r.overlays[p]; ok {
 		return p
 	}
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		if resolved, ok := resolveCaseInsensitivePath(p, true); ok {
-			return resolved
-		}
 		for k := range r.overlays {
 			if strings.EqualFold(k, p) {
 				return k
@@ -381,11 +388,7 @@ func buildSnapshot(st managerState) *Snapshot {
 	overlaysByPath := make(map[string]Document)
 	for uri, doc := range st.docs {
 		if doc.Path != "" {
-			p := canonicalFolderPath(doc.Path)
-			if resolved, ok := resolveCaseInsensitivePath(p, runtime.GOOS == "darwin" || runtime.GOOS == "windows"); ok {
-				p = resolved
-			}
-			overlaysByPath[p] = doc
+			overlaysByPath[canonicalExistingPath(doc.Path)] = doc
 		}
 		// Ensure canonical URI for file docs.
 		if doc.URI == "" {
@@ -553,13 +556,37 @@ func buildSnapshot(st managerState) *Snapshot {
 		return true
 	}
 	for _, uri := range candidateURIs {
-		if state[uri] != standaloneUnvisited {
-			continue
+		if state[uri] == standaloneUnvisited {
+			keepStandalone(uri)
 		}
-		if keepStandalone(uri) {
-			continue
+	}
+	keptStandalone := make(map[string]bool, len(candidates))
+	for _, uri := range candidateURIs {
+		if state[uri] == standaloneKept {
+			keptStandalone[uri] = true
 		}
-		delete(snap.RootUnits, uri)
+	}
+	// Cycles/ordering must never leave two kept roots where one includes the
+	// other; drop the lexicographically later included child deterministically.
+	for changed := true; changed; {
+		changed = false
+		for _, uri := range candidateURIs {
+			if !keptStandalone[uri] {
+				continue
+			}
+			for _, parentURI := range standaloneParents[uri] {
+				if keptStandalone[parentURI] {
+					delete(keptStandalone, uri)
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	for _, uri := range candidateURIs {
+		if !keptStandalone[uri] {
+			delete(snap.RootUnits, uri)
+		}
 	}
 	// Rebuild include parents from surviving roots so dropped standalone units
 	// do not leak edges.

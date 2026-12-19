@@ -51,6 +51,9 @@ func parseServerArgs(args []string) (serverOptions, error) {
 				i++
 				opts.logFile = args[i]
 			}
+			if opts.logFile == "" {
+				return opts, fmt.Errorf("--log-file requires a non-empty path")
+			}
 		case arg == "--tcp" || strings.HasPrefix(arg, "--tcp="):
 			if strings.HasPrefix(arg, "--tcp=") {
 				opts.tcp = strings.TrimPrefix(arg, "--tcp=")
@@ -60,6 +63,9 @@ func parseServerArgs(args []string) (serverOptions, error) {
 				}
 				i++
 				opts.tcp = args[i]
+			}
+			if opts.tcp == "" {
+				return opts, fmt.Errorf("--tcp requires a non-empty host:port")
 			}
 		default:
 			return opts, fmt.Errorf("unknown server option %q", arg)
@@ -112,7 +118,9 @@ func runServer(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 1
 		}
 		defer ln.Close()
-		logger.Printf("listening on %s", ln.Addr())
+		if level >= lsp.LogInfo {
+			logger.Printf("listening on %s", ln.Addr())
+		}
 		for {
 			conn, err := ln.Accept()
 			if err != nil {

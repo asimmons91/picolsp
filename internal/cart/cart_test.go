@@ -149,3 +149,86 @@ func FuzzCartParse(f *testing.F) {
 		_ = root
 	})
 }
+
+func TestMetaDelimiterRequiresClosingUnderscoresAndLongCommentNotTabName(t *testing.T) {
+	src := []byte("pico-8 cartridge\nversion 43\n__lua__\n__meta:foo()\na=1\n__meta:title__ extra\nT\n")
+	c := Parse(src)
+	if len(c.CodeRegions) != 1 || string(c.CodeRegions[0].PayloadSpan.Slice(src)) != "__meta:foo()\na=1\n" {
+		t.Fatalf("__meta:foo() wrongly treated as delimiter: regions=%+v sections=%+v", c.CodeRegions, c.Sections)
+	}
+	metaFound := false
+	for _, sec := range c.Sections {
+		if sec.Kind == "__meta:title__" {
+			metaFound = true
+		}
+	}
+	if !metaFound {
+		t.Fatalf("closing __ meta section not recognized: %+v", c.Sections)
+	}
+	tabSrc := []byte("pico-8 cartridge\nversion 43\n__lua__\na=1\n-->8\n--[[ note ]]\nb=2\n")
+	tc := Parse(tabSrc)
+	if len(tc.Tabs) != 2 || tc.Tabs[1].Name != "" || tc.Tabs[1].Label() != "Tab 2" {
+		t.Fatalf("long comment became tab name: %+v labels=%q", tc.Tabs, tc.Tabs[1].Label())
+	}
+}
+
+func TestCartSpansPartitionLosslessly(t *testing.T) {
+	src := []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__gfx__\n0123\n__lua__\na=1\n-->8\n-- second tab\nb=2\n__foo__ = 3\n__meta:title__\nT\n__lua__\nc=3\n")
+	c := Parse(src)
+	if len(c.Sections) != 4 {
+		t.Fatalf("sections = %+v", c.Sections)
+	}
+	// Sections are ordered, non-overlapping, and cover [first delimiter, EOF)
+	// exactly; payload spans abut the next delimiter or EOF.
+	pos := c.Sections[0].DelimiterSpan.Start
+	for i, sec := range c.Sections {
+		if sec.DelimiterSpan.Start != pos {
+			t.Errorf("section %d delimiter start = %d, want %d", i, sec.DelimiterSpan.Start, pos)
+		}
+		if sec.PayloadSpan.Start != sec.DelimiterSpan.End+1 { // newline after delimiter line
+			// delimiter may end before CR too; use actual line end scanning
+			if sec.PayloadSpan.Start < sec.DelimiterSpan.End {
+				t.Errorf("section %d payload overlaps delimiter: %+v", i, sec)
+			}
+		}
+		if sec.PayloadSpan.End < sec.PayloadSpan.Start || sec.PayloadSpan.End > len(src) {
+			t.Errorf("section %d payload out of bounds: %+v", i, sec)
+		}
+		pos = sec.PayloadSpan.End
+	}
+	if pos != len(src) {
+		t.Errorf("sections end %d, want EOF %d", pos, len(src))
+	}
+	// Including ignored header bytes and section bytes reconstructs source.
+	var rebuilt []byte
+	rebuilt = append(rebuilt, src[:c.Sections[0].DelimiterSpan.Start]...)
+	for _, sec := range c.Sections {
+		rebuilt = append(rebuilt, sec.DelimiterSpan.Slice(src)...)
+		rebuilt = append(rebuilt, sec.PayloadSpan.Slice(src)...)
+	}
+	// Include bytes between delimiter content and payload (line ending) as gaps.
+	var exact []byte
+	cursor := 0
+	for _, sec := range c.Sections {
+		exact = append(exact, src[cursor:sec.DelimiterSpan.Start]...)
+		exact = append(exact, sec.DelimiterSpan.Slice(src)...)
+		exact = append(exact, src[sec.DelimiterSpan.End:sec.PayloadSpan.Start]...)
+		exact = append(exact, sec.PayloadSpan.Slice(src)...)
+		cursor = sec.PayloadSpan.End
+	}
+	exact = append(exact, src[cursor:]...)
+	if !bytes.Equal(exact, src) {
+		t.Fatalf("section span partition does not reconstruct source: %q vs %q", exact, src)
+	}
+	if len(c.RootCode()) == 0 || len(c.Tabs) != 2 || c.Tabs[1].Name != "second tab" {
+		t.Fatalf("tabs = %+v", c.Tabs)
+	}
+	rootLen := len(c.RootCode())
+	if c.Tabs[0].CodeSpan.Start != 0 || c.Tabs[1].CodeSpan.End != rootLen || c.Tabs[0].CodeSpan.End != c.Tabs[1].CodeSpan.Start {
+		t.Fatalf("tab spans do not partition root code: %+v rootLen=%d", c.Tabs, rootLen)
+	}
+	markerOrigin := bytes.Index(src, []byte("-->8"))
+	if c.Tabs[1].AnchorSpan.Start != markerOrigin || c.Tabs[1].AnchorSpan.End != markerOrigin+4 {
+		t.Fatalf("marker anchor = %+v, want %d..%d", c.Tabs[1].AnchorSpan, markerOrigin, markerOrigin+4)
+	}
+}

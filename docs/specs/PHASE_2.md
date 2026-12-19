@@ -41,10 +41,10 @@ Phase 2 delivers the first usable PicoLSP server:
 **Probe-gated rules:** `#include` grammar and assembly byte semantics
 (`INC-*`), cart tolerance edges (`CART-*`), and character-counting details
 (`CHAR-*`; `CHAR-001` verified as 65,535) were verified against PICO-8 0.2.7
-and are recorded in [quirks.md](quirks.md). Rules below retain `[PROBE: ID-xxx]`
-annotations where the probe ID is the evidence anchor; behavior remains backed
-by fixtures and tests so later probe refinements update spec, quirks, fixtures,
-and code together (§10).
+and are recorded in [quirks.md](quirks.md). Inline `(probed: ID-xxx)` notes
+identify evidence anchors; behavior remains backed by fixtures and tests so
+later probe refinements update spec, quirks, fixtures, and code together
+(§10).
 
 ## 2. Package layout and core data model
 
@@ -132,14 +132,14 @@ contracts are normative):
   stream.
 - **Tabs:** an exact `-->8` line in root code is a tab separator when the
   current tab has content and at least one line follows it; otherwise it is
-  an ordinary comment line (`[PROBE: CART-005]`). A leading/trailing marker
+  an ordinary comment line (`(probed: CART-005)`). A leading/trailing marker
   therefore does not create an empty tab, and consecutive markers collapse
   into the current tab content after the first split. Marker lines remain in
   the code buffer as line comments (Phase 1 lexer treats them as trivia).
   Tab metadata: 0-based ordinal, byte range (marker line belongs to the new
   tab), optional name from the first line after the marker when that line is
   a line comment (trimmed comment text; else label `Tab <ordinal+1>`).
-  Include `.p8:N` uses 0-based tab indices (`[PROBE: INC-004]`).
+  Include `.p8:N` uses 0-based tab indices (`(probed: INC-004)`).
 - **Version tolerance:** header format versions older than or equal to the
   highest known 0.2.7 format version are accepted silently; newer versions
   emit `cart-future-version` (Warning) and analysis continues best-effort.
@@ -163,19 +163,19 @@ validation):
 
 Duplicate/non-code sections, unknown text outside code, trailing junk after
 delimiters, and unparseable/old header versions stay silent unless probes show
-PICO-8 rejects them (`[PROBE: CART-*]`). Diagnostics carry origin byte spans;
+PICO-8 rejects them (`(probed: CART-*)`). Diagnostics carry origin byte spans;
 LSP ranges are computed from them (§7.3).
 
 ## 4. `#include` resolution, assembly, and source mapping
 
-### 4.1 Directive grammar (provisional; probe-pinned)
+### 4.1 Directive grammar (probe-pinned)
 
 - A directive is a line in root cart code (or standalone `.lua` root), in
   normal Lua lexical context (not inside a long string/comment or short
   string), that consists of optional leading spaces/tabs, lowercase
   `#include`, one or more ASCII spaces (not a tab), and a non-empty filename
-  through end of line with trailing spaces/tabs trimmed (`[PROBE: INC-001]`,
-  `[PROBE: INC-002]`, `[PROBE: INC-003]`). Interior spaces in filenames are
+  through end of line with trailing spaces/tabs trimmed (`(probed: INC-001)`,
+  `(probed: INC-002)`, `(probed: INC-003)`). Interior spaces in filenames are
   preserved; quotes and trailing comments are literal filename characters.
 - Lines that look like `#include` but do not match the directive grammar
   (uppercase/mixed case, tab separator, no separator, `# include`, standalone
@@ -190,19 +190,21 @@ LSP ranges are computed from them (§7.3).
 - Resolve filenames relative to the directory of the root cart (or standalone
   `.lua` file) using host filesystem path semantics (`filepath.Clean`),
   read-only; `..` is allowed (no workspace sandbox); workspace exclude globs
-  never block explicit includes. Absolute paths/peculiar path forms follow
-  `[PROBE: INC-*]` (provisional: treat as ordinary paths; missing → include
-  diagnostic).
+  never block explicit includes. Absolute paths and peculiar path forms use
+  host `filepath.Join(rootDir, target)` semantics in Phase 2 (a leading
+  separator is joined relative to the cart directory); missing targets yield
+  an include diagnostic. PICO-8 behavior for absolute include paths is listed
+  as an open follow-up in §10.
 - **Target kinds** (non-`.p8` plaintext files are accepted per the manual's
   "plaintext file" wording; `.lua` is canonical):
   - **Plaintext code file** (`.lua` or other non-binary-cart regular file):
     include its full bytes.
   - **`.p8` text cart (no `:N`):** include the code of all its `__lua__`
-    regions/tabs in file order. Exact tab-marker inclusion is
-    `[PROBE: INC-*]`; the target cart is parsed with the `cart` model; target
-    structural quirks are tolerated; no recursive include processing.
-  - **`.p8:N`:** include only the selected 0-based tab's code (`[PROBE:
-    INC-004]`); recognized marker lines are excluded and a final newline is
+    regions/tabs in file order; tab-marker inclusion is pinned by `INC-006`.
+    The target cart is parsed with the `cart` model; target structural quirks
+    are tolerated; no recursive include processing.
+  - **`.p8:N`:** include only the selected 0-based tab's code (probed:
+    `INC-004`); recognized marker lines are excluded and a final newline is
     ensured for non-empty content. Invalid/out-of-range/non-digit index →
     `include-invalid-tab` (PICO-8 also accepts `-1` as all tabs and treats
     `abc` as empty; these probe quirks are recorded in `quirks.md` and stay
@@ -226,12 +228,12 @@ LSP ranges are computed from them (§7.3).
     target.
   Failed includes contribute no code bytes; their directive line is removed
   according to the same replacement/newline rules as successful includes
-  (`[PROBE: INC-*]`).
+  (`INC-008`).
 - Include resolution reads file contents through the workspace overlay/resolver
   (open unsaved buffers override disk for included `.lua`/`.p8` files too).
 - **Standalone `.lua`:** a configured standalone `.lua` file is the root of
   its own unit; the same directive scanning/resolution rules apply relative to
-  its directory (`[PROBE: INC-007]` confirmed PICO-8 expands includes in
+  its directory (`(probed: INC-007)` confirmed PICO-8 expands includes in
   `.lua`-as-cartridge mode). If the file is included by any discovered cart,
   it is analyzed only in those cart contexts (no standalone unit) per earlier
   decisions.
@@ -248,8 +250,8 @@ LSP ranges are computed from them (§7.3).
    bytes for `.p8` includes) with contributor = included file/resolved target
    URI; emit include diagnostics as applicable. Included content is copied
    verbatim (no recursive expansion).
-4. **Exact byte semantics** (`[PROBE: INC-006]`, `[PROBE: INC-008]`,
-   `[PROBE: CHAR-003]`, `[PROBE: CHAR-006]`): normalize CRLF to LF and
+4. **Exact byte semantics** (`(probed: INC-006)`, `(probed: INC-008)`,
+   `(probed: CHAR-003)`, `(probed: CHAR-006)`): normalize CRLF to LF and
    truncate each line at NUL; loader quirks also turn an interior bare CR into
    a line break consuming the next byte, and a trailing bare CR at EOF drops
    the CR plus the preceding byte. Strip one final newline from root code
@@ -679,6 +681,10 @@ include used/limit/overage or path/reason as applicable. Default severities:
   assembly accounting (e.g., whether directive lines/`-->8` markers count).
 - `SYN-*` → syntax diagnostics surfaced through Phase 2 for cart/included
   documents.
+- Open follow-up probes (not blocking Phase 2 exit): absolute/peculiar include
+  path forms beyond the host `filepath.Join` semantics documented in §4.2,
+  and exact PICO-8 treatment of non-digit/negative `.p8:N` selectors (PICO
+  probe quirks recorded in `INC-004`).
 - Any probe change updates `quirks.md`, the relevant spec, fixture manifests/
   goldens, rule tables, and tests together. Provisional code paths must remain
   probe-tagged data/constants.

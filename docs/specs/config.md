@@ -69,10 +69,12 @@ workspace/LSP layers; later phases add keys alongside these.
   and editor convention). Unknown keys at any active object level warn and are
   ignored; invalid value types/bounds warn and fall back to the lower layer/default for that key
   (sibling valid keys in the same object still apply).
-- `budget.warningThreshold` must be a JSON integer in `1..100` (JSON numbers
-  with fractions/exponents are invalid); `warnings`/`codeLens` must be
-  booleans; severity values must be one of the five enum strings and codes
-  must be known Phase 2 budget codes.
+- `budget.warningThreshold` must be a JSON numeric value equal to an integer
+  in `1..100` (integral forms such as `95.0` and `9.5e1` are accepted as 95
+  per JSON Schema `integer` semantics; non-integral or out-of-range values
+  warn and fall back); `warnings`/`codeLens` must be booleans; severity
+  values must be one of the five enum strings and codes must be known Phase 2
+  budget codes.
 - Warning order is deterministic (sorted keys) so reload deduplication does
   not flap; one `window/showMessage` Warning is sent per changed warning set.
 - LSP settings values received from `workspace/configuration` are parsed with

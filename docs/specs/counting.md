@@ -198,6 +198,13 @@ Verified examples from the fixture/probe results:
   tabs (`-->8`), included `lib.lua`, shorthand `if`, `!=`, compound
   assignment, `?` print shorthand. Expected tokens/characters and verbatim
   `INFO` output are in `meta.json` (43 tokens, 282 chars, 206 compressed).
+- Phase 2 include oracle fixtures (captured `INFO` counts underpin
+  `CHAR-006` replacement accounting):
+  [`testdata/includes/plaintext-newline/`](../../testdata/includes/plaintext-newline/)
+  (6/9), [`testdata/includes/plaintext-crlf/`](../../testdata/includes/plaintext-crlf/)
+  (6/10), [`testdata/includes/p8-tab-all/`](../../testdata/includes/p8-tab-all/)
+  (6/7), and [`testdata/includes/p8-tab-selected/`](../../testdata/includes/p8-tab-selected/)
+  (3/4).
 - Phase 1 counting fixtures (real PICO-8 0.2.7 `INFO` captures with
   `capture.p8` and verbatim `rawInfo`):
   [`testdata/counting/operators/`](../../testdata/counting/operators/),
