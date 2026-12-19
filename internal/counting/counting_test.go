@@ -102,6 +102,9 @@ func TestCountTokensProbedRules(t *testing.T) {
 		{"a={1}-2", 6},
 		{"a=t[1]-2", 7},
 		{"a=t.x-2", 6},
+		{"a=x~2", 5},
+		{"a=t.x~2", 6},
+		{"a=false-2", 5},
 		{"a=...-2", 5},
 		{"a=...~2", 5},
 		{"a=f()~2", 6},
@@ -157,8 +160,8 @@ func TestCountCharsProbedRules(t *testing.T) {
 }
 
 func TestP8SCIIGlyphTableCountsOne(t *testing.T) {
-	if len(p8sciiGlyphUTF8) == 0 {
-		t.Fatal("empty glyph table")
+	if len(p8sciiGlyphUTF8) != 157 {
+		t.Fatalf("glyph table has %d entries, want 157 from PICO-8 chr(0..255)", len(p8sciiGlyphUTF8))
 	}
 	seen := make(map[string]bool)
 	for _, seq := range p8sciiGlyphUTF8 {

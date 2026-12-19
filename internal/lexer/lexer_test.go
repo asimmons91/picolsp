@@ -269,6 +269,47 @@ func TestLexShortStringEdges(t *testing.T) {
 	})
 }
 
+func TestLexerKeywordAndKindAPIs(t *testing.T) {
+	want := []string{
+		"and", "break", "do", "else", "elseif", "end", "false", "for",
+		"function", "goto", "if", "in", "local", "nil", "not", "or",
+		"repeat", "return", "then", "true", "until", "while",
+	}
+	got := Keywords()
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("Keywords() = %v, want %v", got, want)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Keywords() len = %d, want %d", len(got), len(want))
+	}
+	for i, kw := range got {
+		if !IsKeyword(kw) {
+			t.Errorf("IsKeyword(%q) = false for listed keyword", kw)
+		}
+		if i > 0 && got[i-1] >= kw {
+			t.Errorf("Keywords() not strictly sorted: %q before %q", got[i-1], kw)
+		}
+	}
+	for _, notKw := range []string{"", "IF", "Then", "foo", "end2", "goto "} {
+		if IsKeyword(notKw) {
+			t.Errorf("IsKeyword(%q) = true", notKw)
+		}
+	}
+	kindNames := []string{
+		"eof", "whitespace", "newline", "line_comment", "long_comment",
+		"identifier", "keyword", "number", "string", "long_string",
+		"operator", "question", "error",
+	}
+	for i, name := range kindNames {
+		if got := TokenKind(i).String(); got != name {
+			t.Errorf("TokenKind(%d).String() = %q, want %q", i, got, name)
+		}
+	}
+	if got := TokenKind(999).String(); got != "unknown" {
+		t.Errorf("TokenKind(999).String() = %q, want unknown", got)
+	}
+}
+
 func FuzzLexer(f *testing.F) {
 	seeds := []string{"", "a=1", "-- c\nprint(\"hi\")", "if (true) ?1", "0x11.4000", "\xff\x80\x00"}
 	for _, s := range seeds {

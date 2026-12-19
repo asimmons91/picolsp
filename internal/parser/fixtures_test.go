@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -47,7 +48,11 @@ func TestParserFixtures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if meta.Name == "lexical" && !bytes.Contains(src, []byte{'a', 0xff, 'b'}) {
+			t.Errorf("lexical fixture lost its raw 0xFF identifier bytes")
+		}
 		tree := Parse(src)
+		checkTokenMembership(t, tree)
 		got := 0
 		for _, d := range tree.Diagnostics {
 			if d.Code == "syntax-error" && d.Severity == "error" {

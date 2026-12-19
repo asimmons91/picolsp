@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,4 +215,64 @@ func TestTokensAllFailingTotalsAndJSONCartError(t *testing.T) {
 	if stderr.Len() != 0 {
 		t.Fatalf("stderr = %q, want empty in JSON mode", stderr.String())
 	}
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("boom read") }
+
+type failingWriter struct {
+	limit  int
+	writes int
+}
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	if w.writes >= w.limit {
+		return 0, errors.New("boom write")
+	}
+	w.writes++
+	return len(p), nil
+}
+
+func TestTokensIOErrors(t *testing.T) {
+	t.Run("stdin read", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runIO([]string{"tokens", "-"}, failingReader{}, &stdout, &stderr)
+		if code != 1 {
+			t.Fatalf("exit code = %d, want 1", code)
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("stdout = %q, want empty", stdout.String())
+		}
+		if !strings.Contains(stderr.String(), "boom read") {
+			t.Fatalf("stderr = %q, want read error", stderr.String())
+		}
+	})
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.lua")
+	if err := os.WriteFile(path, []byte("a=1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("human write", func(t *testing.T) {
+		var stderr bytes.Buffer
+		code := runIO([]string{"tokens", path}, strings.NewReader(""), &failingWriter{limit: 0}, &stderr)
+		if code != 1 || !strings.Contains(stderr.String(), "writing output") {
+			t.Fatalf("exit=%d stderr=%q, want write error", code, stderr.String())
+		}
+	})
+	t.Run("json write", func(t *testing.T) {
+		var stderr bytes.Buffer
+		code := runIO([]string{"tokens", "--json", path}, strings.NewReader(""), &failingWriter{limit: 0}, &stderr)
+		if code != 1 || !strings.Contains(stderr.String(), "writing JSON output") {
+			t.Fatalf("exit=%d stderr=%q, want JSON write error", code, stderr.String())
+		}
+	})
+	t.Run("totals write", func(t *testing.T) {
+		var stderr bytes.Buffer
+		// The first two writes are the per-file lines; the third is the total.
+		code := runIO([]string{"tokens", path, path}, strings.NewReader(""), &failingWriter{limit: 2}, &stderr)
+		if code != 1 || !strings.Contains(stderr.String(), "writing output") {
+			t.Fatalf("exit=%d stderr=%q, want totals write error", code, stderr.String())
+		}
+	})
 }

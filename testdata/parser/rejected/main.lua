@@ -37,3 +37,40 @@ x=1e2
 x=1e-1
 x=~1e4
 if (true) and function() end printh("B")
+?1;?2
+?1 a=1
+?1 x=2
+?1,2,
+do ?1 end
+if (true) f(1
+)
+if (true) a=(1
+)
+if (true) a=t.
+x
+if (true) a=b:
+c()
+if (true) goto
+L
+::L::
+if (true) ::
+L::
+if (true) function
+f() end
+if (true) local
+x
+if (true) local a,
+if (true) for i=1,1 do a=1
+b=2 end
+if (true) function f()
+end
+if (true) repeat a=1
+until true
+if (true) ?1 --[[c
+]] ?2
+goto 1
+::1::
+::x:
+function f() return 1,
+b=2 end
+if (true) local a,

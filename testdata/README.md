@@ -19,8 +19,9 @@ testdata/<category>/<slug>/
 - `<slug>` is lowercase kebab-case (`[a-z0-9]+(-[a-z0-9]+)*`) and unique
   within its category; `name` in `meta.json` matches the slug.
 - Raw fixture bytes (including CR/CRLF/NUL/trailing newline/high bytes) are
-  preserved by `.gitattributes` (`testdata/** -text -whitespace`) and byte-checked by
-  tests.
+  preserved by `.gitattributes` (`testdata/** -text -whitespace`). Quirk probe
+  carts, counting capture carts, and the lexical raw-byte fixture are
+  byte-checked by tests.
 - Synthetic fixtures are original works under the repository MIT license.
   Third-party fixtures are only committed when their license permits
   redistribution and provenance (`author`, `url`, `license`) is recorded.

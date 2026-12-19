@@ -279,9 +279,11 @@ and exact token/character counters.
   and byte/slug-validated; a small curated set of permissively licensed real
   flat `.lua` sources remains optional (external corpus runner is env-gated and
   not in CI).
-- CST/parser API, precedence table, and diagnostic messages are implemented
-  and documented in `docs/specs/PHASE_1.md` §11; external corpus/benchmark
-  comparison continues as Phase 8 hardening.
+- CST/parser APIs and invariants are implemented and documented in
+  `docs/specs/PHASE_1.md` §4/§11; the precedence table and diagnostic rules
+  are documented in `dialect.md`/§4.1 and §4.3 (message wording is finalized
+  in parser tests); external corpus/benchmark comparison continues as Phase 8
+  hardening.
 
 ---
 

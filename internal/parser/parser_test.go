@@ -140,6 +140,26 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 		"local function f() goto done\n ::done::\nend",
 		"local f = function() goto done\n ::done::\nend",
 		"function t:m() goto done\n ::done::\nend",
+		"if (false) a=1 elseif true then a=2",
+		"if (false) elseif true do a=2",
+		"if (false) a=1 elseif false then a=2 elseif true then a=3 else a=4",
+		"if (false) a=1 --[[c\n]] printh(\"INSIDE\")\nprinth(\"AFTER\")",
+		"if (true) s=[[x\ny]]",
+		"function f() if (true) return 1\nx=1 end",
+		"??1",
+		"?1,?2",
+		"?1 + ?2",
+		"x=??1",
+		"if (true) ??1",
+		"a = 1\na.",
+		"a = 1\na.b.",
+		"a = {}\na[1].",
+		"function f() return {} end\nf().",
+		"a = 1\n(a).",
+		"a = 1\na,",
+		"a = 1\na,b,",
+		"a = {x=1}\na.b,c,",
+		"a = {}\na[1],b,",
 	}
 	for _, src := range cases {
 		tree := parseOK(t, src)
@@ -152,6 +172,37 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 		}
 		if string(join) != src {
 			t.Errorf("Parse(%q) token stream not lossless: %q", src, join)
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func checkTokenMembership(t *testing.T, tree *Tree) {
+	t.Helper()
+	seen := make([]int, len(tree.Tokens))
+	var visit func(*Node)
+	visit = func(n *Node) {
+		if n == nil {
+			return
+		}
+		for _, part := range n.Parts {
+			if part.Node != nil {
+				visit(part.Node)
+				continue
+			}
+			if part.Token < 0 || part.Token >= len(seen) {
+				t.Fatalf("node %s has invalid token index %d", n.Kind, part.Token)
+			}
+			seen[part.Token]++
+		}
+	}
+	visit(tree.Root)
+	for i, tok := range tree.Tokens {
+		if tok.Kind.IsTrivia() {
+			continue
+		}
+		if seen[i] != 1 {
+			t.Fatalf("significant token %d (%q at %d..%d) appears %d times in CST parts", i, tok.Text, tok.Span.Start, tok.Span.End, seen[i])
 		}
 	}
 }
@@ -285,6 +336,43 @@ func TestParseRejectsPICO8Errors(t *testing.T) {
 		"x=?1,\n+2",
 		"local a, = 1",
 		"do local a, end",
+		"if (true) f(1\n)",
+		"if (true) a=(1\n)",
+		"if (true) a=b[1\n]",
+		"if (true) t={1\n}",
+		"if (true) a=b.\nc",
+		"if (true) a=b:\nc()",
+		"if (true) local\na",
+		"if (true) local",
+		"if (true) local a,",
+		"if (true) goto\nfoo\n::foo::",
+		"if (true) ::\nfoo::",
+		"if (true) function\nf() end",
+		"if (true) local\nfunction f() end",
+		"if (true) for i=1,1 do a=1\nb=2 end",
+		"if (true) x=1 do a=2\nb=3 end",
+		"if (true) function f() a=1\nb=2 end",
+		"if (true) local function f() a=1\nb=2 end",
+		"if (true) repeat a=1\nb=2 until true",
+		"if (true) x=1 if true then a=2\nb=3 end",
+		"if (true) f(function() a=1\nb=2 end)",
+		"while (true) x=1 for i=1,1 do a=1\nb=2 end",
+		"if (true) return 1,\nb=2",
+		"if (true) ?1 --[[c\n]] ?2",
+		"?1;?2",
+		"?1 a=1",
+		"?1 x=2",
+		"?1,2,",
+		"do ?1 end",
+		"goto 1",
+		"::1::",
+		"::x:",
+		"a=1,",
+		"if (true) a=1; do a=2\nend",
+		"if (true) a=1 if true then a=2\nend",
+		"if (true) a=1 while false do a=2\nend",
+		"if (true) a=function()\nend",
+		"if (true) ::L\n::",
 	}
 	for _, src := range cases {
 		tree := Parse([]byte(src))
@@ -658,6 +746,144 @@ func TestParseShorthandEmptyBodiesAndConditions(t *testing.T) {
 	}
 }
 
+func TestParseCSTNodeKinds(t *testing.T) {
+	cases := []struct {
+		src  string
+		kind NodeKind
+		text string
+	}{
+		{"while (false) a=1", NodeShorthandWhileStmt, "while (false) a=1"},
+		{"while false do a=1 end", NodeWhileStmt, "while false do a=1 end"},
+		{"repeat a=1 until a==1", NodeRepeatStmt, "repeat a=1 until a==1"},
+		{"for i=1,2 do a=i end", NodeNumericForStmt, "for i=1,2 do a=i end"},
+		{"for k,v in pairs(t) do a=k end", NodeGenericForStmt, "for k,v in pairs(t) do a=k end"},
+		{"function f(x) return x end", NodeFunctionStmt, "function f(x) return x end"},
+		{"if true then a=1 end", NodeIfStmt, "if true then a=1 end"},
+		{"if (true) a=1 elseif false then a=2 else a=3", NodeShorthandIfStmt, "if (true) a=1 elseif false then a=2 else a=3"},
+		{"x = t[1].field", NodeIndexExpr, "t[1]"},
+		{"x = t[1].field", NodeFieldExpr, "t[1].field"},
+		{"x = f(1)", NodeCallExpr, "f(1)"},
+		{"x = t:m(1)", NodeMethodCallExpr, "t:m(1)"},
+		{"x = {1, a=2}", NodeTableExpr, "{1, a=2}"},
+		{"x = {1, a=2}", NodeTableField, "a=2"},
+	}
+	for _, tc := range cases {
+		tree := parseOK(t, tc.src)
+		found := false
+		tree.Walk(func(n *Node) bool {
+			if n.Kind == tc.kind && tree.NodeText(n) == tc.text {
+				found = true
+			}
+			return true
+		})
+		if !found {
+			t.Errorf("Parse(%q): did not find %s with text %q", tc.src, tc.kind, tc.text)
+		}
+	}
+}
+
+func TestParseLongCommentShorthandBoundary(t *testing.T) {
+	src := []byte("if (false) a=1 --[[c\n]] printh(\"INSIDE\")\nprinth(\"AFTER\")")
+	tree := parseOK(t, string(src))
+	var shorthand *Node
+	var calls []string
+	tree.Walk(func(n *Node) bool {
+		if n.Kind == NodeShorthandIfStmt {
+			shorthand = n
+		}
+		if n.Kind == NodeCallStmt {
+			calls = append(calls, tree.NodeText(n))
+		}
+		return true
+	})
+	if shorthand == nil {
+		t.Fatal("no ShorthandIfStmt")
+	}
+	if txt := tree.NodeText(shorthand); !strings.Contains(txt, `printh("INSIDE")`) || strings.Contains(txt, `printh("AFTER")`) {
+		t.Fatalf("shorthand text = %q, want INSIDE inside and AFTER outside", txt)
+	}
+	if len(calls) != 2 || calls[0] != `printh("INSIDE")` || calls[1] != `printh("AFTER")` {
+		t.Fatalf("call statements = %v", calls)
+	}
+	if diags := Parse([]byte("if (true) ?1 --[[c\n]] ?2")).Diagnostics; len(diags) == 0 {
+		t.Fatal("expected diagnostic for ? across long-comment logical line continuation")
+	}
+}
+
+func TestParseDiagnosticSpansUnique(t *testing.T) {
+	cases := []struct {
+		src  string
+		want int
+	}{
+		{"if (true) a=\n1", 2},
+		{"if (true) a,b=1,\n2", 2},
+		{"f(1\n2)", 2},
+		{"function f() return 1\n2 end", 2},
+		{"function f() return 1\na=2 end", 1},
+		{"if (true) f(1\n)", 2},
+		{"if (true) local\na", 2},
+		{"goto 1", 1},
+		{"::1::", 1},
+		{"::x:", 1},
+		{"if (true) local", 1},
+		{"if (true) local a,", 1},
+	}
+	for _, tc := range cases {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != tc.want {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want %d", tc.src, len(tree.Diagnostics), tree.Diagnostics, tc.want)
+		}
+		seen := make(map[source.Span]bool)
+		for _, d := range tree.Diagnostics {
+			if seen[d.Span] {
+				t.Errorf("Parse(%q): duplicate diagnostic span %+v: %+v", tc.src, d.Span, tree.Diagnostics)
+			}
+			seen[d.Span] = true
+		}
+	}
+}
+
+func TestNodeKindStrings(t *testing.T) {
+	seen := make(map[string]NodeKind)
+	for k := NodeChunk; k <= NodePrintShorthandExpr; k++ {
+		name := k.String()
+		if name == "" || name == "Node" {
+			t.Errorf("NodeKind(%d).String() = %q", int(k), name)
+		}
+		if prev, ok := seen[name]; ok {
+			t.Errorf("NodeKind %d and %d share name %q", prev, k, name)
+		}
+		seen[name] = k
+	}
+	checks := map[NodeKind]string{
+		NodeChunk:              "Chunk",
+		NodeError:              "Error",
+		NodeShorthandIfStmt:    "ShorthandIfStmt",
+		NodeShorthandWhileStmt: "ShorthandWhileStmt",
+		NodePrintShorthandExpr: "PrintShorthandExpr",
+		NodeMissingToken:       "MissingToken",
+	}
+	for k, want := range checks {
+		if got := k.String(); got != want {
+			t.Errorf("NodeKind(%d).String() = %q, want %q", int(k), got, want)
+		}
+	}
+	if got := NodeKind(-1).String(); got != "Node" {
+		t.Errorf("NodeKind(-1).String() = %q, want Node", got)
+	}
+}
+
+func TestParseDeepNestingDoesNotPanic(t *testing.T) {
+	src := []byte(strings.Repeat("(", 100000))
+	tree := Parse(src)
+	if tree.Root == nil || tree.Root.Span.End != len(src) {
+		t.Fatalf("root span = %+v, want end %d", tree.Root, len(src))
+	}
+	if len(tree.Diagnostics) == 0 {
+		t.Fatal("expected nesting diagnostic")
+	}
+}
+
 func FuzzParser(f *testing.F) {
 	seeds := []string{"", "a=1", "if (true) a+=1 ?2", "function f(...) return ... end", "\xff\x00", "a={1,2", "if(0)function \n!A000,0A", "if(0)0\n=00", "return(0\n00"}
 	for _, s := range seeds {
@@ -721,6 +947,7 @@ func FuzzParser(f *testing.F) {
 			}
 			return true
 		})
+		checkTokenMembership(t, tree)
 		_ = tree.NarrowestNodeAt(0)
 		_ = tree.InErrorRegion(0)
 	})

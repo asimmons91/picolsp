@@ -71,8 +71,15 @@ func TestCountingFixtures(t *testing.T) {
 		if meta.SchemaVersion != 1 || meta.Pico8.Version != "0.2.7" || meta.Pico8.Build == "" || meta.Pico8.Platform == "" {
 			t.Errorf("%s: incomplete provenance metadata", meta.Name)
 		}
-		if _, err := os.Stat(filepath.Join(dir, "capture.p8")); err != nil {
+		capture, err := os.ReadFile(filepath.Join(dir, "capture.p8"))
+		if err != nil {
 			t.Errorf("%s: missing capture.p8: %v", meta.Name, err)
+		} else {
+			wantCapture := append([]byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n"), src...)
+			wantCapture = append(wantCapture, '\n')
+			if !bytes.Equal(capture, wantCapture) {
+				t.Errorf("%s: capture.p8 does not contain the exact main.lua text plus final newline", meta.Name)
+			}
 		}
 		checkRawInfo(t, meta.Name, meta.Expected.RawInfo, meta.Expected.Tokens, meta.Expected.Chars, meta.Expected.Compressed)
 	}

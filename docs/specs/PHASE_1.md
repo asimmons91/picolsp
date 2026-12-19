@@ -162,7 +162,7 @@ every form.
 
 Normative reference: PICO-8 0.2.7's z8lua grammar (PICO-8 0.2.6+ has no regex
 preprocessor) plus Lua 5.2 constructs. `dialect.md` holds the verified grammar
-and accept/reject rules; probe results are `[PROBE: SYN-*]` rows in
+and accept/reject rules; probe results are recorded as `SYN-*` rows in
 `quirks.md`.
 
 Constructs that must be represented with original tokens in the CST (no
@@ -185,24 +185,29 @@ desugaring):
   per `SYN-008`), etc.
 - **Shorthand AST/CST nodes preserve original syntax**:
   - `ShorthandIfStmt` / `ShorthandWhileStmt`: condition starts with `(`, body
-    statements are on the same line, line boundary ends the construct; same-line
-    `else` attaches to shorthand `if`, next-line `else` only to an enclosing
-    standard `if` (`SYN-001` verified); standard `if` accepts `do` in place of
-    `then` (`SYN-002`). Shorthand classification requires a same-line token
-    after the condition and no `(` token after the initial balanced
-    parenthesized condition group; e.g. `if (true) and false a=1`,
+    statements are on the same logical line, and the next logical newline token
+    ends the construct (newlines inside long comments/strings do not end it;
+    nested compound constructs and closing delimiters/names must stay on the
+    logical line); same-line `else` attaches to shorthand `if`, while
+    shorthand `if` also supports same-line `elseif condition then/do body` chains
+    and a trailing `else body`; next-line `elseif`/`else` only attach to an
+    enclosing standard `if` (`SYN-001` verified); standard `if` accepts `do`
+    in place of `then` (`SYN-002`). Shorthand classification requires a
+    same-line token after the condition and no `(` token after the initial
+    balanced parenthesized condition group; e.g. `if (true) and false a=1`,
     `if ((true) and false) a=1`, and `if (true) and t[1] a=1` are shorthand,
     while `if (true) and (false) a=1`, `if (true) and f() ...`, and
     `if (true) and function() end ...` are standard-if syntax and rejected
     without `then`/`do`. Empty bodies are allowed with `;` or before a
-    same-line `else`/enclosing delimiter (`if (false) else a=1`,
+    same-line `else`/`elseif`/enclosing delimiter (`if (false) else a=1`,
     `do if (true) end`, `do while (false) end`); colon separators, bare
     newline/EOF bodies after the condition, and top-level unmatched
     `if (true) end` are rejected (`SYN-004`).
   - `PrintShorthandStmt` for `? expr` (desugars semantically to a print call
-    in the dialect spec/helpers only). A comma must be followed on the same
-    line by another expression; trailing commas (`?1,`, `?1,2,`, `x=?1,`) are
-    syntax errors.
+    in the dialect spec/helpers only). Nested `?` is accepted where an
+    expression is expected (`??1`, `?1,?2`, `?1 + ?2`, `x=??1`), while a `?`
+    followed by another statement/invalid token (`?1 ?2`, `?1;?2`, `?1 a=1`)
+    and a trailing comma (`?1,`, `?1,2,`, `x=?1,`) are syntax errors.
   - Compound assignment nodes record the operator token; helpers may expose
     equivalent expanded semantics; the tree itself keeps original tokens.
 - **Verified contextual rules:** Postfix call/index/member suffixes apply only
@@ -217,8 +222,14 @@ desugaring):
   reject undefined/duplicate labels and jumps into local scope; the
   end-of-block label exception applies to non-chunk `do`/function/loop blocks
   but not `repeat` bodies (locals remain in scope through `until`). PICO-8
-  0.2.7 accepts a bare `local` or trailing comma (`local a,`) at EOF without a
-  syntax error; other missing local names are rejected.
+  0.2.7 accepts a bare `local` or trailing comma (`local a,`) at top-level EOF
+  without a syntax error (not inside a shorthand body); it also accepts
+  EOF-truncated field access ending in `.` (`a.`, `a.b.`, `a[1].`, `f().`,
+  `(a).`) and assignment target lists ending in a trailing comma (`a,`,
+  `a,b,`, `a.b,c,`, `a[1],b,`) at top-level EOF. Other missing local/field/
+  expression names are rejected. Return inside a shorthand body ends at the
+  shorthand logical line (`if (true) return 1\nb=2` is valid; a trailing comma
+  `if (true) return 1,\nb=2` is rejected without consuming the next line).
 - **Precedence/associativity** mirror PICO-8's Lua-derived table (from lowest
   to highest): `or`; `and`; comparisons (`== ~= != < <= > >=`); bitwise or
   `|`; bitwise xor `~`/`^^`; bitwise and `&`; shifts/rotates (`<< >> >>> <<>
@@ -255,7 +266,14 @@ desugaring):
     keeps `b=2` as an `AssignStmt`, and `function f() return 1\na=2 end`
     keeps `a=2`);
   - block-level recovery inserts zero-length missing `end` markers when
-    needed to close constructs at EOF/outer block boundaries;
+    needed to close constructs at EOF/outer block boundaries; when a missing
+    delimiter/name is caused by a shorthand line boundary or next logical
+    line, the diagnostic and missing marker are anchored at the end of the
+    previous line, leaving the next line's tokens intact for recovery (so
+    `f(1\nb=2` keeps `b=2` outside the missing-`)` error region);
+  - recursive descent enforces a nesting-depth limit (512), emitting a
+    `nesting too deep` diagnostic instead of overflowing the Go stack on
+    deeply nested malformed input;
   - expression-level recovery syncs at `,`, `;`, `)`, `]`, `}`, newline/block
     boundaries, or next binary operator where safe;
   - every recovery step consumes at least one token or closes a construct
@@ -281,8 +299,9 @@ desugaring):
     phases so analyses/type checking can suppress dependent diagnostics. A
     block/body entered after a header error inherits suppression for its first
     token/statement, preventing duplicate diagnostics at the same token
-    (`for i=1,2,3,4 do end` and `if (true)\n}` each yield one diagnostic), and
-    shorthand bodies propagate their error state so enclosing missing-end
+    (`for i=1,2,3,4 do end` and `if (true)\n}` each yield one diagnostic),
+    malformed label/goto forms keep one diagnostic per recovered statement,
+    and shorthand bodies propagate their error state so enclosing missing-end
     markers do not cascade.
   - Spans: point at the offending token (start..end); for missing-token errors
     use a zero-width span at the insertion point. All spans are flat byte
@@ -370,8 +389,9 @@ this section defines the Phase 1 API and contract.
 
 - `testdata/counting/<slug>/` and `testdata/parser/<slug>/` use flat code entry
   `main.lua` plus Phase 0 `meta.json`. (Cart fixtures with `main.p8` tabs/
-  includes belong to Phase 2; `quirks.md` probes needing `.p8` structure use
-  those in Phase 0/2.)
+  includes belong to Phase 2; Phase 1 raw quirks probes under
+  `testdata/quirks/` use minimal `main.p8` carts for loader/identifier
+  behavior with captured `INFO`.)
 - **Oracle counts:** expected `tokens`/`chars` in `meta.json` are recorded from
   real PICO-8 0.2.7 `INFO` by placing the identical `main.lua` text into a
   capture cart (e.g. a `.p8` whose `__lua__` contains the exact text, or
@@ -408,10 +428,14 @@ this section defines the Phase 1 API and contract.
 - **Golden tests:** all `testdata/counting` counts match manifests; all
   `testdata/parser` fixtures parse with expected diagnostics; fixture slugs
   are validated as lowercase kebab-case; raw quirk cart bytes and metadata are
-  validated against exact expected bytes; quirk probe fixture answers feed the
-  rule tables. Lexer tests cover unfinished strings at newline/CR/EOF, escaped
-  newlines, malformed `\x`, and invalid escapes; parser tests cover goto
-  function scopes and concurrent front-end calls.
+  validated against exact expected bytes; counting `capture.p8` carts must
+  match `main.lua` plus one final newline; the lexical fixture's raw 0xFF byte
+  is asserted; quirk probe fixture answers feed the rule tables. Parser tests
+  also assert every significant token appears exactly once in CST node parts,
+  cover goto function scopes, deferred shorthand `elseif`/line-boundary rules,
+  deep-nesting safety, and concurrent front-end calls. Lexer tests cover
+  unfinished strings at newline/CR/EOF, escaped newlines, malformed `\x`, and
+  invalid escapes.
 - **Fuzz targets:** `FuzzLexer`, `FuzzParser`, `FuzzCountTokens`,
   `FuzzCountChars` seeded from fixtures; invariants: no panics/timeouts, lossless
   token coverage, parser covers full span, always progresses, counts defined
@@ -485,18 +509,23 @@ Phase 1 is complete when:
 - **Probe results:** Phase 1 rows `CHAR-002`..`CHAR-008`, `TOK-001`..
   `TOK-010`, `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`
   recorded in [quirks.md](quirks.md) and reflected in
-  [dialect.md](dialect.md)/[counting.md](counting.md). `CHAR-006` remains
-  deferred to Phase 2 include assembly; remaining `INC-*`/`CART-*` rows are
-  Phase 2 boundary probes and do not block Phase 1.
+  [dialect.md](dialect.md)/[counting.md](counting.md). Additional headless
+  probes pinned shorthand `elseif` chains, logical-line behavior across long
+  comments/strings, nested `?` expressions, strict shorthand line limits,
+  top-level EOF truncation (`local`, trailing `.`, trailing target comma), and
+  nesting-depth recovery. `CHAR-006` remains deferred to Phase 2 include
+  assembly; remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes and do
+  not block Phase 1.
 - **Fixtures:** counting oracle captures under `testdata/counting/`
-  (`operators` 350 tokens/992 chars, `unicode` 5/82, `whitespace` 8/116,
-  `trailing-whitespace` 6/18, `invalid-bytes` 3/21, `incomplete` 3/6,
-  `incomplete-long-comment` 0/7, `malformed-numbers` 14/23); parser
-  acceptance fixtures under `testdata/parser/` (`shorthand`, `operators`,
-  `declarations`, `lexical`, `local-eof` with `expected.syntaxErrors: 0`);
-  rejection/recovery golden fixtures `testdata/parser/recovery/`,
-  `testdata/parser/rejected/` (35 diagnostics), and
-  `testdata/parser/rejected-colon/` with `diagnostics.golden.json`; raw
+  (`operators` 413 tokens/1161 chars, `unicode` 5/82, `unicode-glyphs` 0/163,
+  `whitespace` 8/116, `trailing-whitespace` 6/18, `invalid-bytes` 3/21,
+  `incomplete` 3/6, `incomplete-long-string` 3/7, `incomplete-long-comment`
+  0/7, `malformed-numbers` 14/23); parser acceptance fixtures under
+  `testdata/parser/` (`shorthand`, `operators`, `declarations`, `lexical`,
+  `local-eof`, `eof-field-dot`, `eof-target-comma` with
+  `expected.syntaxErrors: 0`); rejection/recovery golden fixtures
+  `testdata/parser/recovery/`, `testdata/parser/rejected/` (66 diagnostics),
+  and `testdata/parser/rejected-colon/` with `diagnostics.golden.json`; raw
   loader/identifier probe fixtures under `testdata/quirks/` (`loader-crlf`,
   `loader-bare-cr`, `loader-trailing-newline`, `loader-nul`, `id-case`) with
   exact-byte checks and `testdata/** -text -whitespace` protection.
@@ -504,14 +533,15 @@ Phase 1 is complete when:
   (seeded from committed fixtures plus snippets) completed 3s local smoke runs
   cleanly for `FuzzLexer`, `FuzzParser`, `FuzzCountTokens`, and
   `FuzzCountChars`; `TestConcurrentFrontEndCalls` exercises concurrent
-  Lex/Parse/Count calls under `-race`; optional external corpus runner is
+  Lex/Parse/Count calls under `-race`; `TestParseDeepNestingDoesNotPanic`
+  exercises 100k nested parens; optional external corpus runner is
   `PICOLSP_EXTERNAL_CORPUS=/path go test ./internal/parser -run
   TestExternalCorpus` (runs lexer/parser/counters with panic reporting and
   fails on an empty corpus).
 - **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U;
   max-size synthetic input ~69.6k chars, 8000 tokens):**
-  - lexer: `BenchmarkLexMaxSize-16` ~0.96 ms/op, ~72 MB/s
-  - counting: `BenchmarkCountMaxSize/Tokens-16` ~51 µs/op, ~1368 MB/s (source
-    bytes); `Chars-16` ~31 µs/op, ~2221 MB/s
-  - parser: `BenchmarkParseMaxSize-16` ~1.81 ms/op, ~39 MB/s
+  - lexer: `BenchmarkLexMaxSize-16` ~0.97 ms/op, ~71 MB/s
+  - counting: `BenchmarkCountMaxSize/Tokens-16` ~50 µs/op, ~1404 MB/s (source
+    bytes); `Chars-16` ~32 µs/op, ~2204 MB/s
+  - parser: `BenchmarkParseMaxSize-16` ~1.87 ms/op, ~37 MB/s
   - Compare manually or in Phase 8 CI; no CI benchmark gate in Phase 1.

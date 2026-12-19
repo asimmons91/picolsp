@@ -65,14 +65,18 @@ Count over the lexer token stream of the flat program (not AST nodes):
   `a=x-2`, `a=f()-2`, `a="x"-2`, `a={1}-2`, `a=...-2`, and
   `a=function() end-2` all keep the sign as one token (`TOK-001`, `TOK-002`,
   `TOK-009`). The `operators` oracle fixture covers all of these folding and
-  binary contexts (`350` tokens / `992` chars for the fixture).
+  binary minus/tilde contexts, including binary `~` after identifiers,
+  strings, literals, closers, varargs, and function-expression `end` (`413`
+  tokens / `1161` chars for the fixture).
 - **Bitwise/rotation/floor-division operators (`TOK-009`):** each operator
   counts 1; `\` is floor division, `//` is a comment (0 tokens).
 - **Strings (`TOK-003`), brackets (`TOK-004`), free punctuation
   (`TOK-005`), `//` comments (`TOK-008`):** as verified by the fixture and
   probe table.
-- **Incomplete/unterminated tokens (`TOK-010`):** unterminated short/long
-  strings count as 1 token; unterminated long comments cost 0; malformed
+- **Incomplete/unterminated tokens (`TOK-010`):** unterminated short and long
+  strings count as 1 token (`incomplete` `a="abc` = 3 tokens/6 chars;
+  `incomplete-long-string` `a=[[abc` = 3 tokens/7 chars); unterminated long
+  comments cost 0; malformed
   numeric tokens count 1 (with any following separate token counted
   normally, e.g. `malformed-numbers` fixture INFO = 14 tokens/23 chars for
   `a=0b2`, `b=0x`, `c=1e2`, `d=1..2`: malformed `0b` + `2`, invalid `0x`,
@@ -98,8 +102,10 @@ Count characters of the flat source independently of tokens:
   `printh(chr(0..255))`). Each recognized P8SCII glyph UTF-8 sequence counts
   as **1 character** (for example `♥` U+2665, `█`, and emoji-with-VS16
   sequences); every other byte, including non-P8SCII UTF-8 bytes, counts as
-  **1 byte/character** (`é` and `π` count 2 bytes each). Fixture:
-  `testdata/counting/unicode/` (82 chars).
+  **1 byte/character** (`é` and `π` count 2 bytes each). Fixtures:
+  `testdata/counting/unicode/` (82 chars) and `unicode-glyphs/` (all 157
+  multibyte glyph sequences in a long comment, INFO = 163 chars: 6 comment
+  delimiter chars + 157 glyphs).
 - **Invalid/NUL bytes (`CHAR-008`):** Phase 1 counts every byte of invalid
   UTF-8 (for example `0xFF`) as one character and preserves NUL bytes without
   panic (`testdata/counting/invalid-bytes/`). PICO-8's `.p8` loader has a
@@ -114,7 +120,9 @@ Count characters of the flat source independently of tokens:
   bytes supplied; flat counting fixtures omit a trailing newline and Phase 2
   assembly owns loader-compatible normalization. Raw loader probe fixtures
   retain exact CR/CRLF/NUL/trailing-newline bytes via `.gitattributes`
-  (`testdata/** -text -whitespace`) and `TestQuirksFixtures` byte checks.
+  (`testdata/** -text -whitespace`), `TestQuirksFixtures` exact-byte checks,
+  and `TestCountingFixtures` capture-cart parity checks (each `capture.p8` must
+  contain the exact `main.lua` text plus one final newline).
 - **Include/tab markers:** `-->8` marker lines and tab-name comments are
   ordinary counted comment characters (`CHAR-005`); exact `#include`
   replacement/newline accounting (`CHAR-006`, `INC-*`) is Phase 2 assembly
@@ -170,8 +178,10 @@ Verified examples from the fixture/probe results:
   [`testdata/counting/trailing-whitespace/`](../../testdata/counting/trailing-whitespace/),
   [`testdata/counting/invalid-bytes/`](../../testdata/counting/invalid-bytes/),
   [`testdata/counting/incomplete/`](../../testdata/counting/incomplete/),
+  [`testdata/counting/incomplete-long-string/`](../../testdata/counting/incomplete-long-string/),
   [`testdata/counting/incomplete-long-comment/`](../../testdata/counting/incomplete-long-comment/),
-  [`testdata/counting/malformed-numbers/`](../../testdata/counting/malformed-numbers/).
+  [`testdata/counting/malformed-numbers/`](../../testdata/counting/malformed-numbers/),
+  [`testdata/counting/unicode-glyphs/`](../../testdata/counting/unicode-glyphs/).
 - Loader-quirk and identifier probe carts with captured `INFO` evidence:
   [`testdata/quirks/loader-crlf/`](../../testdata/quirks/loader-crlf/),
   [`testdata/quirks/loader-bare-cr/`](../../testdata/quirks/loader-bare-cr/),
@@ -194,6 +204,7 @@ Verified examples from the fixture/probe results:
 - 2026-12-19: Phase 1 verification of token/character rules against PICO-8
   0.2.7 probes and new counting fixtures; recorded P8SCII glyph table, sign
   folding rules, incomplete-token rules, and loader quirks. Review
-  refinements added trailing-whitespace and malformed-numbers oracle fixtures,
-  binary sign-context coverage in `operators`, and exact raw-byte validation
-  for quirks fixtures.
+  refinements added trailing-whitespace, malformed-numbers, unterminated
+  long-string, and full 157-glyph oracle fixtures, binary minus/tilde
+  sign-context coverage in `operators`, capture-cart parity checks, and exact
+  raw-byte validation for quirks fixtures.

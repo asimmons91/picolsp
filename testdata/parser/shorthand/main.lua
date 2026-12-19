@@ -47,4 +47,20 @@ do while (false) end
 if (true) and t[1] a = 5
 if (true) and f"x" a = 6
 if (false) ; else a = 5
+if (true) s = [[x
+y]]
 if (false) else
+if (false) a = 1 elseif true then a = 2
+if (false) a = 1 elseif false then a = 2 elseif true then a = 3 else a = 4
+if (false) a = 1 elseif true do a = 2
+if (false) a = 1 --[[c
+]] printh("INSIDE")
+printh("AFTER")
+??1
+?1,?2
+?1 + ?2
+x = ??1
+if (false) elseif true then a = 2
+if (false) a = 1 elseif false then else a = 2
+if (false) a = 1 elseif true then
+printh("EMPTYELSEIF")

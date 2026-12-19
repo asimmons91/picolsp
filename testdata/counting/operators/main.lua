@@ -62,3 +62,16 @@ ab=function() return 1 end~2
 ac=t.x
 ad=t:m()
 ae=t[1]
+
+-- binary tilde after expression-ending tokens
+ba=x~2
+bb="x"~2
+bc=true~2
+bd=false~2
+be=nil~2
+bf=f()~2
+bg=(1)~2
+bh={1}~2
+bi=t[1]~2
+bj=...~2
+bk=function() return 1 end~2

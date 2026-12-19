@@ -12,6 +12,8 @@ type parser struct {
 	src           []byte
 	tokens        []lexer.Token
 	lines         source.LineIndex
+	logicalLines  source.LineIndex
+	logicalEnds   []int
 	diagnostics   []source.Diagnostic
 	pos           int
 	suppress      bool
@@ -20,18 +22,52 @@ type parser struct {
 	loopDepth     int
 	atChunkTop    bool
 	varargAllowed bool
+	depth         int
+	nestingError  bool
 }
 
 func newParser(src []byte, tokens []lexer.Token, lexical []source.Diagnostic) *parser {
+	logicalStarts := []int{0}
+	logicalEnds := make([]int, 0, 8)
+	for _, tok := range tokens {
+		if tok.Kind == lexer.TokenNewline {
+			logicalEnds = append(logicalEnds, tok.Span.Start)
+			logicalStarts = append(logicalStarts, tok.Span.End)
+		}
+	}
+	logicalEnds = append(logicalEnds, len(src))
 	p := &parser{
 		src:           src,
 		tokens:        tokens,
 		lines:         source.NewLineIndex(src),
+		logicalLines:  source.LineIndex{Starts: logicalStarts},
+		logicalEnds:   logicalEnds,
 		diagnostics:   append([]source.Diagnostic(nil), lexical...),
 		varargAllowed: true,
 	}
 	p.skipTrivia()
 	return p
+}
+
+const maxNestingDepth = 512
+
+func (p *parser) enterNesting() bool {
+	if p.depth >= maxNestingDepth {
+		return false
+	}
+	p.depth++
+	return true
+}
+
+func (p *parser) leaveNesting() { p.depth-- }
+
+func (p *parser) nestingLimitNode() *Node {
+	if !p.nestingError {
+		p.nestingError = true
+		p.reportAtCurrent("nesting too deep")
+	}
+	pos := p.curPos()
+	return &Node{Kind: NodeError, Span: source.Span{Start: pos, End: pos}}
 }
 
 func (p *parser) skipTrivia() {
@@ -63,7 +99,9 @@ func (p *parser) curPos() int {
 	return len(p.src)
 }
 
-func (p *parser) curLine() int { return p.lines.Line(p.curPos()) }
+func (p *parser) lineAtOffset(offset int) int { return p.logicalLines.Line(offset) }
+
+func (p *parser) curLine() int { return p.lineAtOffset(p.curPos()) }
 
 func (p *parser) peekIndex(offset int) int {
 	i := p.pos
@@ -89,10 +127,11 @@ func (p *parser) peek(offset int) *lexer.Token {
 
 func (p *parser) tokenLine(i int) int {
 	if i < 0 || i >= len(p.tokens) {
-		return p.lines.Line(len(p.src))
+		return p.lineAtOffset(len(p.src))
 	}
-	return p.lines.Line(p.tokens[i].Span.Start)
+	return p.lineAtOffset(p.tokens[i].Span.Start)
 }
+
 func (p *parser) lastConsumedLine() int {
 	for i := p.pos - 1; i >= 0; i-- {
 		tok := &p.tokens[i]
@@ -100,11 +139,52 @@ func (p *parser) lastConsumedLine() int {
 			continue
 		}
 		if tok.Span.End > tok.Span.Start {
-			return p.lines.Line(tok.Span.End - 1)
+			return p.lineAtOffset(tok.Span.End - 1)
 		}
-		return p.lines.Line(tok.Span.Start)
+		return p.lineAtOffset(tok.Span.Start)
 	}
 	return p.curLine()
+}
+
+func (p *parser) lastConsumedTokenIs(op string) bool {
+	for i := p.pos - 1; i >= 0; i-- {
+		tok := &p.tokens[i]
+		if tok.Kind.IsTrivia() {
+			continue
+		}
+		return tok.Kind == lexer.TokenOperator && tok.Text == op
+	}
+	return false
+}
+
+func (p *parser) tokenOnLine() bool {
+	if p.cur() == nil {
+		return false
+	}
+	return p.lineLimit == 0 || p.tokenLine(p.curIndex()) == p.lineLimit-1
+}
+
+func (p *parser) isKeywordHere(kw string) bool {
+	return p.tokenOnLine() && p.isKeyword(kw)
+}
+
+func (p *parser) isOperatorHere(op string) bool {
+	return p.tokenOnLine() && p.isOperator(op)
+}
+
+func (p *parser) tokenKindHere(kind lexer.TokenKind) bool {
+	return p.tokenOnLine() && p.tokenKind(kind)
+}
+
+func (p *parser) peekSameLine(offset int) bool {
+	i := p.peekIndex(offset)
+	if i < 0 || i >= len(p.tokens) {
+		return false
+	}
+	if p.lineLimit == 0 {
+		return true
+	}
+	return p.tokenLine(i) == p.lineLimit-1
 }
 
 func (p *parser) take() int {
@@ -184,30 +264,49 @@ func (p *parser) beyondLineLimit() bool {
 }
 
 func (p *parser) lineEndOffset(line int) int {
-	if line < 0 || line >= len(p.lines.Starts) {
+	if line < 0 || line >= len(p.logicalEnds) {
 		return len(p.src)
 	}
-	if line+1 < len(p.lines.Starts) {
-		end := p.lines.Starts[line+1]
-		for end > 0 && (p.src[end-1] == '\n' || p.src[end-1] == '\r') {
-			end--
-		}
-		return end
+	return p.logicalEnds[line]
+}
+
+func (p *parser) lineLimitEndOffset() int {
+	if p.lineLimit <= 0 {
+		return p.curPos()
 	}
-	return len(p.src)
+	return p.lineEndOffset(p.lineLimit - 1)
+}
+
+func (p *parser) boundaryAfterParts(line int, parts []Part) int {
+	boundary := p.lineEndOffset(line)
+	for _, part := range parts {
+		var end int
+		if part.Node != nil {
+			end = part.Node.Span.End
+		} else if part.Token >= 0 && part.Token < len(p.tokens) {
+			end = p.tokens[part.Token].Span.End
+		}
+		if end > boundary {
+			boundary = end
+		}
+	}
+	if boundary > len(p.src) {
+		boundary = len(p.src)
+	}
+	return boundary
 }
 
 func (p *parser) lineBoundaryErrorNode() *Node {
 	boundary := len(p.src)
 	if p.lineLimit > 0 {
-		boundary = p.lineEndOffset(p.lineLimit - 1)
+		boundary = p.lineLimitEndOffset()
 	}
 	t := p.cur()
 	if t == nil {
-		p.report(source.Span{Start: len(p.src), End: len(p.src)}, "unexpected end of line in shorthand expression")
-		return &Node{Kind: NodeError, Span: source.Span{Start: len(p.src), End: len(p.src)}}
+		p.report(source.Span{Start: boundary, End: boundary}, "unexpected end of line in shorthand expression")
+		return &Node{Kind: NodeError, Span: source.Span{Start: boundary, End: boundary}}
 	}
-	p.report(t.Span, "unexpected token across line boundary near '"+p.foundText()+"'")
+	p.report(source.Span{Start: boundary, End: boundary}, "unexpected token across line boundary near '"+p.foundText()+"'")
 	// Leave the next line intact for statement recovery; anchor the error
 	// marker at the end of the shorthand line instead of consuming it.
 	return &Node{Kind: NodeError, Span: source.Span{Start: boundary, End: boundary}}
@@ -268,16 +367,49 @@ func (p *parser) report(span source.Span, message string) {
 }
 
 func (p *parser) reportAtCurrent(format string, args ...any) {
+	if p.lineLimit > 0 && p.cur() != nil && p.beyondLineLimit() {
+		pos := p.lineLimitEndOffset()
+		p.report(source.Span{Start: pos, End: pos}, fmt.Sprintf(format, args...))
+		return
+	}
 	p.report(p.currentSpan(), fmt.Sprintf(format, args...))
 }
 
 func (p *parser) missingNode() *Node {
 	pos := p.curPos()
+	if p.lineLimit > 0 && (p.cur() == nil || p.beyondLineLimit()) {
+		pos = p.lineLimitEndOffset()
+	}
 	return &Node{
 		Kind:    NodeMissingToken,
 		Span:    source.Span{Start: pos, End: pos},
 		Missing: true,
 	}
+}
+
+// missingExpected reports a missing expected token/name. When the current
+// token is on a later logical line or beyond the active shorthand line limit,
+// the diagnostic and missing-token marker are anchored at the end of the
+// previous consumed line so the next line's statement is left untouched.
+func (p *parser) missingExpected(parts []Part, message string) *Node {
+	line := p.lastConsumedLine()
+	if p.cur() == nil {
+		pos := len(p.src)
+		if p.lineLimit > 0 {
+			pos = p.boundaryAfterParts(line, parts)
+		}
+		span := source.Span{Start: pos, End: pos}
+		p.report(span, message)
+		return &Node{Kind: NodeMissingToken, Span: span, Missing: true}
+	}
+	if p.beyondLineLimit() || p.tokenLine(p.curIndex()) != line {
+		pos := p.boundaryAfterParts(line, parts)
+		span := source.Span{Start: pos, End: pos}
+		p.report(span, message)
+		return &Node{Kind: NodeMissingToken, Span: span, Missing: true}
+	}
+	p.report(p.currentSpan(), message)
+	return p.missingNode()
 }
 
 func (p *parser) expectKeyword(parts *[]Part, kw string) bool {
@@ -363,12 +495,18 @@ func (p *parser) parseChunk() *Node {
 func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 	var parts []Part
 	startPos := p.curPos()
+	if p.lineLimit > 0 && (p.cur() == nil || p.beyondLineLimit()) {
+		startPos = p.lineLimitEndOffset()
+	}
 	entrySuppress := p.suppress
 	prevChunkTop := p.atChunkTop
 	p.atChunkTop = top
 	blockHadError := false
 	firstStatement := true
 	for !p.atEOF() {
+		if p.beyondLineLimit() {
+			break
+		}
 		if !top && p.isKeywordAny(stops) {
 			break
 		}

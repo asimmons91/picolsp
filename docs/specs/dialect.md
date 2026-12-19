@@ -116,40 +116,58 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
 ### PICO-8 shorthand syntax
 
 - **Single-line `if` / `while`:** the condition must start with `(`. With no
-  `then`/`do` (`if`) or `do` (`while`) on the same line, the shorthand body is
-  the sequence of statements on that line and ends at the newline (`SYN-001`).
-  Shorthand classification also requires a same-line token after the
-  condition and no further `(` token after the initial balanced parenthesized
-  condition group: `if (true) and false a=1`, `if ((true) and false) a=1`,
+  `then`/`do` (`if`) or `do` (`while`) on the same logical line, the shorthand
+  body is the sequence of statements before the next logical newline token and
+  ends there (`SYN-001`). Logical line breaks are lexer `TokenNewline` tokens;
+  newlines inside long comments or strings do not end the shorthand line (for
+  example `if (false) a=1 --[[c\n]] printh("INSIDE")\nprinth("AFTER")` keeps
+  `printh("INSIDE")` in the body, while `?1 --[[c\n]] ?2` is rejected as an
+  unclosed `?`). Nested compound constructs started in a shorthand body,
+  closing delimiters, member/header names, and expression continuations must
+  stay on that logical line; multiline nested `do`/`if`/`while`/`for`/
+  `repeat`/`function` constructs and next-line `)`, `]`, `}`, `.name`, `:name`,
+  local/goto/label/function names are rejected. Shorthand classification also
+  requires a same-line token after the condition and no further `(` token
+  after the initial balanced parenthesized condition group:
+  `if (true) and false a=1`, `if ((true) and false) a=1`,
   `if (true) and t[1] a=1`, and `if (true) and f"x" a=1` are accepted
   shorthand, whereas `if (true) and (false) a=1`,
   `while (false) and (true) a=1`, `if (1) + (1) a=1`,
   `if (true) and f() ...`, `if (true) and (1)+1 a=1`, and
   `if (true) and function() end ...` require `then`/`do` and are rejected
   without them. A `(` token immediately after the parsed condition is not a
-  shorthand body start (`if (true) and {} (f)()` is rejected). A next-line
-  `else` does not attach to a shorthand `if` (it attaches to an enclosing
-  standard `if` or is an error at top level); a same-line `else` attaches to
-  the shorthand `if`. `do` is accepted in place of `then` in standard `if`,
-  and `do`/`end` remain standard forms for `if`/`while` (`SYN-002`).
+  shorthand body start (`if (true) and {} (f)()` is rejected). Shorthand `if`
+  supports same-line `elseif condition then/do body` clauses (repeated) and a
+  trailing same-line `else body`; `elseif` requires `then` or `do` (no
+  shorthand parenthesized-condition form and no trailing `end` for the chain).
+  A next-line `elseif`/`else` does not attach to a shorthand `if` (it attaches
+  to an enclosing standard `if` or is an error at top level); a same-line
+  `else` attaches to the shorthand `if`. `do` is accepted in place of `then`
+  in standard `if`, and `do`/`end` remain standard forms for `if`/`while`
+  (`SYN-002`). A shorthand body ending in `return` ends at the logical line
+  (`if (true) return 1\nb=2` is accepted); a trailing comma in `return 1,` is
+  rejected without consuming the next line.
 - **Empty shorthand bodies:** `if (cond);` and `while (cond);` (optional
   spaces before `;`) are accepted, as are empty bodies before a same-line
-  `else` clause or enclosing block delimiter (`if (false) else a=1`,
-  `if (false) else`, `do if (true) end`, `do while (false) end`). Colon `:`
-  separators (`if (true):`), a bare newline/EOF immediately after the
-  condition (`if (true)` at EOF or `if (true)\na=1`), and a top-level unmatched
-  `if (true) end` are rejected (`SYN-004`).
+  `elseif`/`else` clause or enclosing block delimiter (`if (false) else a=1`,
+  `if (false) else`, `if (false) elseif true then a=2`, `do if (true) end`,
+  `do while (false) end`). Colon `:` separators (`if (true):`), a bare
+  newline/EOF immediately after the condition (`if (true)` at EOF or
+  `if (true)\na=1`), and a top-level unmatched `if (true) end` are rejected
+  (`SYN-004`).
 - **Compound assignments:** statement shorthand `a op= expr` with a single
   operator token; whitespace/newlines around the operator are accepted.
 - **`?` print shorthand:** at statement or expression position, `?` consumes
   the remainder of its line as an optional comma-separated expression list
   (`?` alone is accepted) and must be the last construct on the line
   (`SYN-003`). It may follow statements or a shorthand `if` on the same line
-  (`if (true) a=1 ?2`), and may appear after `=` at line end (`x=?1`,
-  `x=?1,2`, `local x=?1`); `f(?1)`, `t={?1}`, `function f() return ?1 end`
-  with a same-line terminator, a second `?` on the same line, `?` before
-  `;`/another statement, and a trailing comma (`?1,`, `?1,2,`, `x=?1,`) are
-  syntax errors.
+  (`if (true) a=1 ?2`), may appear after `=` (`x=?1`, `x=?1,2`,
+  `local x=?1`), and nested `?` is accepted where an expression is expected
+  (`??1`, `? ?1`, `?1,?2`, `?1 + ?2`, `x=??1`, `if (true) ??1`). `f(?1)`,
+  `t={?1}`, `function f() return ?1 end` with a same-line terminator,
+  `?1 ?2`, `?1;?2`, `?1 a=1`, `?1 x=2`, `do ?1 end`, a trailing comma (`?1,`,
+  `?1,2,`, `x=?1,`), and `?` continuing across a long-comment logical line
+  (`?1 --[[c\n]] ?2`) are syntax errors.
 - **Labels and `goto`:** `::name::` and `goto name` are accepted (forward and
   backward jumps), including inside function bodies; undefined labels, duplicate
   labels in one block, and jumps into the scope of a local declaration are
@@ -184,8 +202,14 @@ rejected. `(1)[1]` and `(function() end)()` remain valid via parentheses.
 `...` is accepted at chunk top level and inside a function whose parameter
 list includes `...`; a nested non-vararg function rejects `...`. PICO-8 0.2.7
 accepts a bare `local` or trailing comma (`local a,`, optionally followed by a
-comment) at EOF without a syntax error; other missing local names (for example
-`local a, = 1` or `do local a, end`) are rejected.
+comment) at top-level EOF without a syntax error (the quirk does not apply
+inside shorthand bodies such as `if (true) local` or `if (true) local a,`);
+other missing local names (for example `local a, = 1` or `do local a, end`)
+are rejected. At top-level EOF PICO-8 also accepts truncated field access
+ending in `.` (`a.`, `a.b.`, `a[1].`, `f().`, `(a).`) and assignment target
+lists ending in a trailing comma (`a,`, `a,b,`, `a.b,c,`, `a[1],b,`) without
+syntax diagnostics; the parser preserves these as recovery nodes without
+diagnostics.
 The CST preserves original tokens and syntax with no desugaring; shorthand
 nodes (`ShorthandIfStmt`, `ShorthandWhileStmt`, `PrintShorthandStmt`,
 `CompoundAssignStmt`) record their original tokens.
@@ -214,9 +238,12 @@ while (false);               -- empty shorthand body
   placement/arguments/trailing comma, empty bodies before same-line
   else/delimiters, labels/goto (including repeat-body exception), call sugar,
   operator roles, compound newlines: `SYN-001`..`SYN-008` (verified).
-- Vararg context, local EOF trailing comma, postfix/non-prefix statement
-  boundaries, and missing-terminator recovery are additionally pinned by
-  parser fixtures (`declarations`, `rejected`, `local-eof`) and parser tests.
+- Vararg context, top-level EOF quirks (`local`, trailing field dot, trailing
+  target comma), postfix/non-prefix statement boundaries, shorthand `elseif`
+  chains, nested `?` expressions, long-comment logical lines, deep-nesting
+  safety, and missing-terminator recovery are additionally pinned by parser
+  fixtures (`declarations`, `rejected`, `local-eof`, `eof-field-dot`,
+  `eof-target-comma`, `shorthand`) and parser tests.
 - P8SCII escapes and string termination are verified by lexer/parser tests and
   `testdata/parser/operators/`. `#include` and `-->8` semantics remain Phase 2
   concerns ([cart-format.md](cart-format.md), `INC-*`, `CART-*`).
@@ -234,8 +261,10 @@ while (false);               -- empty shorthand body
   [`testdata/parser/shorthand/`](../../testdata/parser/shorthand/),
   [`testdata/parser/operators/`](../../testdata/parser/operators/),
   [`testdata/parser/declarations/`](../../testdata/parser/declarations/),
-  [`testdata/parser/lexical/`](../../testdata/parser/lexical/), and
-  [`testdata/parser/local-eof/`](../../testdata/parser/local-eof/)
+  [`testdata/parser/lexical/`](../../testdata/parser/lexical/),
+  [`testdata/parser/local-eof/`](../../testdata/parser/local-eof/),
+  [`testdata/parser/eof-field-dot/`](../../testdata/parser/eof-field-dot/), and
+  [`testdata/parser/eof-target-comma/`](../../testdata/parser/eof-target-comma/)
   (`expected.syntaxErrors: 0`).
 - Recovery/rejection golden fixtures:
   [`testdata/parser/recovery/`](../../testdata/parser/recovery/),
@@ -255,8 +284,10 @@ while (false);               -- empty shorthand body
   [`testdata/counting/trailing-whitespace/`](../../testdata/counting/trailing-whitespace/),
   [`testdata/counting/invalid-bytes/`](../../testdata/counting/invalid-bytes/),
   [`testdata/counting/incomplete/`](../../testdata/counting/incomplete/),
+  [`testdata/counting/incomplete-long-string/`](../../testdata/counting/incomplete-long-string/),
   [`testdata/counting/incomplete-long-comment/`](../../testdata/counting/incomplete-long-comment/),
-  [`testdata/counting/malformed-numbers/`](../../testdata/counting/malformed-numbers/).
+  [`testdata/counting/malformed-numbers/`](../../testdata/counting/malformed-numbers/),
+  [`testdata/counting/unicode-glyphs/`](../../testdata/counting/unicode-glyphs/).
 
 ## Open unknowns / probe tasks
 
@@ -276,4 +307,6 @@ are Phase 2 boundary probes and do not block Phase 1 exit.
   classification, empty shorthand bodies before same-line delimiters/else,
   trailing-comma `?`, repeat-body goto labels, local EOF trailing comma,
   vararg function contexts, postfix statement boundaries, malformed numeric
-  counting, and binary sign contexts; fixture paths normalized to kebab-case.
+  counting, binary sign contexts, shorthand `elseif`/logical-line/EOF quirks,
+  full P8SCII glyph oracle coverage, and unterminated long strings; fixture
+  paths normalized to kebab-case.

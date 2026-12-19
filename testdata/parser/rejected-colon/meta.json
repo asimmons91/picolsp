@@ -4,7 +4,7 @@
     "syntaxErrors": 1
   },
   "name": "rejected-colon",
-  "notes": "PICO-8 0.2.7 rejects colon-separated empty shorthand bodies (SYN-004 verifies semicolon is required); headless pico8 -x probe. diagnostics.golden.json records stable code/severity/spans.",
+  "notes": "PICO-8 0.2.7 rejects colon-separated empty shorthand bodies (SYN-004: empty bodies use `;` or a same-line `else`/enclosing delimiter, never `:`); headless pico8 -x probe. diagnostics.golden.json records stable code/severity/spans.",
   "pico8": {
     "build": "0.2.7",
     "platform": "linux-amd64",
