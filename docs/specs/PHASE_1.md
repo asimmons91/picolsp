@@ -34,9 +34,9 @@ unit is just code tokens `#` + `include`).
 recorded in [quirks.md](quirks.md) (`CHAR-002`..`CHAR-008`, `TOK-001`..
 `TOK-010`, `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`)
 with fixture data in `testdata/counting/` and `testdata/parser/` (see §11).
-`CHAR-006` include-line replacement accounting is deferred to Phase 2, and
-remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes; neither blocks
-Phase 1 exit. Implementation keeps contextual/probe-sensitive rules in
+`CHAR-006` include-line replacement accounting and the `INC-*`/`CART-*` rows
+were resolved in Phase 2 (see [quirks.md](quirks.md) and
+[PHASE_2.md](PHASE_2.md) §12). Implementation keeps contextual/probe-sensitive rules in
 fixture-tested tables so future oracle findings update spec, quirks, fixtures,
 and code together (§9).
 
@@ -364,14 +364,21 @@ this section defines the Phase 1 API and contract.
 - Char counting operates on the exact flat bytes Phase 2 feeds in; no
   normalization.
 
-## 6. `picolsp tokens` CLI (Phase 1)
+## 6. `picolsp tokens` CLI (Phase 1 flat baseline)
 
-- Scope: flat PICO-8 code text only. `.p8`, `.p8.png`, `.p8.rom` arguments are
-  rejected with a clear error telling the user cart-aware counting arrives in
-  Phase 2 (prevents misleading counts on raw cart files).
+- **Phase 1 baseline:** flat PICO-8 code text only. `.p8`, `.p8.png`,
+  `.p8.rom` arguments were rejected with a clear error until cart-aware
+  counting arrived in Phase 2. **Phase 2 extension (implemented):** per
+  [PHASE_2.md](PHASE_2.md) §8.2, text `.p8` carts are accepted (assembled
+  totals/breakdown plus include/structural diagnostics), binary carts are
+  still rejected, flat entries keep this Phase 1 schema unchanged, cart JSON
+  entries add optional `breakdown`/`diagnostics`, and exit code 1 also covers
+  included Error-severity diagnostics. `picolsp check` is implemented per
+  PHASE_2 §8.3 (replacing the Phase 1 placeholder).
 - Usage: `picolsp tokens [--json] <path...>`; `-` reads a single flat code
   stream from stdin (human output labels it `-`). Multiple paths allowed;
-  files are independent flat units (no includes/cart aggregation yet).
+  Phase 1 flat files are independent flat units (Phase 2 adds cart/include
+  aggregation for `.p8` roots).
 - Human output (one line per input file):
   `<path>: <tokens> tokens, <chars> chars`
   followed by a final `total: <tokens> tokens, <chars> chars` line only when
@@ -388,9 +395,11 @@ this section defines the Phase 1 API and contract.
   ```
   On per-file read failure in JSON mode: include `"error": "message"` for that
   entry and exit non-zero after processing others.
-- Exit codes: 0 when all inputs processed; 1 on I/O/usage errors. (Limit
-  warnings/errors are Phase 2 diagnostics, not Phase 1 CLI exit codes.)
-- `picolsp check` remains a reserved placeholder in Phase 1.
+- Exit codes (Phase 1 flat baseline): 0 when all inputs processed; 1 on
+  I/O/usage errors. Phase 2 adds exit 1 for included Error-severity
+  diagnostics on cart entries; limit warnings/errors remain diagnostics.
+- `picolsp check` was a reserved placeholder in Phase 1 and is implemented
+  in Phase 2 (§8.3).
 
 ## 7. Fixtures, tests, fuzzing, benchmarks
 
@@ -513,10 +522,11 @@ Phase 1 is complete when:
   helpers, error recovery, goto/label scope validation), `internal/counting`
   (`CountTokens([]lexer.Token) TokenCount` with `.Total`/`.Contributions`,
   `CountChars([]byte) int`, `CountCharsRange`, limits), and
-  `cmd/picolsp tokens [--json] <path...>` (flat files/stdin; `.p8`/binary
-  carts rejected with the Phase 2 message; `.p8`/`.p8.rom`/`.p8.png`
-  suffix detection; per-file errors in JSON mode; totals line for >1 path;
-  exit codes 0/1).
+  `cmd/picolsp tokens [--json] <path...>` (Phase 1 baseline: flat
+  files/stdin; `.p8`/binary carts rejected with the Phase 2 message;
+  `.p8`/`.p8.rom`/`.p8.png` suffix detection; per-file errors in JSON mode;
+  totals line for >1 path; exit codes 0/1 — additively extended in Phase 2
+  per §6/PHASE_2 §8.2).
 - **Probe results:** Phase 1 rows `CHAR-002`..`CHAR-008`, `TOK-001`..
   `TOK-010`, `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`
   recorded in [quirks.md](quirks.md) and reflected in
@@ -524,9 +534,8 @@ Phase 1 is complete when:
   probes pinned shorthand `elseif` chains, logical-line behavior across long
   comments/strings, nested `?` expressions, strict shorthand line limits,
   top-level EOF truncation (`local`, trailing `.`, trailing target comma), and
-  nesting-depth recovery. `CHAR-006` remains deferred to Phase 2 include
-  assembly; remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes and do
-  not block Phase 1.
+  nesting-depth recovery. `CHAR-006` and the `INC-*`/`CART-*` rows were
+  later resolved in Phase 2 include assembly.
 - **Fixtures:** counting oracle captures under `testdata/counting/`
   (`operators` 413 tokens/1161 chars, `unicode` 5/82, `unicode-glyphs` 0/163,
   `whitespace` 8/116, `trailing-whitespace` 6/18, `invalid-bytes` 3/21,

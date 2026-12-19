@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "directive-grammar",
+  "description": "Directive grammar fixture: lowercase #include with leading whitespace, multiple spaces, trailing spaces, spaces in filenames, plus non-directive uppercase/tab-separator lines and literal-filename quoted/trailing-comment includes.",
+  "tags": [
+    "includes",
+    "phase2",
+    "grammar",
+    "probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {},
+  "notes": "Probe-derived fixture from p2probe_behavior.py INC-001/INC-003/INC-002 probes: only lowercase #include, spaces-only separator, optional leading whitespace, trailing spaces trimmed, interior filename spaces preserved; uppercase/tab-separator forms remain Lua code (syntax errors) and quotes/trailing comments stay literal (include-not-found). No INFO count oracle because invalid directive-like lines fail PICO-8 Lua syntax."
+}

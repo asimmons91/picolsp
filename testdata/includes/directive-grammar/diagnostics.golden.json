@@ -1,0 +1,30 @@
+[
+  {
+    "file": "main.p8",
+    "code": "syntax-error",
+    "severity": "error",
+    "start": 106,
+    "end": 107
+  },
+  {
+    "file": "main.p8",
+    "code": "syntax-error",
+    "severity": "error",
+    "start": 125,
+    "end": 126
+  },
+  {
+    "file": "main.p8",
+    "code": "include-not-found",
+    "severity": "error",
+    "start": 145,
+    "end": 166
+  },
+  {
+    "file": "main.p8",
+    "code": "include-not-found",
+    "severity": "error",
+    "start": 167,
+    "end": 195
+  }
+]

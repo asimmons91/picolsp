@@ -8,15 +8,39 @@ import (
 	"os"
 	"strings"
 
+	"github.com/asimmons91/picolsp/internal/analysis"
+	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/counting"
 	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/source"
 )
 
+type tokenBreakdown struct {
+	Label  string `json:"label"`
+	URI    string `json:"uri"`
+	Kind   string `json:"kind"`
+	Tab    *int   `json:"tab,omitempty"`
+	Tokens int    `json:"tokens"`
+	Chars  int    `json:"chars"`
+	Path   string `json:"path,omitempty"`
+}
+
+type tokenDiagnostic struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	Message  string `json:"message"`
+	URI      string `json:"uri,omitempty"`
+	Start    int    `json:"start"`
+	End      int    `json:"end"`
+}
+
 type tokenFileResult struct {
-	Path   string `json:"path"`
-	Tokens *int   `json:"tokens,omitempty"`
-	Chars  *int   `json:"chars,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Path        string            `json:"path"`
+	Tokens      *int              `json:"tokens,omitempty"`
+	Chars       *int              `json:"chars,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	Breakdown   []tokenBreakdown  `json:"breakdown,omitempty"`
+	Diagnostics []tokenDiagnostic `json:"diagnostics,omitempty"`
 }
 
 type tokenTotals struct {
@@ -61,6 +85,7 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	results := make([]tokenFileResult, 0, len(paths))
 	var total tokenTotals
 	hadError := false
+	hadDiagError := false
 
 	for _, path := range paths {
 		var data []byte
@@ -73,8 +98,8 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				stdinUsed = true
 				data, err = io.ReadAll(stdin)
 			}
-		case isCartPath(path):
-			err = fmt.Errorf("cart-aware counting for .p8 files arrives in Phase 2; pass flat PICO-8 Lua code text")
+		case isBinCartPath(path):
+			err = fmt.Errorf("cart-aware counting supports text .p8 cartridges only; %s is not supported", path)
 		default:
 			data, err = os.ReadFile(path)
 		}
@@ -83,6 +108,36 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			results = append(results, tokenFileResult{Path: path, Error: err.Error()})
 			if !asJSON {
 				fmt.Fprintf(stderr, "picolsp: %s: %v\n", path, err)
+			}
+			continue
+		}
+		if path != "-" && isTextCartPath(path) {
+			unit, rootURI := analyzeCLIFile(path, data, assembly.RootCart)
+			tokens := unit.Tokens.Total
+			chars := unit.Chars
+			tokVal, charVal := tokens, chars
+			res := tokenFileResult{Path: path, Tokens: &tokVal, Chars: &charVal}
+			res.Breakdown = breakdownFromUnit(unit)
+			var diagErr bool
+			res.Diagnostics, diagErr = tokenDiagnosticsForUnit(unit, path, rootURI)
+			if diagErr {
+				hadDiagError = true
+			}
+			results = append(results, res)
+			total.Tokens += tokens
+			total.Chars += chars
+			if !asJSON {
+				if _, err := fmt.Fprintf(stdout, "%s: %d tokens, %d chars\n", path, tokens, chars); err != nil {
+					fmt.Fprintf(stderr, "picolsp: writing output: %v\n", err)
+					return 1
+				}
+				for _, b := range res.Breakdown {
+					if _, err := fmt.Fprintf(stdout, "  %s: %d tokens, %d chars\n", b.Label, b.Tokens, b.Chars); err != nil {
+						fmt.Fprintf(stderr, "picolsp: writing output: %v\n", err)
+						return 1
+					}
+				}
+				writeTokenDiagnosticsHuman(stderr, unit, path, rootURI)
 			}
 			continue
 		}
@@ -115,10 +170,69 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
-	if hadError {
+	if hadError || hadDiagError {
 		return 1
 	}
 	return 0
+}
+
+func breakdownFromUnit(unit *analysis.Unit) []tokenBreakdown {
+	if unit == nil {
+		return nil
+	}
+	out := make([]tokenBreakdown, 0, len(unit.Breakdown))
+	for _, e := range unit.Breakdown {
+		entry := tokenBreakdown{Label: e.Label, URI: e.URI, Kind: e.Kind, Tokens: e.Tokens, Chars: e.Chars}
+		if e.HasTab {
+			tab := e.Tab
+			entry.Tab = &tab
+		}
+		if e.Kind == "file" && e.Path != "" {
+			entry.Path = e.Path
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func reportableTokenDiagnostic(d analysis.Diagnostic) bool {
+	return strings.HasPrefix(d.Code, "cart-") || strings.HasPrefix(d.Code, "include-") || d.Code == "unsupported-cart-format"
+}
+
+func tokenDiagnosticsForUnit(unit *analysis.Unit, path, rootURI string) ([]tokenDiagnostic, bool) {
+	if unit == nil {
+		return nil, false
+	}
+	var out []tokenDiagnostic
+	hasError := false
+	for _, d := range unit.Diagnostics {
+		if !reportableTokenDiagnostic(d) {
+			continue
+		}
+		if d.Severity == source.SeverityError {
+			hasError = true
+		}
+		out = append(out, tokenDiagnostic{
+			Code: d.Code, Severity: string(d.Severity), Message: d.Message,
+			URI: d.URI, Start: d.Span.Start, End: d.Span.End,
+		})
+	}
+	return out, hasError
+}
+
+func writeTokenDiagnosticsHuman(stderr io.Writer, unit *analysis.Unit, rootPath, rootURI string) {
+	if unit == nil {
+		return
+	}
+	for _, d := range unit.Diagnostics {
+		if !reportableTokenDiagnostic(d) {
+			continue
+		}
+		src, _ := unit.OriginSources[d.URI]
+		line, col := lineColFor(src, d.Span.Start)
+		display := originDisplayPath(d.URI, rootPath, rootURI)
+		fmt.Fprintf(stderr, "%s:%d:%d: %s %s: %s\n", display, line, col, d.Severity, d.Code, d.Message)
+	}
 }
 
 func isCartPath(path string) bool {

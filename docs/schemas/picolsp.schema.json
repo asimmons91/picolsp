@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/asimmons91/picolsp/docs/schemas/picolsp.schema.json",
+  "title": "PicoLSP configuration",
+  "description": "Configuration for .picolsp.json and the LSP settings section 'picolsp' (Phase 2 active and reserved keys).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editors."
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "standaloneLuaGlobs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "POSIX-style globs relative to the workspace folder enabling standalone .lua analysis."
+        }
+      }
+    },
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "POSIX-style globs excluding paths from cart discovery."
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "warningThreshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 90
+        },
+        "warnings": { "type": "boolean", "default": true },
+        "codeLens": { "type": "boolean", "default": true }
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "severities": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": false,
+          "properties": {
+            "token-threshold": { "$ref": "#/$defs/severity" },
+            "token-limit": { "$ref": "#/$defs/severity" },
+            "char-threshold": { "$ref": "#/$defs/severity" },
+            "char-limit": { "$ref": "#/$defs/severity" }
+          }
+        }
+      }
+    },
+    "metaFiles": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Reserved for Phase 4."
+    },
+    "experimental": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "budgetNotifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reserved for Phase 7 custom budget protocol."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "severity": {
+      "type": "string",
+      "enum": ["error", "warning", "information", "hint", "off"]
+    }
+  }
+}

@@ -1,88 +1,163 @@
 # Configuration Specification
 
-**Status:** Draft (Phase 0 outline; normative completion in Phase 2 and later
-phases)
+**Status:** Stable (Phase 2 implemented; active keys and schema verified)
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [PHASE_2.md](PHASE_2.md),
 [PHASE_6.md](PHASE_6.md), [PHASE_7.md](PHASE_7.md)
 
 ## Scope
 
-Settings model for `.picolsp.json` and the LSP settings section `picolsp`,
-including precedence, schema, validation, and glob matching. This is an
-outline of decisions recorded in the roadmap; detailed normative rules are
-completed in Phase 2.
+Settings model for workspace-root `.picolsp.json` and the LSP settings section
+`picolsp`, including precedence, schema, validation, watching, and glob
+matching. Phase 2 rules below are implemented by `internal/config` and the
+workspace/LSP layers; later phases add keys alongside these.
 
-## Decisions recorded
+## Sources and decisions recorded
 
 - **Sources and precedence:** built-in defaults < workspace-root
   `.picolsp.json` < editor/user LSP settings returned by
   `workspace/configuration` for section `picolsp` scoped to the workspace
-  folder. Maps (`diagnostics.severities`) merge key-wise; arrays replace the
-  lower layer when present. Only workspace-root `.picolsp.json` files are
-  read; no nested project config files.
+  folder. Merge is per key; maps (`diagnostics.severities`) merge key-wise;
+  arrays replace the lower layer when present. Only workspace-root
+  `.picolsp.json` files are read; no nested project config files.
 - **Multi-root:** each workspace folder is an independent root with its own
   effective config; files belong to the deepest matching root (innermost wins
   for nested roots); files outside any folder use defaults + global settings.
+  A folder's discovery excludes apply only to files owned by that folder, so
+  a nested folder's config is not shadowed by its parent.
 - **Schema artifact:** shared JSON schema checked in at
-  `docs/schemas/picolsp.schema.json` for editors/docs (planned; not yet
-  created); runtime validation is hand-written per-key in `internal/config`
-  with contract tests against the schema.
+  `docs/schemas/picolsp.schema.json` for editors/docs (draft 2020-12,
+  `additionalProperties: false`, severity enum, threshold bounds, defaults).
+  Runtime validation is hand-written per-key in `internal/config` with
+  contract tests against the schema; no JSON-Schema library dependency.
 - **Glob semantics:** POSIX-style paths relative to the workspace folder;
-  `*`/`?` do not cross `/`; `**` crosses segments; `[...]` character classes;
-  no brace expansion or `!` negation in Phase 2. Excludes match file and
-  directory paths (excluding a directory prunes its subtree; `dir/**`
-  excludes everything under `dir`). Invalid patterns warn and are ignored.
+  `*`/`?` do not cross `/`; `**` crosses segments (and `**/` matches zero or
+  more leading segments); `[...]` character classes; backslash escapes a
+  literal character on every platform (glob patterns are not slash-converted);
+  no brace expansion or `!` negation in Phase 2. Excludes
+  match file and directory paths (excluding a directory prunes its subtree;
+  `dir/**` excludes everything under `dir`). Invalid patterns warn and are
+  ignored.
 - **Error handling:** JSON syntax/file errors ignore the file and use lower
-  layers/defaults; unknown keys or invalid values fall back per key; warnings
+  layers/defaults; unknown keys or invalid values fall back per key. Warnings
   are logged and surfaced via one `window/showMessage` Warning per reload,
-  rate-limited/deduplicated, never fatal.
+  deduplicated by content. When warnings clear the dedupe state resets so a
+  later identical warning is shown again; never fatal. Pull settings on
+  `initialized`, `workspace/didChangeConfiguration`, and `.picolsp.json`
+  changes.
 
 ## Active keys and defaults
 
 | Key | Type | Default | Status |
 |---|---|---|---|
-| `files.standaloneLuaGlobs` | string[] | `[]` | Active Phase 2 |
-| `workspace.exclude` | string[] | `[]` | Active Phase 2 (hidden dirs skipped by separate fixed rule) |
+| `files.standaloneLuaGlobs` | string[] | `[]` | Active Phase 2 (validated globs) |
+| `workspace.exclude` | string[] | `[]` | Active Phase 2 (hidden dirs skipped by separate fixed rule; validated globs) |
 | `budget.warningThreshold` | integer 1–100 | `90` | Active Phase 2 |
-| `budget.warnings` | boolean | `true` | Active Phase 2 |
-| `budget.codeLens` | boolean | `true` | Active Phase 2 |
-| `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2 (four budget codes: `token-threshold`, `token-limit`, `char-threshold`, `char-limit`; later phases add codes; unknown keys warn) |
+| `budget.warnings` | boolean | `true` | Active Phase 2 (`false` forces threshold diagnostics off even with severity overrides) |
+| `budget.codeLens` | boolean | `true` | Active Phase 2 (hides cart, standalone, and included-file budget lenses; hover stays available) |
+| `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2 (four budget codes: `token-threshold`, `token-limit`, `char-threshold`, `char-limit`; later phases add codes; unknown keys/values warn and are ignored) |
 | `metaFiles` | string[] | `[]` | Reserved; active Phase 4 |
 | `inlayHints.types` | boolean | `true` | Active Phase 6 (inactive in Phase 2: unknown key warns until then) |
 | `inlayHints.parameterNames` | boolean | `true` | Active Phase 6 (inactive in Phase 2: unknown key warns until then) |
 | `experimental.budgetNotifications` | boolean | `true` | Reserved; active Phase 7 (toggles the optional custom budget protocol; `false` sends no custom messages/capabilities, standard LSP only) |
 
-## Normative rules
+## Normative validation rules
 
-Outline only: the decisions above summarize the recorded configuration model;
-normative rules (key validation, merge semantics, error messages, schema) are
-finalized in Phase 2 ([PHASE_2.md](PHASE_2.md)) and later phases as keys are
-activated.
+- Top-level value must be a JSON object; trailing data after the object is an
+  error. Non-object top-level values are ignored with a warning/error.
+- An optional root `$schema` string is accepted and ignored (documented example
+  and editor convention). Unknown keys at any active object level warn and are
+  ignored; invalid value types/bounds warn and fall back to the lower layer/default for that key
+  (sibling valid keys in the same object still apply).
+- `budget.warningThreshold` must be a JSON numeric value equal to an integer
+  in `1..100` (integral forms such as `95.0` and `9.5e1` are accepted as 95
+  per JSON Schema `integer` semantics; non-integral or out-of-range values
+  warn and fall back); `warnings`/`codeLens` must be booleans; severity
+  values must be one of the five enum strings and codes must be known Phase 2
+  budget codes.
+- Warning order is deterministic (sorted keys) so reload deduplication does
+  not flap; one `window/showMessage` Warning is sent per changed warning set.
+- LSP settings values received from `workspace/configuration` are parsed with
+  the same validator; malformed settings layers warn and leave lower layers
+  active. Clients without `workspace.configuration` use defaults +
+  `.picolsp.json` only.
+- Budget diagnostics default severities apply when no override is present;
+  `off` suppresses a diagnostic; `budget.warnings = false` additionally
+  suppresses the threshold codes (limit diagnostics remain).
 
 ## Examples
 
-To be added in Phase 2 when the `.picolsp.json` schema is finalized (a sample
-workspace config and LSP settings block).
+Workspace-root `.picolsp.json`:
+
+```json
+{
+  "$schema": "./docs/schemas/picolsp.schema.json",
+  "files": {
+    "standaloneLuaGlobs": ["src/**/*.lua", "tools/*.lua"]
+  },
+  "workspace": {
+    "exclude": ["vendor/**", "build"]
+  },
+  "budget": {
+    "warningThreshold": 85,
+    "warnings": true,
+    "codeLens": true
+  },
+  "diagnostics": {
+    "severities": {
+      "token-threshold": "information",
+      "char-limit": "error"
+    }
+  }
+}
+```
+
+LSP settings section `picolsp` (editor settings layer overrides file keys):
+
+```json
+{
+  "budget": {
+    "warningThreshold": 90,
+    "codeLens": false
+  },
+  "diagnostics": {
+    "severities": {
+      "token-threshold": "off"
+    }
+  }
+}
+```
 
 ## Edge cases and quirks
 
-Configuration edge cases (invalid JSON, unknown keys, per-key fallback,
-multi-root precedence, glob match semantics) are specified in Phase 2; no
-PICO-8 runtime probes apply (`CHAR-*`/`TOK-*` rows are unrelated).
+- Invalid `.picolsp.json` JSON/file errors ignore the whole file (defaults +
+  LSP settings still apply) and warn with the config path; malformed individual
+  keys fall back per key.
+- A nested workspace folder's root config owns files under it; the parent
+  folder's excludes do not hide child-owned files.
+- Config changes trigger full snapshot rebuild, reanalysis, diagnostics and
+  code-lens refresh; `.picolsp.json` is the only dynamically watched file glob
+  in Phase 2 (`**/.picolsp.json`).
+- No PICO-8 runtime probes apply (`CHAR-*`/`TOK-*` rows are unrelated).
 
 ## Oracle evidence and fixtures
 
-No oracle fixture applies; validation is covered by schema/validator tests and
-canonical good/bad config fixtures added in Phase 2.
+No PICO-8 oracle fixture applies; contract tests in
+`internal/config/config_test.go` verify schema/validator agreement on
+canonical good/bad configs, warnings, fallback, precedence, glob matching, and
+invalid JSON; workspace/LSP tests cover reload, dedupe, warning reset, and
+nested-root ownership.
 
 ## Open unknowns / probe tasks
 
-- Exact schema file location/format and editor `$schema` association.
-- Detailed validation messages/rate-limit behavior and unknown-key handling.
-- Any additional keys added by later phases must update this spec and the
-  schema together.
+- Additional keys added by later phases (`metaFiles`, `inlayHints`,
+  `experimental.budgetNotifications` activation) must update this spec and
+  `docs/schemas/picolsp.schema.json` together.
+- Editor `$schema` association/documentation wording beyond the checked-in
+  schema file is deferred to Phase 7 plugin/docs work.
 
 ## Change log
 
 - 2026-12-18: Initial Phase 0 outline from roadmap decisions.
+- 2026-12-19: Phase 2 normative validation/merge/watching rules, schema
+  artifact, examples, and contract tests recorded.

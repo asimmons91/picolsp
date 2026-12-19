@@ -1,6 +1,6 @@
 # Phase 2 — Cart Model, Source Assembly, and Budget Feedback
 
-**Status:** Draft (probe-gated rules are marked with quirk IDs)
+**Status:** Stable (Phase 2 implemented; probe-gated rules verified)
 **Phase:** 2
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -39,12 +39,12 @@ Phase 2 delivers the first usable PicoLSP server:
   optional custom budget protocol (Phase 7), or release tooling (Phase 8).
 
 **Probe-gated rules:** `#include` grammar and assembly byte semantics
-(`INC-*`), cart tolerance edges (`CART-*`), and remaining character-counting
-details (`CHAR-*`; `CHAR-001` verified as 65,535) are pending real PICO-8
-probes tracked in [quirks.md](quirks.md). Rules below marked `[PROBE: ID-xxx]`
-are provisional
-and must stay data/fixture-driven so probe results update spec, quirks,
-fixtures, and code together (§10).
+(`INC-*`), cart tolerance edges (`CART-*`), and character-counting details
+(`CHAR-*`; `CHAR-001` verified as 65,535) were verified against PICO-8 0.2.7
+and are recorded in [quirks.md](quirks.md). Inline `(probed: ID-xxx)` notes
+identify evidence anchors; behavior remains backed by fixtures and tests so
+later probe refinements update spec, quirks, fixtures, and code together
+(§10).
 
 ## 2. Package layout and core data model
 
@@ -130,16 +130,16 @@ contracts are normative):
   lens for that cart). Multiple `__lua__` regions are concatenated in file
   order for assembly; tab detection runs over the combined root cart code
   stream.
-- **Tabs:** a line in root code whose first bytes are `-->8` starts a new tab
-  (marker line belongs to the new tab; provisional, pin exact match with
-  `[PROBE: CART-*]`). Tab boundaries are tracked by the cart model; the
-  marker line remains part of the code buffer as a line comment (Phase 1
-  lexer treats it as comment trivia). Tab metadata: 0-based ordinal, byte
-  range, optional name from the first line after the marker when that line is
+- **Tabs:** an exact `-->8` line in root code is a tab separator when the
+  current tab has content and at least one line follows it; otherwise it is
+  an ordinary comment line (`(probed: CART-005)`). A leading/trailing marker
+  therefore does not create an empty tab, and consecutive markers collapse
+  into the current tab content after the first split. Marker lines remain in
+  the code buffer as line comments (Phase 1 lexer treats them as trivia).
+  Tab metadata: 0-based ordinal, byte range (marker line belongs to the new
+  tab), optional name from the first line after the marker when that line is
   a line comment (trimmed comment text; else label `Tab <ordinal+1>`).
-  Include `.p8:N` and
-  display numbering conventions follow `[PROBE: INC-*]`/cart spec; internal
-  tab ordinals are always 0-based.
+  Include `.p8:N` uses 0-based tab indices (`(probed: INC-004)`).
 - **Version tolerance:** header format versions older than or equal to the
   highest known 0.2.7 format version are accepted silently; newer versions
   emit `cart-future-version` (Warning) and analysis continues best-effort.
@@ -163,45 +163,52 @@ validation):
 
 Duplicate/non-code sections, unknown text outside code, trailing junk after
 delimiters, and unparseable/old header versions stay silent unless probes show
-PICO-8 rejects them (`[PROBE: CART-*]`). Diagnostics carry origin byte spans;
+PICO-8 rejects them (`(probed: CART-*)`). Diagnostics carry origin byte spans;
 LSP ranges are computed from them (§7.3).
 
 ## 4. `#include` resolution, assembly, and source mapping
 
-### 4.1 Directive grammar (provisional; probe-pinned)
+### 4.1 Directive grammar (probe-pinned)
 
-- A directive is a line in root cart code (or standalone `.lua` root) matching
-  `#include` + separator whitespace + non-empty filename (remainder of line
-  trimmed of trailing whitespace/EOL; keyword case-insensitive; no quote
-  interpretation unless probes show otherwise). Exact grammar, leading
-  whitespace allowance, comments after filename, and directive-like lines
-  inside long strings/comments are `[PROBE: INC-*]`; scanning is line-based
-  on raw bytes before lexing.
-- Lines that look like `#include` but do not match the directive grammar are
-  ordinary Lua code (e.g., `#include` alone remains `#` length + identifier).
+- A directive is a line in root cart code (or standalone `.lua` root), in
+  normal Lua lexical context (not inside a long string/comment or short
+  string), that consists of optional leading spaces/tabs, lowercase
+  `#include`, one or more ASCII spaces (not a tab), and a non-empty filename
+  through end of line with trailing spaces/tabs trimmed (`(probed: INC-001)`,
+  `(probed: INC-002)`, `(probed: INC-003)`). Interior spaces in filenames are
+  preserved; quotes and trailing comments are literal filename characters.
+- Lines that look like `#include` but do not match the directive grammar
+  (uppercase/mixed case, tab separator, no separator, `# include`, standalone
+  keyword) are ordinary Lua code (e.g., `#include` alone remains `#` length +
+  identifier).
 - Recognized directives are replaced in place per §4.3; they are never passed
-  to the Phase 1 lexer as code.
+  to the Phase 1 lexer as code. Line scanning tracks Lua lexical state so
+  directive-like text inside strings/comments is not recognized.
 
 ### 4.2 Resolution semantics
 
 - Resolve filenames relative to the directory of the root cart (or standalone
   `.lua` file) using host filesystem path semantics (`filepath.Clean`),
   read-only; `..` is allowed (no workspace sandbox); workspace exclude globs
-  never block explicit includes. Absolute paths/peculiar path forms follow
-  `[PROBE: INC-*]` (provisional: treat as ordinary paths; missing → include
-  diagnostic).
+  never block explicit includes. Absolute paths and peculiar path forms use
+  host `filepath.Join(rootDir, target)` semantics in Phase 2 (a leading
+  separator is joined relative to the cart directory); missing targets yield
+  an include diagnostic. PICO-8 behavior for absolute include paths is listed
+  as an open follow-up in §10.
 - **Target kinds** (non-`.p8` plaintext files are accepted per the manual's
   "plaintext file" wording; `.lua` is canonical):
   - **Plaintext code file** (`.lua` or other non-binary-cart regular file):
     include its full bytes.
   - **`.p8` text cart (no `:N`):** include the code of all its `__lua__`
-    regions/tabs in file order. Exact tab-marker inclusion is
-    `[PROBE: INC-*]`; the target cart is parsed with the `cart` model; target
-    structural quirks are tolerated; no recursive include processing.
-  - **`.p8:N`:** include only the selected tab's code (delimiter/marker line
-    inclusion is `[PROBE: INC-*]`; index base is `[PROBE: INC-*]`, converted
-    from the internal 0-based tab ordinal by a spec constant). Invalid/
-    out-of-range index → `include-invalid-tab`.
+    regions/tabs in file order; tab-marker inclusion is pinned by `INC-006`.
+    The target cart is parsed with the `cart` model; target structural quirks
+    are tolerated; no recursive include processing.
+  - **`.p8:N`:** include only the selected 0-based tab's code (probed:
+    `INC-004`); recognized marker lines are excluded and a final newline is
+    ensured for non-empty content. Invalid/out-of-range/non-digit index →
+    `include-invalid-tab` (PICO-8 also accepts `-1` as all tabs and treats
+    `abc` as empty; these probe quirks are recorded in `quirks.md` and stay
+    diagnostic errors in PicoLSP).
   - **`.p8.png` / `.p8.rom` / directories / other unsupported targets** →
     `include-unsupported`.
 - **Non-recursive:** included content is never scanned for expansion. Any
@@ -221,15 +228,14 @@ LSP ranges are computed from them (§7.3).
     target.
   Failed includes contribute no code bytes; their directive line is removed
   according to the same replacement/newline rules as successful includes
-  (`[PROBE: INC-*]`).
+  (`INC-008`).
 - Include resolution reads file contents through the workspace overlay/resolver
   (open unsaved buffers override disk for included `.lua`/`.p8` files too).
 - **Standalone `.lua`:** a configured standalone `.lua` file is the root of
   its own unit; the same directive scanning/resolution rules apply relative to
-  its directory (probe whether PICO-8 expands includes in `.lua`-as-cartridge
-  mode `[PROBE: INC-*]`; if probes show it does not, diagnostics/expansion
-  change per spec update). If the file is included by any discovered cart, it
-  is analyzed only in those cart contexts (no standalone unit) per earlier
+  its directory (`(probed: INC-007)` confirmed PICO-8 expands includes in
+  `.lua`-as-cartridge mode). If the file is included by any discovered cart,
+  it is analyzed only in those cart contexts (no standalone unit) per earlier
   decisions.
 
 ### 4.3 Assembly algorithm and replacement semantics
@@ -244,14 +250,21 @@ LSP ranges are computed from them (§7.3).
    bytes for `.p8` includes) with contributor = included file/resolved target
    URI; emit include diagnostics as applicable. Included content is copied
    verbatim (no recursive expansion).
-4. **Exact byte semantics** of replacing a directive line (whether its line
-   ending is removed, any synthetic newline inserted when content lacks a
-   trailing newline, how CRLF/LF interact, whether `.p8` includes carry
-   `-->8` markers, and whether directive-line bytes count toward `INFO`
-   characters) are `[PROBE: INC-*]` / `[PROBE: CHAR-*]`; the assembler
-   represents any inserted bytes as `Synthetic` segments attributed to the
-   included contributor. The assembled flat buffer and character count must
-   match PICO-8 `INFO` for all oracle fixtures.
+4. **Exact byte semantics** (`(probed: INC-006)`, `(probed: INC-008)`,
+   `(probed: CHAR-003)`, `(probed: CHAR-006)`): normalize CRLF to LF and
+   truncate each line at NUL; loader quirks also turn an interior bare CR into
+   a line break consuming the next byte, and a trailing bare CR at EOF drops
+   the CR plus the preceding byte. Strip one final newline from root code
+   only; plaintext include content preserves its own trailing newlines. A
+   plaintext directive line (including its line ending) is replaced by
+   `\n` + normalized content + `\n\n` (three synthetic bytes when the
+   content is empty; failed plaintext includes use the same empty-content
+   replacement). `.p8` includes insert no wrapper newlines; all-tabs removes
+   recognized `-->8` lines plus the newline immediately before each, while a
+   selected tab excludes marker lines and ensures a final newline for
+   non-empty content. Inserted bytes are `Synthetic` segments attributed to
+   the included contributor; the assembled flat buffer and character count
+   must match PICO-8 `INFO` for all oracle fixtures.
 5. Result: contiguous segments covering the flat buffer; include diagnostics
    anchored in origin coordinates; `Contributors` metadata for breakdown.
 
@@ -451,11 +464,12 @@ include used/limit/overage or path/reason as applicable. Default severities:
   pairs count as 2 UTF-16 units; invalid UTF-8 bytes count as single units
   deterministically (UTF-8 preferred when offered). Round-trip and mixed
   line-ending tests are required.
-- Document URIs are normalized `file://` URIs; non-`file` URIs are only
-  accepted as open-document overlays (no disk/include resolution; `untitled:`
-  handled as standalone text only if explicitly opted in via `p8`/`pico8-lua`
-  language ID? **Phase 2 rule:** non-file docs are inert except
-  `unsupported-cart-format`/nothing; no relative includes).
+- Document URIs are normalized `file://` URIs; paths are percent-encoded once
+  (spaces and literal `%XX` sequences round-trip) and decoded once on the
+  host-path boundary; Windows drive paths use `file:///C:/...` with a leading
+  slash. Non-`file` URIs are accepted only as open-document overlays and are
+  inert in Phase 2 (no analysis, diagnostics, lenses, hover, or disk/include
+  resolution; `untitled:` is not treated as a standalone unit).
 
 ### 7.3 Document lifecycle and snapshots
 
@@ -479,8 +493,10 @@ include used/limit/overage or path/reason as applicable. Default severities:
     context wins (no duplicate standalone unit).
 - **Concurrency:** each change produces a new immutable `workspace.Snapshot`
   (copy-on-write/derived); analysis runs with cancellation/version checks;
-  handlers read a single snapshot for the whole request. Stale analysis
-  results are never published or applied.
+  handlers read a single snapshot for the whole request. Incoming LSP
+  messages are dispatched in wire order (while the read loop remains free for
+  client callbacks), so notifications and subsequent requests cannot overtake
+  each other. Stale analysis results are never published or applied.
 - **Discovery:** on initialize (and workspace-folder changes), recursively
   find `.p8` files under each workspace folder, skipping any directory whose
   name starts with `.` and any path/directory matching `workspace.exclude`
@@ -572,7 +588,7 @@ include used/limit/overage or path/reason as applicable. Default severities:
 - `--json`: Phase 1 schema fields (`schemaVersion: 1`, `files[]`, `total`)
   plus for cart entries optional `"breakdown": [{"label","uri","kind",
   "tab": <0-based ordinal, omitted for files>, "tokens", "chars"}]` and
-  `"path"` for contributors; flat entries unchanged. Include/structural errors
+  `"path"` for file contributors; flat entries unchanged. Include/structural errors
   are reported to stderr for human mode and in a `"diagnostics"` array
   (`{code, severity, message, uri?, start?, end?}`) for JSON mode; exit code
   1 when diagnostics include Error severity or on I/O/usage errors, else 0.
@@ -588,10 +604,12 @@ include used/limit/overage or path/reason as applicable. Default severities:
 - Output: human lines `<path>:<line>:<column>: <severity> <code>:
   <message>` (1-based line/column for CLI) or `--json` schema v1:
   `{"schemaVersion":1,"files":[{"path","tokens","chars","diagnostics":
-  [{"code","severity","message","start","end","relatedInformation"?}]}],
-  "total":{...}}` where `start`/`end` are 0-based byte offsets in the
-  file/path; breakdown optional as in §8.2. Exit 0 if no Error-severity
-  diagnostics, 1 if any Error or I/O/usage error.
+  [{"code","severity","message","uri"?,"start","end",
+  "relatedInformation"?}]}], "total":{...}}` where `start`/`end` are 0-based
+  byte offsets in the origin file/path; `uri` is present when a diagnostic is
+  anchored in an included origin file different from the checked root.
+  Breakdown optional as in §8.2. Exit 0 if no Error-severity diagnostics, 1
+  if any Error or I/O/usage error.
 - `picolsp version`/`--version` remain as Phase 0/1 (server version + PICO-8
   target); `serve` alias remains unnecessary.
 
@@ -663,6 +681,10 @@ include used/limit/overage or path/reason as applicable. Default severities:
   assembly accounting (e.g., whether directive lines/`-->8` markers count).
 - `SYN-*` → syntax diagnostics surfaced through Phase 2 for cart/included
   documents.
+- Open follow-up probes (not blocking Phase 2 exit): absolute/peculiar include
+  path forms beyond the host `filepath.Join` semantics documented in §4.2,
+  and exact PICO-8 treatment of non-digit/negative `.p8:N` selectors (PICO
+  probe quirks recorded in `INC-004`).
 - Any probe change updates `quirks.md`, the relevant spec, fixture manifests/
   goldens, rule tables, and tests together. Provisional code paths must remain
   probe-tagged data/constants.
@@ -678,3 +700,54 @@ include used/limit/overage or path/reason as applicable. Default severities:
 - Binary cart decoding, asset validation/editing, compressed-code-size
   feedback, token-optimization analytics, incremental text sync, pull
   diagnostics, remote/network file systems beyond `file://` overlays.
+
+## 12. Implementation record (2026-12-19)
+
+- **Packages:** `internal/cart` (lossless `Parse`, sections/code regions/tabs,
+  structural findings, code-region replacement helpers); `internal/assembly`
+  (`Assemble`, line-state directive scanning, `#include` resolution,
+  normalization/tab quirks, source map, contributor spans, include
+  diagnostics); `internal/config` (defaults, per-key validation, layering,
+  POSIX glob matching, warnings); `internal/analysis` (assembled unit
+  analysis, origin-mapped diagnostics with nested-line suppression, budget
+  diagnostics/severity overrides, breakdown, lens/hover markdown, content
+  hashes); `internal/workspace` (folders, excludes, overlays, discovery,
+  snapshots, publish targets, include graph); `internal/lsp` (lifecycle,
+  capability negotiation, UTF-8/UTF-16 position codec, stdio/TCP transport,
+  snapshot refresh, diagnostics/code lens/hover, config pull/watch, logging
+  levels); `cmd/picolsp` (server flags, cart-aware `tokens`, minimal `check`).
+- **Probe results:** `INC-001`..`INC-008`, `CART-001`..`CART-005`, and
+  `CHAR-006` (plus bare-CR loader details in `CHAR-003`) recorded in
+  [quirks.md](quirks.md). Directive grammar is lowercase-only with
+  spaces-only separator; `.p8:N` is 0-based; tab markers are exact interior
+  `-->8` lines; assembly newline/CRLF/NUL/bare-CR and `.p8` tab replacement
+  rules match recorded `INFO` probes and fixtures.
+- **Fixtures:** `testdata/carts/` (`future-version`, `missing-header`,
+  `missing-lua`, `duplicate-lua`, `tab-marker-exactness`,
+  `unsupported-binary`) and `testdata/includes/` (`basic` 43/282/206,
+  `plaintext-newline` 6/9/9, `plaintext-crlf` 6/10/10, `p8-tab-all` 6/7/7,
+  `p8-tab-selected` 3/4/4, `directive-grammar`, `directive-context`,
+  `include-errors`, `lua-root`) with
+  `diagnostics.golden.json`; `testdata/quirks/` loader fixtures also pass
+  through Phase 2 assembly against their captured `INFO` counts.
+- **Verification:** unit/fixture tests for cart/assembly/config/workspace/
+  analysis/position/LSP/CLI; in-memory LSP integration tests plus subprocess
+  stdio smoke and malformed-frame smoke; `mise run check` and
+  `mise run cross` pass; fuzz smoke targets `FuzzCartParse` and
+  `FuzzAssemble` run clean. Manual editor dogfooding confirmed with Neovim
+  0.13.0 headless built-in LSP (`vim.lsp.start` + `--stdio`): initialize,
+  initial `publishDiagnostics`, `textDocument/codeLens`, budget-anchor hover,
+  and edit-refreshed syntax diagnostics all passed. Optional external corpus
+  runners: `PICOLSP_EXTERNAL_CORPUS=/path go test ./internal/analysis -run
+  TestExternalCartCorpus` and the Phase 1 parser corpus runner.
+- **Benchmarks recorded locally:** Go 1.27.5, linux/amd64, AMD Ryzen 7
+  7840U; max cart input = 65,535 code chars / 8,190 tokens; run with
+  `go test ./internal/assembly ./internal/analysis -run '^$' -bench .
+  -benchmem -count=1`:
+  - `BenchmarkAssembleMaxCart-16` ~1.81 ms/op, ~36 MB/s, 4.7 MB/op, 98 allocs
+  - `BenchmarkAssembleIncludeHeavy-16` (200 includes) ~0.32 ms/op, 656 KB/op,
+    2,120 allocs
+  - `BenchmarkSourceMapLookup-16` ~1.42 µs/op, 112 B/op, 3 allocs
+  - `BenchmarkAnalyzeMaxCart-16` ~5.92 ms/op, ~11 MB/s, 9.7 MB/op, 22,110
+    allocs
+  - Compare manually or in Phase 8 CI; no CI benchmark gate in Phase 2.

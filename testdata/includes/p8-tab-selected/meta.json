@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "p8-tab-selected",
+  "description": "Cart including one selected 0-based tab of another .p8 cart.",
+  "tags": [
+    "includes",
+    "phase2",
+    "p8-target",
+    "tabs"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 3,
+    "chars": 4,
+    "compressed": 4,
+    "rawInfo": "file: main.p8\ntokens:         3 /  8192\nchars:          4 / 65535\ncompressed:     4 / 15616"
+  },
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via GUI console INFO probe (p2probe_info2.py inc_p8_t1 case): .p8:1 selects the second tab (0-based), output `b=2\\n` (4 chars)."
+}

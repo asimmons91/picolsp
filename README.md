@@ -3,11 +3,15 @@
 A Language Server Protocol (LSP) server tailored for PICO-8 development that
 understands PICO-8 Lua's differences from standard Lua.
 
-**Status:** Early development — Phases 0–1 implemented. The repository
+**Status:** Early development — Phases 0–2 implemented. The repository
 currently contains specifications, bootstrap tooling, the pure-Go PICO-8
 lexer/lossless CST/error-tolerant parser and token/character counters, the
-flat-code `picolsp tokens` CLI, oracle fixtures, and LSP spike. The cart
-model, LSP server, and editor plugins are not implemented yet.
+lossless `.p8` cart model, include assembly/source maps, budget analysis,
+configuration/workspace snapshots, a stdio LSP server (cart diagnostics, code
+lens, hover breakdown, config pull/watch), the cart-aware `picolsp tokens` CLI
+and minimal `picolsp check`, oracle/probe fixtures, and the Phase 0 LSP
+spike. Editor plugins, API intelligence, type checking, and workspace-wide
+refactoring are later phases.
 
 - **Target PICO-8 version:** 0.2.7 (latest stable only)
 - **Go module:** `github.com/asimmons91/picolsp`
@@ -18,6 +22,7 @@ model, LSP server, and editor plugins are not implemented yet.
 - [`docs/IDEA.md`](docs/IDEA.md) — vision and locked high-level decisions
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — phased implementation roadmap
 - [`docs/specs/`](docs/specs/) — detailed phase specs and living domain specs
+- [`docs/schemas/picolsp.schema.json`](docs/schemas/picolsp.schema.json) — `.picolsp.json` / LSP settings schema
 - [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — optional budget protocol outline
 
 ## Development
@@ -34,15 +39,43 @@ mise run build   # build ./picolsp
 
 ## Usage
 
-PicoLSP will ship as a single static `picolsp` binary that runs an LSP server
-over stdio, plus thin editor plugins for Neovim and VS Code (Phase 7).
+PicoLSP ships as a single static `picolsp` binary that runs an LSP server over
+stdio, plus thin editor plugins for Neovim and VS Code (Phase 7).
 
 ```sh
 picolsp version                 # print server and supported PICO-8 versions
-picolsp tokens [--json] FILE... # count flat PICO-8 Lua code (or - for stdin)
+picolsp tokens [--json] FILE... # count flat Lua or text .p8 carts (or - for stdin)
+picolsp check [--json] FILE...  # report cart/include/syntax/budget diagnostics
+picolsp                          # LSP server over stdio (same as --stdio)
 ```
 
-`picolsp tokens` accepts flat PICO-8 Lua code only (`.p8`/`.p8.png`/`.p8.rom`
-arguments are rejected until cart-aware counting arrives in Phase 2). Running
-`picolsp` with no arguments (the LSP server) and the `check` subcommand remain
-placeholders until Phase 2.
+Server flags: `--stdio` (default), `--log-level error|warn|info|debug`
+(default `warn`), `--log-file <path>`, and `--tcp <host:port>` for a debug-only
+TCP listener (one session per connection, handled sequentially; loopback
+recommended, no auth). stdout carries only LSP frames; logs go to stderr or the
+log file.
+
+`picolsp tokens` accepts text `.p8` carts (assembled totals, per-tab/per-file
+breakdown, include/structural diagnostics) and flat `.lua`/text files or `-`
+stdin (Phase 1 flat counting); `.p8.png`/`.p8.rom` are rejected with a clear
+error. `picolsp check` reports cart/include/syntax/budget diagnostics for carts
+and standalone `.lua`/flat files (and the unsupported-format warning for binary
+cart paths), exiting non-zero on error-severity diagnostics or I/O/usage
+errors. For a quick editor dogfood setup, point an LSP client at `picolsp`
+(stdio) with workspace root containing `.p8` carts and optional
+`.picolsp.json` configuration.
+
+Neovim 0.11+ built-in LSP example:
+
+```lua
+vim.lsp.start({
+  name = "picolsp",
+  cmd = { "picolsp", "--stdio" },
+  root_dir = vim.fn.getcwd(),
+  settings = { picolsp = { budget = { warningThreshold = 90 } } },
+})
+```
+
+Set `vim.bo.filetype = "pico8"` for `.p8` carts and `"pico8-lua"` to opt a
+`.lua` buffer into standalone analysis; server logs go to stderr or
+`--log-file <path>`.

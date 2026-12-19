@@ -173,13 +173,21 @@ func endsExpression(tok *lexer.Token) bool {
 // one character. No normalization or truncation is applied by the counter.
 func CountChars(src []byte) int {
 	total := 0
+	WalkChars(src, func(_, _ int) { total++ })
+	return total
+}
+
+// WalkChars visits each counted character unit with its start byte and byte
+// length. P8SCII multibyte glyph sequences are single units; every other byte
+// (including truncated glyph bytes and invalid bytes) is one unit.
+func WalkChars(src []byte, yield func(start, size int)) {
 	for i := 0; i < len(src); {
 		if src[i] >= 0x80 {
 			matched := false
 			for _, seq := range glyphByLead[src[i]] {
 				if len(src)-i >= len(seq) && string(src[i:i+len(seq)]) == seq {
+					yield(i, len(seq))
 					i += len(seq)
-					total++
 					matched = true
 					break
 				}
@@ -188,10 +196,9 @@ func CountChars(src []byte) int {
 				continue
 			}
 		}
+		yield(i, 1)
 		i++
-		total++
 	}
-	return total
 }
 
 // CountCharsRange counts characters in span (clamped to src bounds).

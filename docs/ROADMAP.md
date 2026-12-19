@@ -274,8 +274,8 @@ and exact token/character counters.
 ### Remaining open items
 - All Phase 1 probe rows (`CHAR-002`..`CHAR-008`, `TOK-001`..`TOK-010`,
   `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`) are
-  recorded in `quirks.md`; `CHAR-006` is deferred to Phase 2 include assembly.
-  Remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes.
+  recorded in `quirks.md`; `CHAR-006` and the `INC-*`/`CART-*` rows are now
+  verified and recorded in Phase 2.
 - Synthetic counting/parser acceptance, rejection/recovery golden fixtures, and
   raw loader/identifier probe fixtures under `testdata/quirks/` are committed
   and byte/slug-validated; a small curated set of permissively licensed real
@@ -291,8 +291,10 @@ and exact token/character counters.
 
 ## Phase 2 — Cart model, source assembly, and budget feedback
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-empirical probe results and spec details pending.
+**Status:** Implemented — cart model, include assembly/source maps, stdio LSP
+server, budget diagnostics/code lens/hover, configuration foundation,
+workspace snapshots/discovery, cart-aware CLI, probe results, fixtures, and
+tests/benchmarks (see [PHASE_2.md](specs/PHASE_2.md) §12).
 
 **Goal:** The first usable LSP: understand `.p8` carts and includes, expose
 exact cart budgets through diagnostics, code lens and breakdowns, and provide
@@ -352,12 +354,14 @@ configuration and workspace basics.
   code stay silent unless probes show Pico-8 rejects them. Structural quirks
   are never Errors; asset payloads are never validated.
 - **`#include` syntax and resolution:** Pico-8-compatible textual includes:
-  `.lua`, `.p8` (all code), and `.p8:N` (single tab; index base pinned by
-  probe). Keyword case-insensitive and recognized at line start before Lua
-  lexing; remainder of line trimmed as filename; quotes not special unless
-  probes show otherwise. Resolve relative to the cart directory using host
-  filesystem semantics, read-only, `..` allowed (no workspace sandbox);
-  workspace excludes affect discovery only, never explicit includes.
+  `.lua`, `.p8` (all code), and `.p8:N` (0-based single tab per probe).
+  Probe-pinned grammar: optional leading spaces/tabs, lowercase `#include`
+  only, spaces-only separator, filename remainder trimmed of trailing
+  spaces/tabs (interior spaces preserved; quotes/trailing comments literal),
+  recognized only in normal Lua lexical context (not inside strings/comments).
+  Resolve relative to the cart directory using host filesystem semantics,
+  read-only, `..` allowed (no workspace sandbox); workspace excludes affect
+  discovery only, never explicit includes.
   Non-recursive: an include inside included content is not expanded and emits
   an Error at that line in the included source; self-include behaves the same.
   Repeated top-level includes are allowed and expanded/counted each time.
@@ -401,11 +405,13 @@ configuration and workspace basics.
 - **Workspace discovery, excludes, and open buffers:** scan workspace folders
   recursively for `.p8` on initialize/folder changes (bounded, cancellable).
   Skip dot-prefixed/hidden directories and `workspace.exclude` globs; do not
-  traverse directory symlinks during discovery; canonicalize and dedupe paths
-  so nested roots scan once. Open documents overlay on-disk content for
-  analysis and opened `.p8` files are tracked even outside workspace roots or
-  matching excludes; `untitled:` documents are standalone text only (no
-  relative include resolution). Excludes control discovery only. Watch and
+  traverse directory symlinks inside the tree (an explicitly configured
+  workspace-root symlink is resolved); canonicalize and dedupe paths so nested
+  roots scan once. Open documents overlay on-disk content for analysis and
+  opened `.p8` files are tracked even outside workspace roots or matching
+  excludes; non-`file` documents (`untitled:`) are inert overlays in Phase 2
+  (no analysis/features or relative include resolution). Excludes control
+  discovery only. Watch and
   reload `.picolsp.json`; full disk-watcher invalidation and hardened
   multi-root precedence wait for Phase 5.
 - **Standalone `.lua` behavior:** explicit opt-in only (config globs or
@@ -413,7 +419,8 @@ configuration and workspace basics.
   cart-like unit with no `__lua__` header: own budget lens/diagnostics
   anchored at the top of the file, same fixed limits and thresholds; resolve
   `#include` relative to the file's directory under the same non-recursive
-  rules (probe Pico-8's `.lua`-as-cartridge include behavior). If a configured
+  rules (Phase 2 probe `INC-007` confirmed PICO-8 expands includes in
+  `.lua`-as-cartridge mode). If a configured
   `.lua` file is currently included by a discovered cart, analyze it only in
   those cart contexts for budget/diagnostics rather than also as an
   independent budget unit.
@@ -448,20 +455,15 @@ configuration and workspace basics.
   phases.
 
 ### Remaining open items
-- Probe/fixture results to record in specs: exact `#include` grammar and edge
-  cases (directive-like line inside long strings/comments, keyword/filename
-  whitespace/quoting, `.p8:N` index base, `.p8` include tab/tab-marker
-  handling, `.lua`-as-cartridge include behavior, CRLF/trailing newline/
-  directive-newline replacement, how include lines and `-->8` markers
-  contribute to `INFO` character counts).
-- Cart structural tolerance details validated by probes where uncertain
-  (duplicate `__lua__` handling, exact future-version diagnostic wording).
-- Concrete fixtures for cart/include/source-map/budget scenarios and their
-  oracle count captures.
-- Spec/implementation details to finalize: exact diagnostic message wording
-  and code-name spelling, `relatedInformation` contributor cap/top N, precise
-  threshold-comparison math, schema file location/validation mechanics, and
-  refresh fallback behavior.
+- Phase 2 probe gates resolved: `INC-001`..`INC-008`, `CART-001`..`CART-005`,
+  and `CHAR-006` are recorded in [quirks.md](specs/quirks.md) and backed by
+  `testdata/carts/`/`testdata/includes/` plus unit/LSP/CLI tests.
+- Spec/implementation details finalized in [PHASE_2.md](specs/PHASE_2.md):
+  diagnostic codes/messages, related-information top-5 cap, threshold math,
+  schema location/validation, publication/refresh fallback, and CLI JSON.
+- Deferred to later phases: broader disk watchers/workspace indexing (Phase 5),
+  editor plugins/optional custom budget protocol (Phase 7), compressed-size
+  and CI benchmark regression gates (Phase 8).
 
 ---
 
