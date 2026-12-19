@@ -1,0 +1,9 @@
+[
+  {
+    "file": "main.p8",
+    "code": "cart-future-version",
+    "severity": "warning",
+    "start": 42,
+    "end": 52
+  }
+]

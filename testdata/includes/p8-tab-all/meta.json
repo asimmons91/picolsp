@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "p8-tab-all",
+  "description": "Cart including all code tabs of another .p8 cart.",
+  "tags": [
+    "includes",
+    "phase2",
+    "p8-target",
+    "tabs"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 6,
+    "chars": 7,
+    "compressed": 7,
+    "rawInfo": "file: main.p8\ntokens:         6 /  8192\nchars:          7 / 65535\ncompressed:     7 / 15616"
+  },
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via GUI console INFO probe (p2probe_info2.py inc_p8_all case): all-tabs include removes the -->8 marker line and the newline immediately before it (`a=1b=2\\n` -> 7 chars)."
+}

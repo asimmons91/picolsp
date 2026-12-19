@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "duplicate-lua",
+  "description": "Cart with two __lua__ regions concatenated in file order.",
+  "tags": [
+    "carts",
+    "phase2",
+    "sections",
+    "duplicate-lua"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 6,
+    "chars": 7,
+    "compressed": 7,
+    "rawInfo": "file: main.p8\ntokens:         6 /  8192\nchars:          7 / 65535\ncompressed:     7 / 15616"
+  },
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via GUI console INFO probe (p2probe_info2.py dup_lua case): both __lua__ payloads concatenate (raw a=1\\nb=2\\n is 8 chars; stripping the final newline gives 7 chars -> 6 tokens, 7 chars, 7 compressed)."
+}

@@ -1,0 +1,293 @@
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDefaultsAndMergePrecedence(t *testing.T) {
+	d := Default()
+	if d.Budget.WarningThreshold != 90 || !d.Budget.Warnings || !d.Budget.CodeLens || !d.Experimental.BudgetNotifications {
+		t.Fatalf("defaults = %+v", d)
+	}
+	file, err := ParseJSON([]byte(`{
+		"files":{"standaloneLuaGlobs":["src/**/*.lua"]},
+		"workspace":{"exclude":["vendor/**"]},
+		"budget":{"warningThreshold":80,"warnings":false},
+		"diagnostics":{"severities":{"token-limit":"warning","char-threshold":"off"}},
+		"metaFiles":["a.meta.lua"],
+		"experimental":{"budgetNotifications":false}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Warnings) != 0 {
+		t.Fatalf("warnings = %v", file.Warnings)
+	}
+	settings, err := ParseJSON([]byte(`{
+		"budget":{"warningThreshold":70,"codeLens":false},
+		"diagnostics":{"severities":{"token-limit":"hint","token-threshold":"information"}},
+		"files":{"standaloneLuaGlobs":["**/*.lua"]}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eff, warns := Effective(file, settings)
+	if len(warns) != 0 {
+		t.Fatalf("warnings = %v", warns)
+	}
+	if eff.Budget.WarningThreshold != 70 || eff.Budget.Warnings || eff.Budget.CodeLens {
+		t.Fatalf("budget = %+v", eff.Budget)
+	}
+	if len(eff.Files.StandaloneLuaGlobs) != 1 || eff.Files.StandaloneLuaGlobs[0] != "**/*.lua" {
+		t.Fatalf("globs = %v", eff.Files.StandaloneLuaGlobs)
+	}
+	if len(eff.Workspace.Exclude) != 1 || eff.Workspace.Exclude[0] != "vendor/**" {
+		t.Fatalf("exclude = %v", eff.Workspace.Exclude)
+	}
+	if eff.Diagnostics.Severities["token-limit"] != "hint" || eff.Diagnostics.Severities["char-threshold"] != "off" || eff.Diagnostics.Severities["token-threshold"] != "information" {
+		t.Fatalf("severities = %v", eff.Diagnostics.Severities)
+	}
+	if eff.Experimental.BudgetNotifications {
+		t.Fatal("reserved budgetNotifications false not preserved")
+	}
+	if len(eff.MetaFiles) != 1 || eff.MetaFiles[0] != "a.meta.lua" {
+		t.Fatalf("metaFiles = %v", eff.MetaFiles)
+	}
+	// Lower layer map untouched by later merge.
+	if file.Diagnostics.Severities["token-limit"] != "warning" {
+		t.Fatal("Merge mutated lower layer map")
+	}
+}
+
+func TestParseValidationFallbackAndWarnings(t *testing.T) {
+	if _, err := ParseJSON([]byte(`{`)); err == nil {
+		t.Fatal("invalid JSON accepted")
+	}
+	if _, err := ParseJSON([]byte(`[]`)); err == nil {
+		t.Fatal("non-object accepted")
+	}
+	for _, bad := range []string{`{} {}`, `{} garbage`, `{"budget":{}} []`} {
+		if _, err := ParseJSON([]byte(bad)); err == nil {
+			t.Errorf("ParseJSON(%q) accepted trailing data", bad)
+		}
+	}
+	l, err := ParseJSON([]byte(`{
+		"unknown":1,
+		"files":{"standaloneLuaGlobs":"bad","extra":true},
+		"workspace":{"exclude":["ok/**","[bad","**"]},
+		"budget":{"warningThreshold":0,"warnings":"yes","codeLens":false,"extra":1},
+		"diagnostics":{"severities":{"token-limit":"bogus","unknown-code":"error","char-limit":"warning"},"x":1},
+		"experimental":{"budgetNotifications":"no"}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Files != nil {
+		t.Fatalf("invalid files key should fall back: %+v", l.Files)
+	}
+	if l.Workspace == nil || l.Workspace.Exclude == nil || strings.Join(*l.Workspace.Exclude, ",") != "ok/**,**" {
+		t.Fatalf("exclude fallback = %+v", l.Workspace)
+	}
+	if l.Budget == nil || l.Budget.WarningThreshold != nil || l.Budget.Warnings != nil || l.Budget.CodeLens == nil || *l.Budget.CodeLens {
+		t.Fatalf("budget validation = %+v", l.Budget)
+	}
+	if l.Diagnostics == nil || l.Diagnostics.Severities["char-limit"] != "warning" || len(l.Diagnostics.Severities) != 1 {
+		t.Fatalf("severity validation = %+v", l.Diagnostics)
+	}
+	if l.Experimental != nil {
+		t.Fatalf("invalid experimental accepted: %+v", l.Experimental)
+	}
+	joined := strings.Join(l.Warnings, "\n")
+	for _, want := range []string{
+		`unknown configuration key "unknown"`,
+		"files.standaloneLuaGlobs", `files.extra`, "invalid glob pattern", "workspace.exclude",
+		"budget.warningThreshold", "budget.warnings", "budget.extra",
+		"unknown diagnostic code", "invalid severity", "diagnostics.x", "experimental.budgetNotifications",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("warnings missing %q:\n%s", want, joined)
+		}
+	}
+	if l.Budget.WarningThreshold == nil && l.Budget.CodeLens != nil && *l.Budget.CodeLens {
+		t.Fatal("unexpected codeLens")
+	}
+	// Per-key fallback preserves lower layer values.
+	merged := Merge(Default(), l)
+	if merged.Budget.WarningThreshold != 90 || !merged.Budget.Warnings || merged.Budget.CodeLens {
+		t.Fatalf("merged fallback = %+v", merged.Budget)
+	}
+}
+
+func TestThresholdBoundsAndLoadFile(t *testing.T) {
+	for _, n := range []int{1, 100} {
+		l, err := ParseJSON([]byte(`{"budget":{"warningThreshold":` + itoa(n) + `}}`))
+		if err != nil || len(l.Warnings) != 0 || l.Budget == nil || *l.Budget.WarningThreshold != n {
+			t.Fatalf("threshold %d rejected: %+v %v %v", n, l, l.Warnings, err)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".picolsp.json")
+	if err := os.WriteFile(path, []byte(`{"budget":{"warningThreshold":55}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	layer, err := LoadFile(path)
+	if err != nil || layer.Budget == nil || *layer.Budget.WarningThreshold != 55 {
+		t.Fatalf("LoadFile = %+v, %v", layer, err)
+	}
+	if _, err := LoadFile(filepath.Join(dir, "missing.json")); err == nil {
+		t.Fatal("missing file accepted")
+	}
+}
+
+func itoa(n int) string       { return string(rune('0' + n/100))[:0] + jsonNumber(n) }
+func jsonNumber(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestGlobSemantics(t *testing.T) {
+	cases := []struct {
+		pat, path string
+		want      bool
+	}{
+		{"*.lua", "a.lua", true},
+		{"*.lua", "dir/a.lua", false},
+		{"**/*.lua", "a.lua", true},
+		{"**/*.lua", "dir/sub/a.lua", true},
+		{"src/**", "src/a.lua", true},
+		{"src/**", "src/sub/a.lua", true},
+		{"src/**", "srcx/a.lua", false},
+		{"a?c.lua", "abc.lua", true},
+		{"a?c.lua", "a/c.lua", false},
+		{"file[0-9].lua", "file5.lua", true},
+		{"file[0-9].lua", "filex.lua", false},
+		{"dir/**/x.lua", "dir/x.lua", true},
+	}
+	for _, tc := range cases {
+		got, err := Match(tc.pat, tc.path)
+		if err != nil || got != tc.want {
+			t.Errorf("Match(%q,%q) = %v,%v want %v", tc.pat, tc.path, got, err, tc.want)
+		}
+	}
+	for _, bad := range []string{"[abc", "a{b,c}", "[!a]", "", `foo\`} {
+		if err := ParseGlob(bad); err == nil {
+			t.Errorf("ParseGlob(%q) succeeded, want error", bad)
+		}
+	}
+	if !MatchAny([]string{"[bad", "dir/**"}, "dir/a.lua") {
+		t.Fatal("MatchAny should ignore invalid pattern and match valid")
+	}
+}
+
+func TestSchemaMatchesValidator(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "schemas", "picolsp.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	props, ok := schema["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("schema missing properties")
+	}
+	for _, key := range []string{"$schema", "files", "workspace", "budget", "diagnostics", "metaFiles", "experimental"} {
+		if _, ok := props[key]; !ok {
+			t.Errorf("schema missing property %q", key)
+		}
+	}
+	defs, _ := schema["$defs"].(map[string]any)
+	sev, _ := defs["severity"].(map[string]any)
+	var enumVals []string
+	for _, v := range sev["enum"].([]any) {
+		enumVals = append(enumVals, v.(string))
+	}
+	for _, v := range []string{"error", "warning", "information", "hint", "off"} {
+		if !strings.Contains(strings.Join(enumVals, ","), v) {
+			t.Errorf("schema severity enum missing %q", v)
+		}
+	}
+	// Canonical good config parses without warnings; bad key warns.
+	good, err := ParseJSON([]byte(`{"$schema":"./docs/schemas/picolsp.schema.json","files":{"standaloneLuaGlobs":["*.lua"]},"budget":{"warningThreshold":90},"diagnostics":{"severities":{"token-limit":"error"}},"experimental":{"budgetNotifications":true}}`))
+	if err != nil || len(good.Warnings) != 0 {
+		t.Fatalf("canonical good config rejected: %+v %v", good.Warnings, err)
+	}
+	bad, err := ParseJSON([]byte(`{"budget":{"warningThreshold":0},"unknown":true}`))
+	if err != nil || len(bad.Warnings) == 0 {
+		t.Fatalf("canonical bad config accepted without warnings")
+	}
+}
+
+func TestGlobUnicodeAndEscapes(t *testing.T) {
+	cases := []struct {
+		pat, path string
+		want      bool
+	}{
+		{"café.lua", "café.lua", true},
+		{"café/*.lua", "café/menu.lua", true},
+		{"données/**", "données/sous/a.p8", true},
+		{"?.lua", "♥.lua", true},
+		{"foo\\*.lua", "foo*.lua", true},
+		{"foo\\*.lua", "foo/bar.lua", false},
+		{"literal\\[1\\].lua", "literal[1].lua", true},
+	}
+	for _, tc := range cases {
+		got, err := Match(tc.pat, tc.path)
+		if err != nil || got != tc.want {
+			t.Errorf("Match(%q,%q) = %v,%v want %v", tc.pat, tc.path, got, err, tc.want)
+		}
+	}
+	if _, err := ParseJSON([]byte(`{"$schema":123}`)); err != nil {
+		t.Fatal(err)
+	}
+	bad, _ := ParseJSON([]byte(`{"$schema":123}`))
+	if len(bad.Warnings) != 1 || !strings.Contains(bad.Warnings[0], "$schema") {
+		t.Fatalf("invalid $schema warnings = %v", bad.Warnings)
+	}
+}
+
+func TestGlobClassEscapesAndIntegralThresholdForms(t *testing.T) {
+	cases := []struct {
+		pat, path string
+		want      bool
+	}{
+		{`[\]]`, "]", true},
+		{`[\]]`, `\`, false},
+		{`[\-]`, "-", true},
+		{`[\-]`, `\`, false},
+		{`[a\-z]`, "-", true},
+		{`[a\-z]`, "m", false},
+		{`[a]`, "a", true},
+		{`foo[\]]/**`, "foo]/a.p8", true},
+	}
+	for _, tc := range cases {
+		got, err := Match(tc.pat, tc.path)
+		if err != nil || got != tc.want {
+			t.Errorf("Match(%q,%q) = %v,%v want %v", tc.pat, tc.path, got, err, tc.want)
+		}
+	}
+	for _, raw := range []struct {
+		js   string
+		want int
+	}{
+		{`{"budget":{"warningThreshold":95.0}}`, 95},
+		{`{"budget":{"warningThreshold":9.5e1}}`, 95},
+		{`{"budget":{"warningThreshold":1e2}}`, 100},
+	} {
+		l, err := ParseJSON([]byte(raw.js))
+		if err != nil || l.Budget == nil || l.Budget.WarningThreshold == nil || *l.Budget.WarningThreshold != raw.want || len(l.Warnings) != 0 {
+			t.Errorf("ParseJSON(%s) = %+v, warnings=%v, err=%v", raw.js, l.Budget, l.Warnings, err)
+		}
+	}
+	for _, bad := range []string{`95.5`, `0`, `101`, `1e400`, `"90"`, `2.0000000000000000001`, `100.0000000000000001`, `0.9999999999999999999`} {
+		l, err := ParseJSON([]byte(`{"budget":{"warningThreshold":` + bad + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l.Budget != nil || len(l.Warnings) == 0 {
+			t.Errorf("invalid threshold %s accepted: %+v warnings=%v", bad, l.Budget, l.Warnings)
+		}
+	}
+}

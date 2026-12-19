@@ -1,0 +1,9 @@
+[
+  {
+    "file": "main.p8",
+    "code": "cart-header-missing",
+    "severity": "warning",
+    "start": 0,
+    "end": 10
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "unsupported-binary",
+  "description": "Binary .p8.png cartridge fixture; never parsed or decoded by PicoLSP.",
+  "tags": [
+    "carts",
+    "phase2",
+    "binary",
+    "unsupported"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {},
+  "notes": "Raw by-design unsupported binary fixture (synthetic PNG-like bytes); Phase 2 emits one unsupported-cart-format warning when opened and logs once, with no parsing or features."
+}

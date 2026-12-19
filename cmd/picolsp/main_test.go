@@ -24,20 +24,18 @@ func TestRunVersion(t *testing.T) {
 	}
 }
 
-func TestRunNoArgs(t *testing.T) {
+func TestRunNoArgsStartsServer(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run(nil, &stdout, &stderr); code == 0 {
-		t.Fatal("run(nil) exit code = 0, want non-zero")
+	code := runIO(nil, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 {
+		t.Fatal("runIO(nil, empty stdin) exit code = 0, want connection-closed non-zero")
 	}
 	if stdout.Len() != 0 {
-		t.Fatalf("run(nil) stdout = %q, want empty", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), "not yet implemented") {
-		t.Fatalf("run(nil) stderr = %q, want not-yet-implemented message", stderr.String())
+		t.Fatalf("runIO(nil) stdout = %q, want empty", stdout.String())
 	}
 }
 
-func TestRunCheckReserved(t *testing.T) {
+func TestRunCheckUsage(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"check"}, &stdout, &stderr); code == 0 {
 		t.Fatal("run(check) exit code = 0, want non-zero")
@@ -45,8 +43,8 @@ func TestRunCheckReserved(t *testing.T) {
 	if stdout.Len() != 0 {
 		t.Fatalf("run(check) stdout = %q, want empty", stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "not yet implemented") {
-		t.Fatalf("run(check) stderr = %q, want not-yet-implemented message", stderr.String())
+	if !strings.Contains(stderr.String(), "usage: picolsp check") {
+		t.Fatalf("run(check) stderr = %q, want check usage", stderr.String())
 	}
 }
 
