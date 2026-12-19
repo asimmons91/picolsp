@@ -617,9 +617,6 @@ func TestMapSpanAcrossSyntheticRepeatedIncludeClampsToOriginSegment(t *testing.T
 
 func TestIncludeRejectsNonRegularFilesAndEmptyP8Tab(t *testing.T) {
 	// A resolver reporting a non-regular file yields include-not-found.
-	fs := &mockFS{files: map[string][]byte{"/cart/pipe": []byte("x"), "/cart/none": nil}}
-	// Override Stat behavior via special mock? Extend mockFS using dirs marker?
-	// Use a tiny custom resolver here.
 	bad := nonRegularResolver{}
 	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include pipe")}
 	a := Assemble(root, bad)
@@ -628,7 +625,7 @@ func TestIncludeRejectsNonRegularFilesAndEmptyP8Tab(t *testing.T) {
 	}
 	// A .p8 target with an existing empty __lua__ section has tab 0, which
 	// selects empty content rather than an invalid-tab diagnostic.
-	fs = &mockFS{files: map[string][]byte{"/cart/empty.p8": cartBytes("")}}
+	fs := &mockFS{files: map[string][]byte{"/cart/empty.p8": cartBytes("")}}
 	root = Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include empty.p8:0")}
 	a = Assemble(root, fs)
 	if len(a.Diagnostics) != 0 {

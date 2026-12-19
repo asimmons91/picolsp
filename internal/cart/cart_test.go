@@ -206,14 +206,8 @@ func TestCartSpansPartitionLosslessly(t *testing.T) {
 	if pos != len(src) {
 		t.Errorf("sections end %d, want EOF %d", pos, len(src))
 	}
-	// Including ignored header bytes and section bytes reconstructs source.
-	var rebuilt []byte
-	rebuilt = append(rebuilt, src[:c.Sections[0].DelimiterSpan.Start]...)
-	for _, sec := range c.Sections {
-		rebuilt = append(rebuilt, sec.DelimiterSpan.Slice(src)...)
-		rebuilt = append(rebuilt, sec.PayloadSpan.Slice(src)...)
-	}
-	// Include bytes between delimiter content and payload (line ending) as gaps.
+	// Including ignored header bytes, delimiter line endings, and section bytes
+	// reconstructs source exactly.
 	var exact []byte
 	cursor := 0
 	for _, sec := range c.Sections {
