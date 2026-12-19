@@ -48,7 +48,9 @@ Count over the lexer token stream of the flat program (not AST nodes):
   error tokens (including unterminated string/number tokens).
 - **Count 0:** comments (`--`, `//`, long comments), whitespace/newlines,
   `local`, `end`, commas `,`, semicolons `;`, periods `.`, colons `:` / `::`,
-  closing brackets `) ] }`.
+  closing brackets `) ] }`. `local` and `end` are contextual: immediately
+  after `.` or `:` they count 1 (`a.local` = 2, `a:end` = 2, `a:local()` = 3,
+  `:local` = 1).
 - **Compound assignments:** every compound-assignment operator (`+=`, `-=`,
   `*=`, `/=`, `%=`, `\=`, `^=`, `..=`, `&=`, `|=`, `^^=`, `<<=`, `>>=`,
   `>>>=`, `<<>=`, `>><=`) is one lexer token and counts as **one** token
@@ -64,20 +66,35 @@ Count over the lexer token stream of the flat program (not AST nodes):
   closers `)`/`]`/`}`, `...`, and function-expression `end`) counts 1, so
   `a=x-2`, `a=f()-2`, `a="x"-2`, `a={1}-2`, `a=...-2`, and
   `a=function() end-2` all keep the sign as one token (`TOK-001`, `TOK-002`,
-  `TOK-009`). The `operators` oracle fixture covers all of these folding and
+  `TOK-009`). Folding also does not happen at the start of the buffer or after
+  `#`, `@`, `$`, `..`, or `in` (`-1` = 2 tokens, `a=#-1` = 5, `a=@-1` = 5,
+  `a=$-1` = 5, `a="x"..-2` = 6, `for k in -1 do end` = 6), while signs after
+  `%`, `not`, `and`, `or`, `return`, commas, and ordinary operators fold
+  (`a=%-1` = 4, `a=not -2` = 4, `a=1 and -2` = 5, `do return -1 end` = 3).
+  The `operators` and `token-edge` oracle fixtures cover these folding and
   binary minus/tilde contexts, including binary `~` after identifiers,
   strings, literals, closers, varargs, and function-expression `end` (`413`
-  tokens / `1161` chars for the fixture).
+  tokens / `1161` chars for `operators`).
 - **Bitwise/rotation/floor-division operators (`TOK-009`):** each operator
-  counts 1; `\` is floor division, `//` is a comment (0 tokens).
+  counts 1; `\` is floor division, `//` is a comment (0 tokens). For malformed
+  directly adjacent sequences where `<<`/`>>` is followed by a two-character
+  operator ending in `=` (other than `<=`/`>=`/`==`; e.g. `a>>-=1`, `a>>~=`,
+  `a<<+=1`), PICO counts one extra token (`a>>-=1` = 5); whitespace removes
+  the extra token (`a>> -=1` = 4), and adjacent `^^=`/`..=`/`<=` forms keep
+  their normal counts (`a>>^^=1` = 4, `a<<<=1` = 4; `token-edge` fixture).
 - **Strings (`TOK-003`), brackets (`TOK-004`), free punctuation
   (`TOK-005`), `//` comments (`TOK-008`):** as verified by the fixture and
   probe table.
 - **Incomplete/unterminated tokens (`TOK-010`):** unterminated short and long
   strings count as 1 token (`incomplete` `a="abc` = 3 tokens/6 chars;
-  `incomplete-long-string` `a=[[abc` = 3 tokens/7 chars); unterminated long
-  comments cost 0; malformed
-  numeric tokens count 1 (with any following separate token counted
+  `incomplete-long-string` `a=[[abc` = 3 tokens/7 chars). An unmatched
+  long-comment opener is treated as a line comment for token counting and
+  following lines count normally (`--[[c\na=1` = 3 tokens, `--[[c\nx]=]` = 2;
+  single-line `incomplete-long-comment` `--[[abc` = 0 tokens/7 chars), while
+  parsing still reports an unfinished long comment. An invalid long-bracket
+  delimiter (`[=...`) counts as one error token and disables further token
+  counting (`a=[=x\nb=1` = 3 tokens, `[=x y` = 1, `token-edge` fixture).
+  Malformed numeric tokens count 1 (with any following separate token counted
   normally, e.g. `malformed-numbers` fixture INFO = 14 tokens/23 chars for
   `a=0b2`, `b=0x`, `c=1e2`, `d=1..2`: malformed `0b` + `2`, invalid `0x`,
   `1` + identifier `e2`, and invalid `1..2` as one number token).
@@ -183,7 +200,8 @@ Verified examples from the fixture/probe results:
   [`testdata/counting/incomplete-long-string/`](../../testdata/counting/incomplete-long-string/),
   [`testdata/counting/incomplete-long-comment/`](../../testdata/counting/incomplete-long-comment/),
   [`testdata/counting/malformed-numbers/`](../../testdata/counting/malformed-numbers/),
-  [`testdata/counting/unicode-glyphs/`](../../testdata/counting/unicode-glyphs/).
+  [`testdata/counting/unicode-glyphs/`](../../testdata/counting/unicode-glyphs/),
+  [`testdata/counting/token-edge/`](../../testdata/counting/token-edge/).
 - Loader-quirk and identifier probe carts with captured `INFO` evidence:
   [`testdata/quirks/loader-crlf/`](../../testdata/quirks/loader-crlf/),
   [`testdata/quirks/loader-bare-cr/`](../../testdata/quirks/loader-bare-cr/),
@@ -208,5 +226,7 @@ Verified examples from the fixture/probe results:
   folding rules, incomplete-token rules, and loader quirks. Review
   refinements added trailing-whitespace, malformed-numbers, unterminated
   long-string, and full 157-glyph oracle fixtures, binary minus/tilde
-  sign-context coverage in `operators`, capture-cart parity checks, and exact
-  raw-byte validation for quirks fixtures.
+  sign-context coverage in `operators`, capture-cart parity checks, exact
+  raw-byte validation for quirks fixtures, and the `token-edge` oracle fixture
+  for folding exclusions, contextual weights, adjacent malformed operators,
+  unmatched long comments, and invalid long-bracket cutoff.

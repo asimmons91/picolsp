@@ -25,5 +25,5 @@
     "compressed": 7,
     "rawInfo": "file: capture.p8\ntokens:         0 /  8192\nchars:          7 / 65535\ncompressed:     7 / 15616"
   },
-  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via capture.p8 INFO. An unterminated long comment costs 0 tokens and all its bytes count as characters (TOK-010)."
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via capture.p8 INFO. This single-line unmatched long-comment opener costs 0 tokens and all its bytes count as characters (TOK-010); a multi-line unmatched opener falls back to a line comment for INFO token counting while parsing still reports an unfinished long comment."
 }

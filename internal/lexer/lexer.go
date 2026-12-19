@@ -243,9 +243,15 @@ func (l *lexer) scanDashComment() {
 			l.emit(TokenLongComment, start, l.i, false)
 			return
 		}
-		l.i = len(l.src)
+		// PICO-8 reporting still rejects the opener as unfinished, but INFO
+		// token counting treats the unmatched opener as a line comment and
+		// lexes following lines normally.
+		l.i = openEnd
+		for l.i < len(l.src) && l.src[l.i] != '\n' && l.src[l.i] != '\r' {
+			l.i++
+		}
 		l.emit(TokenLongComment, start, l.i, true)
-		l.diag(start, l.i, "unfinished long comment")
+		l.diag(start, len(l.src), "unfinished long comment")
 		return
 	}
 	l.i += 2

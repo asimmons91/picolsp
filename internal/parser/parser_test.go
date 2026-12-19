@@ -496,6 +496,14 @@ func TestParseRejectsPICO8Errors(t *testing.T) {
 		"f(a[1 2, 3)",
 		"f(1, a[2 3, 4)",
 		"x=(1 2, y=3)",
+		"if (true)",
+		"while (false)",
+		"if (true) t={a\n=1}",
+		"0x11b=2",
+		"x=a[, end",
+		"x=a. (f[1]) y=2",
+		"x=a. {1} y=2",
+		"t={[1 2] = 3}",
 	}
 	for _, src := range cases {
 		tree := Parse([]byte(src))
@@ -976,6 +984,8 @@ func TestParseDiagnosticSpansUnique(t *testing.T) {
 		{"1 until true", 1},
 		{"do until true end", 1},
 		{"do 1 until true end", 1},
+		{"if (true)", 1},
+		{"while (false)", 1},
 	}
 	for _, tc := range cases {
 		tree := Parse([]byte(tc.src))
@@ -1187,6 +1197,8 @@ func TestParseInvalidLexicalTokensSingleDiagnostic(t *testing.T) {
 		"function \x00() end", "local 0x", "for 0x do end", "::0x::", "goto 0x",
 		"[=x", "\x00x", "!x", "a=[=+1",
 		"function f(0x, a) end", "x=function 0x() end", "x=function 0x",
+		"if !", "while !", "for i=1,!", "a,!",
+		"?1,!", "?1,2,!", "x=?1,!", "if (true) ?1,!",
 	} {
 		tree := Parse([]byte(src))
 		if len(tree.Diagnostics) != 1 {
@@ -1521,6 +1533,8 @@ func TestParseSameLineStatementRecovery(t *testing.T) {
 		{"x=a. (2) y=1", 1, "y=1"},
 		{"[=b=2", 1, "b=2"},
 		{"a=! - b=2", 1, "b=2"},
+		{"x=a. (f[1]) y=2", 1, "y=2"},
+		{"x=a. {1} y=2", 1, "y=2"},
 	} {
 		tree := Parse([]byte(tc.src))
 		if len(tree.Diagnostics) != tc.want {
@@ -1544,6 +1558,8 @@ func TestParseCommaDelimiterSync(t *testing.T) {
 		{"f(a[1 2, 3)", 1, "f(a[1 2, 3)", "", []int{7, 9}},
 		{"f(1, a[2 3, 4)", 1, "f(1, a[2 3, 4)", "", []int{10, 12}},
 		{"x=(1 2, y=3)", 1, "", "x=(1 2, y=3)", []int{6, 8}},
+		{"x=(1 2, 3)", 1, "", "x=(1 2, 3)", []int{6, 8}},
+		{"x=a[1 2, 3]", 1, "", "x=a[1 2, 3]", []int{7, 9}},
 	} {
 		tree := Parse([]byte(tc.src))
 		if len(tree.Diagnostics) != tc.want {
@@ -1590,6 +1606,82 @@ func TestParseUnexpectedBlockTerminatorRecovery(t *testing.T) {
 		}
 		if tc.preserved != "" && !topLevelAssignTexts(tree, tc.preserved) {
 			t.Errorf("Parse(%q): missing assignment %q", tc.src, tc.preserved)
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func TestParseGenericForHeaderRecoveryErrorRegion(t *testing.T) {
+	for _, tc := range []struct {
+		src     string
+		offsets []int
+	}{
+		{"for 12345 do end", []int{5, 8}},
+		{"for \"abc\" do end", []int{5, 6}},
+		{"for 1 local x=1 do end", []int{5, 6, 8, 10}},
+	} {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", tc.src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		for _, off := range tc.offsets {
+			if !tree.InErrorRegion(off) {
+				t.Errorf("Parse(%q): offset %d is not in error region", tc.src, off)
+			}
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func TestParseShorthandErrorPreservesElse(t *testing.T) {
+	for _, tc := range []struct {
+		src       string
+		preserved string
+	}{
+		{"if (false) 1 else a=3", "a=3"},
+		{"if (true) a=b=1 else c=2", "c=2"},
+		{"if (false) 1 elseif true then a=3", "a=3"},
+		{"do\n  if (false) 1 else a=3\nend", "a=3"},
+	} {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", tc.src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		found := false
+		tree.Walk(func(n *Node) bool {
+			if n.Kind == NodeAssignStmt && tree.NodeText(n) == tc.preserved {
+				found = true
+			}
+			return true
+		})
+		if !found {
+			t.Errorf("Parse(%q): assignment %q not preserved after shorthand error", tc.src, tc.preserved)
+		}
+		idx := strings.Index(tc.src, tc.preserved)
+		if idx >= 0 && tree.InErrorRegion(idx) {
+			t.Errorf("Parse(%q): offset %d for %q unexpectedly in error region", tc.src, idx, tc.preserved)
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func TestParseDelimiterRecoveryEdgeBranches(t *testing.T) {
+	for _, src := range []string{
+		"x=a[1 2,",
+		"x=a[1 2,\n3]",
+		"x=a[1 2, end",
+		"x=a[, end",
+		"do x=a[, end",
+		"t={[1 2] = 3}",
+		"if (ok) config={debug=true}",
+	} {
+		tree := Parse([]byte(src))
+		want := 1
+		if src == "if (ok) config={debug=true}" {
+			want = 0
+		}
+		if len(tree.Diagnostics) != want {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want %d", src, len(tree.Diagnostics), tree.Diagnostics, want)
 		}
 		checkTokenMembership(t, tree)
 	}

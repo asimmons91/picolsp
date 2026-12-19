@@ -151,6 +151,7 @@ func (p *parser) invalidTokenRecoveryStop() bool {
 
 func (p *parser) invalidTokenErrorNode() *Node {
 	t := p.cur()
+	p.suppress = true
 	start := t.Span.Start
 	line := p.curLine()
 	idx := p.take()

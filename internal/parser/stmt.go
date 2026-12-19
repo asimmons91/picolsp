@@ -262,11 +262,23 @@ func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
 	}
 	prevLineLimit := p.lineLimit
 	prevChunkTop := p.atChunkTop
+	prevBlockStops := p.blockStops
+	stops := make(map[string]bool, len(prevBlockStops)+4)
+	for k, v := range prevBlockStops {
+		if v {
+			stops[k] = true
+		}
+	}
+	for _, kw := range []string{"end", "else", "elseif", "until"} {
+		stops[kw] = true
+	}
 	p.lineLimit = line + 1
 	p.atChunkTop = false
+	p.blockStops = stops
 	defer func() {
 		p.lineLimit = prevLineLimit
 		p.atChunkTop = prevChunkTop
+		p.blockStops = prevBlockStops
 	}()
 	entrySuppress := p.suppress
 	blockHadError := false
@@ -340,11 +352,16 @@ func (p *parser) parseForStmt() *Node {
 	parts = append(parts, Part{Token: forTok})
 	if !p.tokenKindHere(lexer.TokenIdentifier) {
 		parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected identifier near '%s'", p.foundText()))})
-		// Recover to 'do' or end of line.
+		// Recover to 'do' or end of line, wrapping skipped tokens as an error region.
 		line := p.lastConsumedLine()
+		errStart := p.curPos()
+		var errParts []Part
 		for p.cur() != nil && !p.beyondLineLimit() && !p.isKeywordHere("do") &&
 			!p.isBlockTerminator() && !p.isOperator(";") && p.tokenLine(p.curIndex()) == line {
-			parts = append(parts, Part{Token: p.take()})
+			errParts = append(errParts, Part{Token: p.take()})
+		}
+		if len(errParts) > 0 {
+			parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, errStart)})
 		}
 		if p.isKeywordHere("do") {
 			parts = append(parts, Part{Token: p.take()})
@@ -786,6 +803,18 @@ func (p *parser) parseExprStmt() *Node {
 			if len(errParts) > 0 {
 				parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, start)})
 			}
+		} else if p.suppress && p.cur() != nil && !p.beyondLineLimit() &&
+			!p.isActiveBlockTerminator() && !p.isOperator(";") && !p.invalidTokenRecoveryStop() {
+			start := p.curPos()
+			line := p.curLine()
+			var errParts []Part
+			for p.cur() != nil && p.curLine() == line && !p.isActiveBlockTerminator() &&
+				!p.isOperator(";") && !p.invalidTokenRecoveryStop() {
+				errParts = append(errParts, Part{Token: p.take()})
+			}
+			if len(errParts) > 0 {
+				parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, start)})
+			}
 		}
 		return p.buildNode(NodeAssignStmt, parts, first.Span.Start)
 	}
@@ -884,8 +913,10 @@ func (p *parser) parseQuestionNode(kind NodeKind) *Node {
 				if p.cur() != nil && p.curLine() == line {
 					insertAt = p.curPos()
 				}
-				p.report(source.Span{Start: insertAt, End: insertAt},
-					"expected expression after ',' in print shorthand")
+				if !p.currentTokenInvalid() {
+					p.report(source.Span{Start: insertAt, End: insertAt},
+						"expected expression after ',' in print shorthand")
+				}
 				parts = append(parts, Part{Node: &Node{Kind: NodeError, Span: source.Span{Start: insertAt, End: insertAt}}})
 			}
 			break

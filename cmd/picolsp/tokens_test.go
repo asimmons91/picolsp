@@ -163,6 +163,85 @@ func TestTokensJSONZeroValuesAndErrorFieldSchema(t *testing.T) {
 	}
 }
 
+func TestTokensJSONStdinAndMixedHumanErrors(t *testing.T) {
+	t.Run("json stdin", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runIO([]string{"tokens", "--json", "-"}, strings.NewReader("a=1"), &stdout, &stderr)
+		if code != 0 {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
+		}
+		var out struct {
+			Files []struct {
+				Path   string `json:"path"`
+				Tokens int    `json:"tokens"`
+				Chars  int    `json:"chars"`
+			} `json:"files"`
+			Total struct {
+				Tokens int `json:"tokens"`
+				Chars  int `json:"chars"`
+			} `json:"total"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			t.Fatalf("invalid JSON: %v\n%s", err, stdout.String())
+		}
+		if len(out.Files) != 1 || out.Files[0].Path != "-" || out.Files[0].Tokens != 3 || out.Files[0].Chars != 3 ||
+			out.Total.Tokens != 3 || out.Total.Chars != 3 || stderr.Len() != 0 {
+			t.Fatalf("unexpected JSON stdin result: %+v stderr=%q", out, stderr.String())
+		}
+	})
+	t.Run("json duplicate stdin error", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runIO([]string{"tokens", "--json", "-", "-"}, strings.NewReader("a=1"), &stdout, &stderr)
+		if code == 0 {
+			t.Fatal("exit = 0, want non-zero for duplicate stdin")
+		}
+		var out struct {
+			Files []map[string]json.RawMessage `json:"files"`
+			Total struct {
+				Tokens int `json:"tokens"`
+				Chars  int `json:"chars"`
+			} `json:"total"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			t.Fatalf("invalid JSON: %v\n%s", err, stdout.String())
+		}
+		if len(out.Files) != 2 || string(out.Files[0]["tokens"]) != "3" || out.Files[1]["error"] == nil ||
+			out.Total.Tokens != 3 || out.Total.Chars != 3 || stderr.Len() != 0 {
+			t.Fatalf("unexpected duplicate stdin JSON: %s stderr=%q", stdout.String(), stderr.String())
+		}
+	})
+	t.Run("json stdin read error", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runIO([]string{"tokens", "--json", "-"}, failingReader{}, &stdout, &stderr)
+		if code == 0 {
+			t.Fatal("exit = 0, want non-zero for stdin read failure")
+		}
+		if !strings.Contains(stdout.String(), `"error":"boom read"`) || stderr.Len() != 0 {
+			t.Fatalf("stdout=%q stderr=%q, want JSON error without stderr", stdout.String(), stderr.String())
+		}
+	})
+	t.Run("human mixed success and error", func(t *testing.T) {
+		dir := t.TempDir()
+		good := filepath.Join(dir, "good.lua")
+		missing := filepath.Join(dir, "missing.lua")
+		if err := os.WriteFile(good, []byte("a=1"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		code := runIO([]string{"tokens", good, missing}, strings.NewReader(""), &stdout, &stderr)
+		if code == 0 {
+			t.Fatal("exit = 0, want non-zero for mixed read failure")
+		}
+		if !strings.Contains(stdout.String(), good+": 3 tokens, 3 chars\n") ||
+			!strings.Contains(stdout.String(), "total: 3 tokens, 3 chars\n") {
+			t.Fatalf("stdout = %q, want success line and total", stdout.String())
+		}
+		if !strings.Contains(stderr.String(), missing) {
+			t.Fatalf("stderr = %q, want missing file error", stderr.String())
+		}
+	})
+}
+
 func TestTokensRejectsCartPaths(t *testing.T) {
 	for _, name := range []string{"main.p8", "main.P8.PNG", "game.p8.rom"} {
 		path := filepath.Join(t.TempDir(), name)

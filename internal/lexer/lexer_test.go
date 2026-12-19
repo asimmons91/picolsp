@@ -181,6 +181,84 @@ func TestLexUnterminatedAndInvalid(t *testing.T) {
 	}
 }
 
+func TestLexUnmatchedLongCommentFallback(t *testing.T) {
+	src := []byte("--[[c\na=1")
+	res := Lex(src)
+	if len(res.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v, want 1 unfinished long comment", res.Diagnostics)
+	}
+	var sig []Token
+	var joined []byte
+	for _, tok := range res.Tokens {
+		joined = append(joined, tok.Text...)
+		if !tok.IsTrivia() {
+			sig = append(sig, tok)
+		}
+	}
+	if string(joined) != string(src) {
+		t.Fatalf("lossless reconstruction = %q, want %q", joined, src)
+	}
+	if len(sig) != 3 || sig[0].Text != "a" || sig[1].Text != "=" || sig[2].Text != "1" {
+		t.Fatalf("significant tokens = %+v, want a = 1", sig)
+	}
+	closed := Lex([]byte("--[[c\nx]] y"))
+	if len(closed.Diagnostics) != 0 {
+		t.Fatalf("closed long comment diagnostics = %+v, want none", closed.Diagnostics)
+	}
+	foundY := false
+	for _, tok := range closed.Tokens {
+		if !tok.IsTrivia() && tok.Kind == TokenIdentifier && tok.Text == "y" {
+			foundY = true
+		}
+	}
+	if !foundY {
+		t.Fatalf("closed long comment lost following token y: %+v", closed.Tokens)
+	}
+}
+
+func TestLexHexStopsBeforeFollowingIdentifier(t *testing.T) {
+	src := []byte("0x11b=2 0x11g=2 a=1b=2")
+	res := Lex(src)
+	if len(res.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v, want none", res.Diagnostics)
+	}
+	var sig []Token
+	for _, tok := range res.Tokens {
+		if !tok.IsTrivia() {
+			sig = append(sig, tok)
+		}
+	}
+	want := []struct {
+		kind  TokenKind
+		text  string
+		start int
+		end   int
+	}{
+		{TokenNumber, "0x11b", 0, 5},
+		{TokenOperator, "=", 5, 6},
+		{TokenNumber, "2", 6, 7},
+		{TokenNumber, "0x11", 8, 12},
+		{TokenIdentifier, "g", 12, 13},
+		{TokenOperator, "=", 13, 14},
+		{TokenNumber, "2", 14, 15},
+		{TokenIdentifier, "a", 16, 17},
+		{TokenOperator, "=", 17, 18},
+		{TokenNumber, "1", 18, 19},
+		{TokenIdentifier, "b", 19, 20},
+		{TokenOperator, "=", 20, 21},
+		{TokenNumber, "2", 21, 22},
+	}
+	if len(sig) != len(want) {
+		t.Fatalf("significant tokens = %+v, want %d tokens", sig, len(want))
+	}
+	for i, w := range want {
+		if sig[i].Kind != w.kind || sig[i].Text != w.text || sig[i].Span.Start != w.start || sig[i].Span.End != w.end {
+			t.Errorf("token[%d] = {%s %q %d..%d}, want {%s %q %d..%d}",
+				i, sig[i].Kind, sig[i].Text, sig[i].Span.Start, sig[i].Span.End, w.kind, w.text, w.start, w.end)
+		}
+	}
+}
+
 func TestLexInvalidEscapeMarksTokenInvalid(t *testing.T) {
 	for _, src := range []string{"a=\"bad\\q\"", "a=\"\\256\"", "a=\"abc"} {
 		res := Lex([]byte(src))

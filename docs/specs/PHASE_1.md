@@ -531,13 +531,14 @@ Phase 1 is complete when:
   (`operators` 413 tokens/1161 chars, `unicode` 5/82, `unicode-glyphs` 0/163,
   `whitespace` 8/116, `trailing-whitespace` 6/18, `invalid-bytes` 3/21,
   `incomplete` 3/6, `incomplete-long-string` 3/7, `incomplete-long-comment`
-  0/7, `malformed-numbers` 14/23); parser acceptance fixtures under
-  `testdata/parser/` (`shorthand`, `operators`, `declarations`, `lexical`,
-  `local-eof`, `eof-field-dot`, `eof-target-comma`, `eof-target-field` with
-  `expected.syntaxErrors: 0`); rejection/recovery golden fixtures
-  `testdata/parser/recovery/`, `testdata/parser/rejected/` (96 diagnostics),
-  and `testdata/parser/rejected-colon/` with `diagnostics.golden.json`; raw
-  loader/identifier probe fixtures under `testdata/quirks/` (`loader-crlf`,
+  0/7, `malformed-numbers` 14/23, `token-edge` 230/506); parser acceptance
+  fixtures under `testdata/parser/` (`shorthand`, `operators`, `declarations`,
+  `lexical`, `local-eof`, `eof-field-dot`, `eof-target-comma`,
+  `eof-target-field` with `expected.syntaxErrors: 0`); rejection/recovery
+  golden fixtures `testdata/parser/recovery/`, `testdata/parser/rejected/`
+  (96 diagnostics), and `testdata/parser/rejected-colon/` with
+  `diagnostics.golden.json`; raw loader/identifier probe fixtures under
+  `testdata/quirks/` (`loader-crlf`,
   `loader-bare-cr`, `loader-trailing-newline`, `loader-nul`, `id-case`) with
   exact-byte checks and `testdata/** -text -whitespace` protection.
 - **Verification:** `mise run check` and `mise run cross` pass; fuzz targets
@@ -551,8 +552,8 @@ Phase 1 is complete when:
   fails on an empty corpus).
 - **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U;
   max-size synthetic input ~69.6k chars, 8000 tokens):**
-  - lexer: `BenchmarkLexMaxSize-16` ~1.07 ms/op, ~65 MB/s
-  - counting: `BenchmarkCountMaxSize/Tokens-16` ~56 µs/op, ~1253 MB/s (source
-    bytes); `Chars-16` ~47 µs/op, ~1478 MB/s
-  - parser: `BenchmarkParseMaxSize-16` ~2.02 ms/op, ~35 MB/s
+  - lexer: `BenchmarkLexMaxSize-16` ~1.06 ms/op, ~66 MB/s
+  - counting: `BenchmarkCountMaxSize/Tokens-16` ~74 µs/op, ~947 MB/s (source
+    bytes); `Chars-16` ~31 µs/op, ~2218 MB/s
+  - parser: `BenchmarkParseMaxSize-16` ~2.11 ms/op, ~33 MB/s
   - Compare manually or in Phase 8 CI; no CI benchmark gate in Phase 1.

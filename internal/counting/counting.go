@@ -33,16 +33,31 @@ type TokenCount struct {
 // fixture-backed (counting.md / quirks.md TOK-* rows): identifiers, literals,
 // keywords except local/end, operators except free punctuation, and opening
 // brackets count 1; local, end, commas, semicolons, periods, colons, closers,
-// trivia, and adjacent folded unary +/-~ signs cost 0.
+// trivia, and adjacent folded unary +/-~ signs cost 0. PICO-8 also counts
+// local/end as 1 immediately after '.'/':', adds an extra token for a directly
+// adjacent two-character compound/comparison operator after '<<'/'>>', and
+// stops counting after an invalid long-bracket delimiter error token.
 func CountTokens(tokens []lexer.Token) TokenCount {
 	res := TokenCount{Contributions: make([]TokenContribution, 0, len(tokens))}
 	prevSig := -1
+	disabled := false
 	for i := range tokens {
 		tok := &tokens[i]
 		if tok.Kind.IsTrivia() {
 			continue
 		}
 		count := tokenWeight(tok)
+		if !disabled && tok.Kind == lexer.TokenKeyword && (tok.Text == "local" || tok.Text == "end") &&
+			prevSig >= 0 && tokens[prevSig].Kind == lexer.TokenOperator &&
+			(tokens[prevSig].Text == "." || tokens[prevSig].Text == ":") {
+			count = 1
+		}
+		if !disabled && prevSig >= 0 && tok.Kind == lexer.TokenOperator &&
+			tokens[prevSig].Kind == lexer.TokenOperator &&
+			(tokens[prevSig].Text == "<<" || tokens[prevSig].Text == ">>") &&
+			tokens[prevSig].Span.End == tok.Span.Start && splitsAfterShift(tok.Text) {
+			count++
+		}
 		if (tok.Kind == lexer.TokenOperator && (tok.Text == "-" || tok.Text == "~")) &&
 			isUnaryContext(tokens, prevSig) {
 			next := nextSignificant(tokens, i+1)
@@ -51,6 +66,9 @@ func CountTokens(tokens []lexer.Token) TokenCount {
 				count = 0
 			}
 		}
+		if disabled {
+			count = 0
+		}
 		res.Contributions = append(res.Contributions, TokenContribution{
 			Span:       tok.Span,
 			TokenIndex: i,
@@ -58,8 +76,26 @@ func CountTokens(tokens []lexer.Token) TokenCount {
 		})
 		res.Total += count
 		prevSig = i
+		if isInvalidLongBracketToken(tok) {
+			disabled = true
+		}
 	}
 	return res
+}
+
+func isInvalidLongBracketToken(tok *lexer.Token) bool {
+	return tok.Kind == lexer.TokenError && len(tok.Text) >= 2 && tok.Text[0] == '['
+}
+
+func splitsAfterShift(op string) bool {
+	if len(op) != 2 || op[1] != '=' {
+		return false
+	}
+	switch op[0] {
+	case '-', '+', '*', '/', '%', '\\', '^', '&', '|', '~', '!':
+		return true
+	}
+	return false
 }
 
 func tokenWeight(tok *lexer.Token) int {
@@ -97,9 +133,22 @@ func nextSignificant(tokens []lexer.Token, from int) int {
 
 func isUnaryContext(tokens []lexer.Token, prevSig int) bool {
 	if prevSig < 0 {
-		return true
+		return false
 	}
-	return !endsExpression(&tokens[prevSig])
+	prev := &tokens[prevSig]
+	if endsExpression(prev) {
+		return false
+	}
+	if prev.Kind == lexer.TokenKeyword && prev.Text == "in" {
+		return false
+	}
+	if prev.Kind == lexer.TokenOperator {
+		switch prev.Text {
+		case "#", "@", "$", "..":
+			return false
+		}
+	}
+	return true
 }
 
 func endsExpression(tok *lexer.Token) bool {

@@ -3,6 +3,7 @@ package counting
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,31 +87,64 @@ func TestCountingFixtures(t *testing.T) {
 	}
 }
 
-func checkRawInfo(t *testing.T, name, raw string, tokens, chars, compressed int) {
-	t.Helper()
+func validateRawInfo(raw string, tokens, chars, compressed int) error {
 	lines := strings.Split(raw, "\n")
 	if len(lines) != 4 || !strings.HasPrefix(lines[0], "file: ") {
-		t.Fatalf("%s: rawInfo must have 4 INFO lines, got %q", name, raw)
+		return fmt.Errorf("rawInfo must have 4 INFO lines, got %q", raw)
 	}
 	re := regexp.MustCompile(`^(tokens|chars|compressed):\s+(\d+) /\s*(\d+)$`)
 	want := map[string]int{"tokens": tokens, "chars": chars, "compressed": compressed}
 	limits := map[string]int{"tokens": TokenLimit, "chars": CharLimit, "compressed": 15616}
+	seen := make(map[string]bool, len(want))
 	for _, line := range lines[1:] {
 		m := re.FindStringSubmatch(line)
 		if m == nil {
-			t.Fatalf("%s: malformed rawInfo line %q", name, line)
+			return fmt.Errorf("malformed rawInfo line %q", line)
 		}
+		key := m[1]
+		if seen[key] {
+			return fmt.Errorf("duplicate rawInfo line for %s", key)
+		}
+		seen[key] = true
 		got, err := strconv.Atoi(m[2])
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		lim, err := strconv.Atoi(m[3])
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
-		if got != want[m[1]] || lim != limits[m[1]] {
-			t.Errorf("%s: rawInfo %s = %d/%d, want %d/%d", name, m[1], got, lim, want[m[1]], limits[m[1]])
+		if got != want[key] || lim != limits[key] {
+			return fmt.Errorf("rawInfo %s = %d/%d, want %d/%d", key, got, lim, want[key], limits[key])
 		}
+	}
+	for _, key := range []string{"tokens", "chars", "compressed"} {
+		if !seen[key] {
+			return fmt.Errorf("rawInfo missing %s line", key)
+		}
+	}
+	return nil
+}
+
+func checkRawInfo(t *testing.T, name, raw string, tokens, chars, compressed int) {
+	t.Helper()
+	if err := validateRawInfo(raw, tokens, chars, compressed); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+}
+
+func TestValidateRawInfoRequiresEachInfoLineOnce(t *testing.T) {
+	valid := "file: main.p8\ntokens: 3 / 8192\nchars: 3 / 65535\ncompressed: 10 / 15616"
+	if err := validateRawInfo(valid, 3, 3, 10); err != nil {
+		t.Fatalf("valid rawInfo rejected: %v", err)
+	}
+	duplicate := "file: main.p8\ntokens: 3 / 8192\ntokens: 3 / 8192\ntokens: 3 / 8192"
+	if err := validateRawInfo(duplicate, 3, 3, 10); err == nil {
+		t.Fatal("duplicate rawInfo lines accepted")
+	}
+	missingCompressed := "file: main.p8\ntokens: 3 / 8192\nchars: 3 / 65535"
+	if err := validateRawInfo(missingCompressed, 3, 3, 10); err == nil {
+		t.Fatal("rawInfo missing compressed line accepted")
 	}
 }
 
