@@ -92,6 +92,7 @@ func TestCountTokensProbedRules(t *testing.T) {
 		{"a=0b2", 4},
 		{"a=0x", 3},
 		{"a=1e2", 4},
+		{"a=1\x00b", 5},
 		{"a=x-2", 5},
 		{"a=\"x\"-2", 5},
 		{"a=true-2", 5},

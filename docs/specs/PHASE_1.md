@@ -184,11 +184,16 @@ desugaring):
   (placement/line rules per probes), compound assignments (newline placement
   per `SYN-008`), etc.
 - **Shorthand AST/CST nodes preserve original syntax**:
-  - `ShorthandIfStmt` / `ShorthandWhileStmt`: condition starts with `(`, body
-    statements are on the same logical line, and the next logical newline token
-    ends the construct (newlines inside long comments/strings do not end it;
-    nested compound constructs and closing delimiters/names must stay on the
-    logical line); same-line `else` attaches to shorthand `if`, while
+  - `ShorthandIfStmt` / `ShorthandWhileStmt`: the initial condition and first
+    body token must be on the same physical source line as the `if`/`while`
+    keyword (newlines inside long comments/strings in the condition or before
+    the first body token invalidate shorthand: `if (true --[[c\n]]) a=1`,
+    `if (true) --[[c\n]] a=1`, `if ([[x\ny]]) a=1`, and
+    `if --[[c\n]] (true) a=1` are rejected); once the body starts, statements
+    are bounded by the next logical newline token (`TokenNewline`), so long
+    comments/strings after the first body statement do not end the body while
+    nested compound constructs, closing delimiters, and header names must stay
+    on that logical line; same-line `else` attaches to shorthand `if`, while
     shorthand `if` also supports same-line `elseif condition then/do body` chains
     and a trailing `else body`; next-line `elseif`/`else` only attach to an
     enclosing standard `if` (`SYN-001` verified); standard `if` accepts `do`
@@ -224,10 +229,14 @@ desugaring):
   but not `repeat` bodies (locals remain in scope through `until`). PICO-8
   0.2.7 accepts a bare `local` or trailing comma (`local a,`) at top-level EOF
   without a syntax error (not inside a shorthand body); it also accepts
-  EOF-truncated field access ending in `.` (`a.`, `a.b.`, `a[1].`, `f().`,
-  `(a).`) and assignment target lists ending in a trailing comma (`a,`,
-  `a,b,`, `a.b,c,`, `a[1],b,`) at top-level EOF. Other missing local/field/
-  expression names are rejected. Return inside a shorthand body ends at the
+  EOF-truncated field access ending in `.` in standalone statement expressions
+  and assignment target lists (`a.`, `a.b.`, `a[1].`, `f().`, `(a).`, `a,b.`,
+  `a,b.c.`, `a[1],b.`, `a,b().`, `a,(b).`) and assignment target lists ending
+  in a trailing comma (`a,`, `a,b,`, `a.b,c,`, `a[1],b,`) at top-level EOF.
+  The EOF-dot quirk does not apply inside larger expressions (`x=a.`,
+  `local x=a.`, `a+=b.`, `x=1+a.`, `repeat a=1 until a.` are rejected). Other
+  missing local/field/expression names are rejected. Return inside a shorthand
+  body ends at the
   shorthand logical line (`if (true) return 1\nb=2` is valid; a trailing comma
   `if (true) return 1,\nb=2` is rejected without consuming the next line).
 - **Precedence/associativity** mirror PICO-8's Lua-derived table (from lowest
@@ -524,9 +533,9 @@ Phase 1 is complete when:
   `incomplete` 3/6, `incomplete-long-string` 3/7, `incomplete-long-comment`
   0/7, `malformed-numbers` 14/23); parser acceptance fixtures under
   `testdata/parser/` (`shorthand`, `operators`, `declarations`, `lexical`,
-  `local-eof`, `eof-field-dot`, `eof-target-comma` with
+  `local-eof`, `eof-field-dot`, `eof-target-comma`, `eof-target-field` with
   `expected.syntaxErrors: 0`); rejection/recovery golden fixtures
-  `testdata/parser/recovery/`, `testdata/parser/rejected/` (81 diagnostics),
+  `testdata/parser/recovery/`, `testdata/parser/rejected/` (95 diagnostics),
   and `testdata/parser/rejected-colon/` with `diagnostics.golden.json`; raw
   loader/identifier probe fixtures under `testdata/quirks/` (`loader-crlf`,
   `loader-bare-cr`, `loader-trailing-newline`, `loader-nul`, `id-case`) with
@@ -542,8 +551,8 @@ Phase 1 is complete when:
   fails on an empty corpus).
 - **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U;
   max-size synthetic input ~69.6k chars, 8000 tokens):**
-  - lexer: `BenchmarkLexMaxSize-16` ~0.97 ms/op, ~72 MB/s
-  - counting: `BenchmarkCountMaxSize/Tokens-16` ~52 µs/op, ~1337 MB/s (source
-    bytes); `Chars-16` ~30 µs/op, ~2292 MB/s
-  - parser: `BenchmarkParseMaxSize-16` ~1.89 ms/op, ~37 MB/s
+  - lexer: `BenchmarkLexMaxSize-16` ~0.96 ms/op, ~73 MB/s
+  - counting: `BenchmarkCountMaxSize/Tokens-16` ~50 µs/op, ~1386 MB/s (source
+    bytes); `Chars-16` ~46 µs/op, ~1523 MB/s
+  - parser: `BenchmarkParseMaxSize-16` ~1.91 ms/op, ~36 MB/s
   - Compare manually or in Phase 8 CI; no CI benchmark gate in Phase 1.

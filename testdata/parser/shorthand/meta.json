@@ -4,7 +4,7 @@
     "syntaxErrors": 0
   },
   "name": "shorthand",
-  "notes": "Valid PICO-8 0.2.7 syntax; headless pico8 -x probes confirm shorthand line rules (newlines inside long comments and strings do not terminate the shorthand logical line), shorthand elseif/then/do chains, empty shorthand bodies with same-line delimiters/else, accepted shorthand conditions that begin with a parenthesized group and have no later parenthesized/call group, do variants, nested ? expressions, and compound assignments across newlines (a +=\\n2 and a\\n+=2 both set a=3). Expected zero syntax-error diagnostics.",
+  "notes": "Valid PICO-8 0.2.7 syntax; headless pico8 -x probes confirm shorthand line rules (initial condition and first body token must be on the same physical line—newlines inside long comments/strings in the condition or before the first body token invalidate shorthand—while long comments/strings after the body starts continue on the logical newline-token line), shorthand elseif/then/do chains, empty shorthand bodies with same-line delimiters/else, accepted shorthand conditions that begin with a parenthesized group and have no later parenthesized/call group, do variants, nested ? expressions, and compound assignments across newlines (a +=\\n2 and a\\n+=2 both set a=3). Expected zero syntax-error diagnostics.",
   "pico8": {
     "build": "0.2.7",
     "platform": "linux-amd64",

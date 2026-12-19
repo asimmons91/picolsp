@@ -458,6 +458,12 @@
   {
     "code": "syntax-error",
     "severity": "error",
+    "spanStart": 1134,
+    "spanEnd": 1135
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
     "spanStart": 1142,
     "spanEnd": 1143
   },
@@ -484,5 +490,83 @@
     "severity": "error",
     "spanStart": 1191,
     "spanEnd": 1192
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1212,
+    "spanEnd": 1213
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1235,
+    "spanEnd": 1236
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1252,
+    "spanEnd": 1253
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1275,
+    "spanEnd": 1276
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1302,
+    "spanEnd": 1303
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1318,
+    "spanEnd": 1319
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1339,
+    "spanEnd": 1345
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1394,
+    "spanEnd": 1400
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1455,
+    "spanEnd": 1461
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1489,
+    "spanEnd": 1491
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1492,
+    "spanEnd": 1496
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1499,
+    "spanEnd": 1500
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1504,
+    "spanEnd": 1505
   }
 ]

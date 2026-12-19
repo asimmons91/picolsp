@@ -92,3 +92,22 @@ x=a. 2
 a= =1
 for k in pairs(t), do end
 t={[1]=}
+if (true --[[c
+]]) a=1
+if (true) --[[c
+]] a=1
+if ([[x
+y]]) a=1
+if --[[c
+]] (true) a=1
+while (false --[[c
+]]) a=1
+if ("a\
+b") a=1
+repeat if (true) goto L local x=1 ::L:: until true
+repeat while (false) goto L local x=1 ::L:: until true
+repeat if (false) a=1 else goto L local x=1 ::L:: until true
+0x
+"abc
+a=+1
+a=+1 b=2

@@ -78,7 +78,7 @@ func TestLexTokens(t *testing.T) {
 }
 
 func TestLexMaximalMunchOperators(t *testing.T) {
-	src := []byte("+= -= *= /= %= \\= ^= ..= &= |= ^^= <<= >>= >>>= <<>= >><= == ~= != <= >= << >> >>> <<> >>< ^^ ... :: .. // x")
+	src := []byte("+= -= *= /= %= \\= ^= ..= &= |= ^^= <<= >>= >>>= <<>= >><= == ~= != <= >= < > << >> >>> <<> >>< ^^ # ... :: .. // x")
 	res := Lex(src)
 	var got []string
 	for _, tok := range res.Tokens {
@@ -87,9 +87,31 @@ func TestLexMaximalMunchOperators(t *testing.T) {
 		}
 	}
 	// // starts a line comment and consumes the rest of the line.
-	want := []string{"+=", "-=", "*=", "/=", "%=", "\\=", "^=", "..=", "&=", "|=", "^^=", "<<=", ">>=", ">>>=", "<<>=", ">><=", "==", "~=", "!=", "<=", ">=", "<<", ">>", ">>>", "<<>", ">><", "^^", "...", "::", "..", "// x"}
+	want := []string{"+=", "-=", "*=", "/=", "%=", "\\=", "^=", "..=", "&=", "|=", "^^=", "<<=", ">>=", ">>>=", "<<>=", ">><=", "==", "~=", "!=", "<=", ">=", "<", ">", "<<", ">>", ">>>", "<<>", ">><", "^^", "#", "...", "::", "..", "// x"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("operators = %v, want %v", got, want)
+	}
+}
+
+func TestLexBareCRNewlines(t *testing.T) {
+	src := []byte("a=1\rb=2\r")
+	res := Lex(src)
+	if len(res.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v, want none", res.Diagnostics)
+	}
+	var newlines []string
+	var joined []byte
+	for _, tok := range res.Tokens {
+		if tok.Kind == TokenNewline {
+			newlines = append(newlines, tok.Text)
+		}
+		joined = append(joined, tok.Text...)
+	}
+	if strings.Join(newlines, "|") != "\r|\r" {
+		t.Fatalf("newline tokens = %q, want two bare CRs", newlines)
+	}
+	if !bytes.Equal(joined, src) {
+		t.Fatalf("reconstructed %q, want %q", joined, src)
 	}
 }
 

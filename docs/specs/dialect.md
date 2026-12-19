@@ -118,11 +118,18 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
 - **Single-line `if` / `while`:** the condition must start with `(`. With no
   `then`/`do` (`if`) or `do` (`while`) on the same logical line, the shorthand
   body is the sequence of statements before the next logical newline token and
-  ends there (`SYN-001`). Logical line breaks are lexer `TokenNewline` tokens;
-  newlines inside long comments or strings do not end the shorthand line (for
-  example `if (false) a=1 --[[c\n]] printh("INSIDE")\nprinth("AFTER")` keeps
-  `printh("INSIDE")` in the body, while `?1 --[[c\n]] ?2` is rejected as an
-  unclosed `?`). Nested compound constructs started in a shorthand body,
+  ends there (`SYN-001`). Initial shorthand classification requires the
+  condition and first body token to stay on the same physical source line as
+  the `if`/`while` keyword: newlines inside long comments or strings in the
+  condition or before the first body token invalidate shorthand
+  (`if (true --[[c\n]]) a=1`, `if (true) --[[c\n]] a=1`, `if ([[x\ny]]) a=1`,
+  `if ("a\\\nb") a=1`, `if --[[c\n]] (true) a=1`, and
+  `while (false --[[c\n]]) a=1` are rejected with missing `then`/`do`). Once
+  the body has started, its boundary is the next logical newline token
+  (`TokenNewline`); newlines inside long comments/strings then do not end the
+  body (for example `if (false) a=1 --[[c\n]] printh("INSIDE")\nprinth("AFTER")`
+  keeps `printh("INSIDE")` in the body, while `?1 --[[c\n]] ?2` is rejected as
+  an unclosed `?`). Nested compound constructs started in a shorthand body,
   closing delimiters, member/header names, and expression continuations must
   stay on that logical line; multiline nested `do`/`if`/`while`/`for`/
   `repeat`/`function` constructs and next-line `)`, `]`, `}`, `.name`, `:name`,
@@ -174,7 +181,10 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
   syntax errors (`SYN-005`). The Lua 5.2 end-of-block label exception applies
   to non-chunk `do`/function/loop blocks, but not to a `repeat` body's trailing
   label before `until`, because repeat-body locals remain in scope through the
-  `until` expression.
+  `until` expression. A trailing label in a shorthand `if`/`while` body nested
+  directly in a `repeat` body is likewise not exempt when `until` follows on
+  the same logical line; a newline before `until` leaves it as an ordinary
+  shorthand-body end-of-block label.
 - **Call sugar:** string-call, table-call, and method-call sugar (`f"x"`,
   `f{...}`, `t:m"x"`) follow Lua 5.2 conventions (`SYN-006`).
 
@@ -206,10 +216,13 @@ comment) at top-level EOF without a syntax error (the quirk does not apply
 inside shorthand bodies such as `if (true) local` or `if (true) local a,`);
 other missing local names (for example `local a, = 1` or `do local a, end`)
 are rejected. At top-level EOF PICO-8 also accepts truncated field access
-ending in `.` (`a.`, `a.b.`, `a[1].`, `f().`, `(a).`) and assignment target
-lists ending in a trailing comma (`a,`, `a,b,`, `a.b,c,`, `a[1],b,`) without
-syntax diagnostics; the parser preserves these as recovery nodes without
-diagnostics.
+ending in `.` in standalone statement expressions and assignment target lists
+(`a.`, `a.b.`, `a[1].`, `f().`, `(a).`, `a,b.`, `a,b.c.`, `a[1],b.`, `a,b().`,
+`a,(b).`) and assignment target lists ending in a trailing comma (`a,`,
+`a,b,`, `a.b,c,`, `a[1],b,`) without syntax diagnostics; the parser preserves
+these as recovery nodes without diagnostics. The EOF-dot quirk does not apply
+inside larger expressions (`x=a.`, `local x=a.`, `a+=b.`, `x=1+a.`,
+`local a,b=a.`, `repeat a=1 until a.` are rejected).
 The CST preserves original tokens and syntax with no desugaring; shorthand
 nodes (`ShorthandIfStmt`, `ShorthandWhileStmt`, `PrintShorthandStmt`,
 `CompoundAssignStmt`) record their original tokens.
@@ -243,7 +256,7 @@ while (false);               -- empty shorthand body
   chains, nested `?` expressions, long-comment logical lines, deep-nesting
   safety, and missing-terminator recovery are additionally pinned by parser
   fixtures (`declarations`, `rejected`, `local-eof`, `eof-field-dot`,
-  `eof-target-comma`, `shorthand`) and parser tests.
+  `eof-target-comma`, `eof-target-field`, `shorthand`) and parser tests.
 - P8SCII escapes and string termination are verified by lexer/parser tests and
   `testdata/parser/operators/`. `#include` and `-->8` semantics remain Phase 2
   concerns ([cart-format.md](cart-format.md), `INC-*`, `CART-*`).
@@ -263,8 +276,9 @@ while (false);               -- empty shorthand body
   [`testdata/parser/declarations/`](../../testdata/parser/declarations/),
   [`testdata/parser/lexical/`](../../testdata/parser/lexical/),
   [`testdata/parser/local-eof/`](../../testdata/parser/local-eof/),
-  [`testdata/parser/eof-field-dot/`](../../testdata/parser/eof-field-dot/), and
-  [`testdata/parser/eof-target-comma/`](../../testdata/parser/eof-target-comma/)
+  [`testdata/parser/eof-field-dot/`](../../testdata/parser/eof-field-dot/),
+  [`testdata/parser/eof-target-comma/`](../../testdata/parser/eof-target-comma/),
+  and [`testdata/parser/eof-target-field/`](../../testdata/parser/eof-target-field/)
   (`expected.syntaxErrors: 0`).
 - Recovery/rejection golden fixtures:
   [`testdata/parser/recovery/`](../../testdata/parser/recovery/),

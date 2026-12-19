@@ -23,8 +23,8 @@ type parser struct {
 	atChunkTop    bool
 	varargAllowed bool
 	depth         int
-	nestingError  bool
 	allowEOFDot   bool
+	eofDotUsed    bool
 }
 
 func newParser(src []byte, tokens []lexer.Token, lexical []source.Diagnostic) *parser {
@@ -63,12 +63,19 @@ func (p *parser) enterNesting() bool {
 func (p *parser) leaveNesting() { p.depth-- }
 
 func (p *parser) nestingLimitNode() *Node {
-	if !p.nestingError {
-		p.nestingError = true
-		p.reportAtCurrent("nesting too deep")
+	start := p.curPos()
+	p.reportAtCurrent("nesting too deep")
+	var parts []Part
+	if p.cur() != nil {
+		line := p.curLine()
+		for p.cur() != nil && p.curLine() == line && !p.beyondLineLimit() {
+			parts = append(parts, Part{Token: p.take()})
+		}
 	}
-	pos := p.curPos()
-	return &Node{Kind: NodeError, Span: source.Span{Start: pos, End: pos}}
+	if len(parts) > 0 {
+		return p.buildNode(NodeError, parts, start)
+	}
+	return &Node{Kind: NodeError, Span: source.Span{Start: start, End: start}}
 }
 
 func (p *parser) skipTrivia() {
@@ -242,6 +249,29 @@ func (p *parser) tokenKind(kind lexer.TokenKind) bool {
 	return t != nil && t.Kind == kind
 }
 
+func (p *parser) currentTokenInvalid() bool {
+	t := p.cur()
+	return t != nil && t.Invalid
+}
+
+func (p *parser) nodeHasInvalidToken(n *Node) bool {
+	if n == nil {
+		return false
+	}
+	for _, part := range n.Parts {
+		if part.Node != nil {
+			if p.nodeHasInvalidToken(part.Node) {
+				return true
+			}
+			continue
+		}
+		if part.Token >= 0 && part.Token < len(p.tokens) && p.tokens[part.Token].Invalid {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *parser) foundText() string {
 	if t := p.cur(); t != nil {
 		if len(t.Text) > 24 {
@@ -344,11 +374,24 @@ func (p *parser) shorthandConditionOK(cond *Node) bool {
 	return closedFirst
 }
 
-func (p *parser) canUseShorthand(cond *Node, condLine, stmtLine int) bool {
+func (p *parser) canUseShorthand(cond *Node, condLine, stmtLine, stmtPhysLine int) bool {
 	if condLine != stmtLine || p.cur() == nil || p.curLine() != condLine {
 		return false
 	}
 	if p.isOperator("(") {
+		return false
+	}
+	// PICO-8 rejects shorthand if the initial condition (including any long
+	// comment/string newline inside or before it) or the first body token is
+	// not on the same physical source line as the if/while keyword. Once the
+	// body starts, logical newline tokens bound the body.
+	if p.lines.Line(cond.Span.Start) != stmtPhysLine {
+		return false
+	}
+	if cond.Span.End > cond.Span.Start && p.lines.Line(cond.Span.End-1) != stmtPhysLine {
+		return false
+	}
+	if p.lines.Line(p.curPos()) != stmtPhysLine {
 		return false
 	}
 	return p.shorthandConditionOK(cond)
@@ -368,6 +411,9 @@ func (p *parser) report(span source.Span, message string) {
 }
 
 func (p *parser) reportAtCurrent(format string, args ...any) {
+	if p.currentTokenInvalid() {
+		return
+	}
 	if p.lineLimit > 0 && p.cur() != nil && p.beyondLineLimit() {
 		pos := p.lineLimitEndOffset()
 		p.report(source.Span{Start: pos, End: pos}, fmt.Sprintf(format, args...))
@@ -397,8 +443,15 @@ func (p *parser) missingExpected(parts []Part, message string) *Node {
 	if p.cur() == nil || p.beyondLineLimit() || p.tokenLine(p.curIndex()) != line {
 		pos := p.boundaryAfterParts(line, parts)
 		span := source.Span{Start: pos, End: pos}
-		p.report(span, message)
+		if !p.currentTokenInvalid() {
+			p.report(span, message)
+		}
 		return &Node{Kind: NodeMissingToken, Span: span, Missing: true}
+	}
+	if p.currentTokenInvalid() {
+		start := p.curPos()
+		idx := p.take()
+		return p.buildNode(NodeError, []Part{{Token: idx}}, start)
 	}
 	p.report(p.currentSpan(), message)
 	return p.missingNode()
@@ -415,16 +468,29 @@ func (p *parser) missingExpectedRecover(parts []Part, message string) *Node {
 		return p.missingExpected(parts, message)
 	}
 	start := p.curPos()
-	p.report(p.currentSpan(), message)
+	if !p.currentTokenInvalid() {
+		p.report(p.currentSpan(), message)
+	}
 	var errParts []Part
-	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line &&
-		!p.isBlockTerminator() && !p.isOperator(";") {
+	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line && !p.isRecoverySync() {
 		errParts = append(errParts, Part{Token: p.take()})
 	}
 	if len(errParts) > 0 {
 		return p.buildNode(NodeError, errParts, start)
 	}
 	return p.missingNode()
+}
+
+func (p *parser) isRecoverySync() bool {
+	if p.isBlockTerminator() || p.isOperator(";") || p.isOperator(",") ||
+		p.isOperator(")") || p.isOperator("]") || p.isOperator("}") {
+		return true
+	}
+	if t := p.cur(); t != nil {
+		_, _, ok := binaryInfo(t)
+		return ok
+	}
+	return false
 }
 
 func (p *parser) expectKeyword(parts *[]Part, kw string) bool {

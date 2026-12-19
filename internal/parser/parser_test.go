@@ -160,6 +160,24 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 		"a = 1\na,b,",
 		"a = {x=1}\na.b,c,",
 		"a = {}\na[1],b,",
+		"x=#t",
+		"x = #t + 1",
+		"if #t > 0 then x=1 end",
+		"if a != b then x=1 end",
+		"if a ~= b then x=1 end",
+		"if a == b then x=1 end",
+		"x = a < b and a <= b or a > b and a >= b",
+		"x={1,}",
+		"x={1;}",
+		"x={a=1,}",
+		"x={a=1;}",
+		"if (true) a=1\rb=2",
+		"a = 1\nb = 1\na,b.",
+		"a = 1\nb = 1\na,b.c.",
+		"a = {}\nb = {}\na[1],b.",
+		"a = 1\nb = 1\na,b().",
+		"a = 1\nb = 1\na,(b).",
+		"repeat if (true) goto L local x=1 ::L::\nuntil true",
 	}
 	for _, src := range cases {
 		tree := parseOK(t, src)
@@ -404,6 +422,31 @@ func TestParseRejectsPICO8Errors(t *testing.T) {
 		"for k in do end",
 		"function f(a,) end",
 		"t={[1 2}",
+		"if (true --[[c\n]]) a=1",
+		"if (true) --[[c\n]] a=1",
+		"if ([[x\ny]]) a=1",
+		"if --[[c\n]] (true) a=1",
+		"while (false --[[c\n]]) a=1",
+		"if (\"a\\\nb\") a=1",
+		"repeat if (true) goto L local x=1 ::L:: until true",
+		"repeat while (false) goto L local x=1 ::L:: until true",
+		"repeat if (false) a=1 else goto L local x=1 ::L:: until true",
+		"a,b",
+		"while true do local f=function() break end end",
+		"a=+1",
+		"a=*1",
+		"a=1++2",
+		"a=[=x",
+		"0x",
+		"\"abc",
+		"0x=1",
+		"local \x00",
+		"goto \x00",
+		"function \x00() end",
+		"local 0x",
+		"for 0x do end",
+		"::0x::",
+		"goto 0x",
 	}
 	for _, src := range cases {
 		tree := Parse([]byte(src))
@@ -904,16 +947,28 @@ func TestNodeKindStrings(t *testing.T) {
 }
 
 func TestParseDeepNestingDoesNotPanic(t *testing.T) {
-	for _, src := range [][]byte{
-		[]byte(strings.Repeat("(", 100000)),
-		[]byte(strings.Repeat("do ", 600) + strings.Repeat("end ", 600)),
-	} {
-		tree := Parse(src)
-		if tree.Root == nil || tree.Root.Span.End != len(src) {
-			t.Fatalf("root span = %+v, want end %d", tree.Root, len(src))
+	cases := []struct {
+		src        []byte
+		wantNested int
+	}{
+		{[]byte(strings.Repeat("(", 100000)), 1},
+		{[]byte(strings.Repeat("do ", 600) + strings.Repeat("end ", 600)), 1},
+		{[]byte("x=" + strings.Repeat("(", 600) + "\ny=" + strings.Repeat("(", 600)), 2},
+		{[]byte("if true " + strings.Repeat("(", 600) + "\ny=" + strings.Repeat("(", 600)), 1},
+	}
+	for _, tc := range cases {
+		tree := Parse(tc.src)
+		if tree.Root == nil || tree.Root.Span.End != len(tc.src) {
+			t.Fatalf("root span = %+v, want end %d", tree.Root, len(tc.src))
 		}
-		if len(tree.Diagnostics) == 0 {
-			t.Fatalf("Parse(%d bytes): expected nesting diagnostic", len(src))
+		nesting := 0
+		for _, d := range tree.Diagnostics {
+			if d.Message == "nesting too deep" {
+				nesting++
+			}
+		}
+		if nesting != tc.wantNested {
+			t.Fatalf("Parse(%d bytes): nesting diagnostics = %d, want %d (%+v)", len(tc.src), nesting, tc.wantNested, tree.Diagnostics)
 		}
 	}
 }
@@ -1047,6 +1102,151 @@ func TestParseMalformedHeadersAndRecovery(t *testing.T) {
 	}
 	if tree := Parse([]byte("do ?1, end")); len(tree.Diagnostics) != 1 {
 		t.Errorf("Parse(do ?1, end) diagnostics = %d (%+v), want 1", len(tree.Diagnostics), tree.Diagnostics)
+	}
+}
+
+func TestParseInvalidLexicalTokensSingleDiagnostic(t *testing.T) {
+	for _, src := range []string{
+		"0x", "\"abc", "[[abc", "0x=1", "local \x00", "goto \x00",
+		"function \x00() end", "local 0x", "for 0x do end", "::0x::", "goto 0x",
+	} {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func TestParseExpressionErrorRecovery(t *testing.T) {
+	for _, src := range []string{"a=+1", "a=*1", "a=1++2", "a=[=x"} {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		checkTokenMembership(t, tree)
+	}
+	tree := Parse([]byte("a=+1 b=2"))
+	if len(tree.Diagnostics) != 1 {
+		t.Fatalf("Parse(a=+1 b=2) diagnostics = %d (%+v), want 1", len(tree.Diagnostics), tree.Diagnostics)
+	}
+	if !topLevelAssignTexts(tree, "b=2") {
+		t.Error("Parse(a=+1 b=2): b=2 not preserved as top-level assignment")
+	}
+}
+
+func TestParseDelimiterSuffixPreserved(t *testing.T) {
+	cases := []struct {
+		src, kindText string
+		kind          NodeKind
+	}{
+		{"f((1 2), 3)", "f((1 2), 3)", NodeCallExpr},
+		{"x=(1 2) + 3", "(1 2) + 3", NodeBinaryExpr},
+		{"f(1 2, 3)", "f(1 2, 3)", NodeCallExpr},
+	}
+	for _, tc := range cases {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", tc.src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		found := false
+		tree.Walk(func(n *Node) bool {
+			if n.Kind == tc.kind && tree.NodeText(n) == tc.kindText {
+				found = true
+			}
+			return true
+		})
+		if !found {
+			t.Errorf("Parse(%q): suffix node %s %q not preserved", tc.src, tc.kind, tc.kindText)
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func TestParseGotoLabelCrossLineRecovery(t *testing.T) {
+	for _, src := range []string{"goto\n(f)()", "::x\n(f)()"} {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		found := false
+		tree.Walk(func(n *Node) bool {
+			if n.Kind == NodeCallStmt && tree.NodeText(n) == "(f)()" {
+				found = true
+			}
+			return true
+		})
+		if !found {
+			t.Errorf("Parse(%q): next-line call statement not preserved", src)
+		}
+		checkTokenMembership(t, tree)
+	}
+	tree := Parse([]byte("::x: ::y::\ngoto y"))
+	if len(tree.Diagnostics) != 1 {
+		t.Fatalf("Parse(::x: ::y:: goto y) diagnostics = %d (%+v), want 1", len(tree.Diagnostics), tree.Diagnostics)
+	}
+	foundLabel := false
+	tree.Walk(func(n *Node) bool {
+		if n.Kind == NodeLabelStmt && tree.NodeText(n) == "::y::" {
+			foundLabel = true
+		}
+		if n.Kind == NodeGotoStmt && tree.NodeText(n) == "goto y" {
+			// valid goto must not get a no-visible-label diagnostic
+		}
+		return true
+	})
+	if !foundLabel {
+		t.Error("next label ::y:: was swallowed")
+	}
+	for _, d := range tree.Diagnostics {
+		if strings.Contains(d.Message, "no visible label 'y'") {
+			t.Errorf("spurious missing label diagnostic: %+v", d)
+		}
+	}
+}
+
+func TestParseAssignmentAndFunctionHeaderRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		kind NodeKind
+		text string
+	}{
+		{"a,b\nc=2", NodeAssignStmt, "c=2"},
+		{"a,b\nlocal x=1", NodeLocalDeclStmt, "local x=1"},
+		{"a,b\nfunction f() end", NodeFunctionStmt, "function f() end"},
+		{"function f\ng()", NodeCallStmt, "g()"},
+		{"function f\nlocal x=1", NodeLocalDeclStmt, "local x=1"},
+	} {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", tc.src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		found := false
+		tree.Walk(func(n *Node) bool {
+			if n.Kind == tc.kind && tree.NodeText(n) == tc.text {
+				found = true
+			}
+			return true
+		})
+		if !found {
+			t.Errorf("Parse(%q): next-line %s %q not preserved", tc.src, tc.kind, tc.text)
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func TestLexicalOperatorsAndTableTrailingSeparatorsParse(t *testing.T) {
+	for _, src := range []string{
+		"x=#t", "if #t > 0 then x=1 end",
+		"if a != b then x=1 end", "if a ~= b then x=1 end",
+		"x = a < b and a <= b or a > b and a >= b",
+		"x={1,}", "x={1;}", "x={a=1,}", "x={a=1;}",
+	} {
+		parseOK(t, src)
+	}
+	tree := parseOK(t, "if (true) a=1\rb=2")
+	if !topLevelAssignTexts(tree, "b=2") {
+		t.Error("bare CR did not end shorthand body before b=2")
 	}
 }
 

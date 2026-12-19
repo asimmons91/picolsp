@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/source"
@@ -161,7 +162,12 @@ func (p *parser) scanGotoStmt(stmt *Node, scope *gotoScope, order int, atEnd boo
 		switch child.Kind {
 		case NodeBlock:
 			childScope := p.newGotoScope(scope)
-			p.scanGotoInBlock(child, childScope, stmt.Kind != NodeRepeatStmt)
+			allowAtEnd := stmt.Kind != NodeRepeatStmt
+			if allowAtEnd && (stmt.Kind == NodeShorthandIfStmt || stmt.Kind == NodeShorthandWhileStmt) &&
+				p.blockFollowedBySameLineUntil(child) {
+				allowAtEnd = false
+			}
+			p.scanGotoInBlock(child, childScope, allowAtEnd)
 		case NodeFunctionExpr, NodeFunctionParams:
 			if child.Kind == NodeFunctionExpr {
 				p.scanGotoFunctionBody(child)
@@ -192,6 +198,29 @@ func (p *parser) scanGotoNested(n *Node, scope *gotoScope, order int) {
 		}
 		p.scanGotoNested(child, scope, order)
 	}
+}
+
+func (p *parser) blockFollowedBySameLineUntil(block *Node) bool {
+	if block == nil {
+		return false
+	}
+	idx := sort.Search(len(p.tokens), func(i int) bool {
+		return p.tokens[i].Span.Start >= block.Span.End
+	})
+	for idx < len(p.tokens) && p.tokens[idx].Kind.IsTrivia() {
+		idx++
+	}
+	if idx >= len(p.tokens) {
+		return false
+	}
+	tok := p.tokens[idx]
+	if tok.Kind != lexer.TokenKeyword || tok.Text != "until" {
+		return false
+	}
+	if block.Span.End <= block.Span.Start {
+		return false
+	}
+	return p.tokenLine(idx) == p.lineAtOffset(block.Span.End-1)
 }
 
 func (p *parser) scanGotoFunctionBody(fn *Node) {

@@ -118,6 +118,7 @@ func (p *parser) lastTokenLine(n *Node) int {
 func (p *parser) parseWhileStmt() *Node {
 	whileTok := p.take()
 	whileLine := p.tokenLine(whileTok)
+	whilePhysLine := p.lines.Line(p.tokens[whileTok].Span.Start)
 	condStartsParen := p.isOperator("(")
 	cond := p.parseExpression(1)
 	condLine := p.lastTokenLine(cond)
@@ -136,7 +137,7 @@ func (p *parser) parseWhileStmt() *Node {
 		return p.buildNode(NodeWhileStmt, parts, p.tokens[whileTok].Span.Start)
 	}
 
-	if condStartsParen && p.canUseShorthand(cond, condLine, whileLine) {
+	if condStartsParen && p.canUseShorthand(cond, condLine, whileLine, whilePhysLine) {
 		p.loopDepth++
 		body := p.parseShorthandBody(condLine, false)
 		p.loopDepth--
@@ -158,6 +159,7 @@ func (p *parser) parseWhileStmt() *Node {
 func (p *parser) parseIfStmt() *Node {
 	ifTok := p.take()
 	ifLine := p.tokenLine(ifTok)
+	ifPhysLine := p.lines.Line(p.tokens[ifTok].Span.Start)
 	condStartsParen := p.isOperator("(")
 	cond := p.parseExpression(1)
 	condLine := p.lastTokenLine(cond)
@@ -170,7 +172,7 @@ func (p *parser) parseIfStmt() *Node {
 		return p.buildNode(NodeIfStmt, parts, p.tokens[ifTok].Span.Start)
 	}
 
-	if condStartsParen && p.canUseShorthand(cond, condLine, ifLine) {
+	if condStartsParen && p.canUseShorthand(cond, condLine, ifLine, ifPhysLine) {
 		prevLineLimit := p.lineLimit
 		p.lineLimit = condLine + 1
 		body := p.parseShorthandBody(condLine, true)
@@ -454,8 +456,15 @@ func (p *parser) parseFunctionStmt() *Node {
 }
 
 func (p *parser) parseFunctionBodyParts(parts []Part) []Part {
-	params, hasVararg := p.parseFunctionParams()
+	params, hasVararg, headerOK := p.parseFunctionParams()
 	parts = append(parts, Part{Node: params})
+	if !headerOK {
+		pos := p.boundaryAfterParts(p.lastConsumedLine(), parts)
+		span := source.Span{Start: pos, End: pos}
+		parts = append(parts, Part{Node: &Node{Kind: NodeBlock, Span: span}})
+		parts = append(parts, Part{Node: &Node{Kind: NodeMissingToken, Span: span, Missing: true}})
+		return parts
+	}
 	prevLoopDepth := p.loopDepth
 	prevVararg := p.varargAllowed
 	p.loopDepth = 0
@@ -586,9 +595,9 @@ func (p *parser) parseGotoStmt() *Node {
 		parts = append(parts, Part{Token: p.take()})
 	} else {
 		msg := fmt.Sprintf("expected label name near '%s'", p.foundText())
-		if p.cur() != nil && p.tokenOnLine() && !p.isBlockTerminator() {
+		if p.cur() != nil && p.tokenOnLine() && p.curLine() == p.lastConsumedLine() && !p.isBlockTerminator() && !p.isOperator(";") {
 			p.reportAtCurrent("%s", msg)
-			line := p.curLine()
+			line := p.lastConsumedLine()
 			var errParts []Part
 			for p.cur() != nil && p.tokenOnLine() && p.curLine() == line && !p.isBlockTerminator() && !p.isOperator(";") {
 				errParts = append(errParts, Part{Token: p.take()})
@@ -613,9 +622,9 @@ func (p *parser) parseLabelStmt() *Node {
 		parts = append(parts, Part{Token: p.take()})
 	} else {
 		msg := fmt.Sprintf("expected label name near '%s'", p.foundText())
-		if p.cur() != nil && p.tokenOnLine() && !p.isBlockTerminator() {
+		if p.cur() != nil && p.tokenOnLine() && p.curLine() == p.lastConsumedLine() && !p.isBlockTerminator() && !p.isOperator(";") {
 			p.reportAtCurrent("%s", msg)
-			line := p.curLine()
+			line := p.lastConsumedLine()
 			var errParts []Part
 			for p.cur() != nil && p.tokenOnLine() && !p.isOperatorHere("::") && !p.isBlockTerminator() && !p.isOperator(";") && p.curLine() == line {
 				errParts = append(errParts, Part{Token: p.take()})
@@ -633,11 +642,11 @@ func (p *parser) parseLabelStmt() *Node {
 		parts = append(parts, Part{Token: p.take()})
 	} else {
 		msg := fmt.Sprintf("expected '::' near '%s'", p.foundText())
-		if p.cur() != nil && p.tokenOnLine() && !p.isBlockTerminator() {
+		if p.cur() != nil && p.tokenOnLine() && p.curLine() == p.lastConsumedLine() && !p.isBlockTerminator() && !p.isOperator(";") && !p.isOperatorHere("::") {
 			p.reportAtCurrent("%s", msg)
-			line := p.curLine()
+			line := p.lastConsumedLine()
 			var errParts []Part
-			for p.cur() != nil && p.tokenOnLine() && !p.isBlockTerminator() && !p.isOperator(";") && p.curLine() == line {
+			for p.cur() != nil && p.tokenOnLine() && !p.isBlockTerminator() && !p.isOperator(";") && !p.isOperatorHere("::") && p.curLine() == line {
 				errParts = append(errParts, Part{Token: p.take()})
 			}
 			if len(errParts) > 0 {
@@ -654,9 +663,13 @@ func (p *parser) parseLabelStmt() *Node {
 
 func (p *parser) parseExprStmt() *Node {
 	prevAllowEOFDot := p.allowEOFDot
+	prevEOFDotUsed := p.eofDotUsed
+	defer func() { p.eofDotUsed = prevEOFDotUsed }()
 	p.allowEOFDot = true
+	p.eofDotUsed = false
 	first := p.parsePostfixExpression()
 	p.allowEOFDot = prevAllowEOFDot
+	eofDotFirst := p.eofDotUsed
 	if first == nil {
 		return p.parseInvalidStatement()
 	}
@@ -664,7 +677,7 @@ func (p *parser) parseExprStmt() *Node {
 		return first
 	}
 	if !p.beyondLineLimit() && isCompoundAssignmentOperator(p.cur()) {
-		if !isCompoundTarget(first) {
+		if !isCompoundTarget(first) && !p.nodeHasInvalidToken(first) {
 			p.report(first.Span, "invalid assignment target near '"+p.sliceText(first.Span)+"'")
 		}
 		opTok := p.take()
@@ -675,9 +688,10 @@ func (p *parser) parseExprStmt() *Node {
 	}
 	if !p.beyondLineLimit() && (p.isOperator("=") || p.isOperator(",")) {
 		parts := []Part{{Node: first}}
-		if !isAssignableVar(first) {
+		if !isAssignableVar(first) && !p.nodeHasInvalidToken(first) {
 			p.report(first.Span, "invalid assignment target near '"+p.sliceText(first.Span)+"'")
 		}
+		p.eofDotUsed = eofDotFirst
 		for !p.beyondLineLimit() && p.isOperator(",") {
 			comma := p.take()
 			parts = append(parts, Part{Token: comma})
@@ -691,10 +705,14 @@ func (p *parser) parseExprStmt() *Node {
 				parts = append(parts, Part{Node: p.lineBoundaryErrorNode()})
 				return p.buildNode(NodeAssignStmt, parts, first.Span.Start)
 			}
+			prevAllow := p.allowEOFDot
+			p.allowEOFDot = true
+			p.eofDotUsed = false
 			target := p.parsePostfixExpression()
+			p.allowEOFDot = prevAllow
 			if target == nil {
 				target = p.expressionErrorNode()
-			} else if target.Kind != NodeError && !isAssignableVar(target) {
+			} else if target.Kind != NodeError && !isAssignableVar(target) && !p.nodeHasInvalidToken(target) {
 				p.report(target.Span, "invalid assignment target near '"+p.sliceText(target.Span)+"'")
 			}
 			parts = append(parts, Part{Node: target})
@@ -703,23 +721,29 @@ func (p *parser) parseExprStmt() *Node {
 			parts = append(parts, Part{Node: p.lineBoundaryErrorNode()})
 			return p.buildNode(NodeAssignStmt, parts, first.Span.Start)
 		}
+		missingAssign := false
 		if p.isOperator("=") {
 			parts = append(parts, Part{Token: p.take()})
+		} else if p.eofDotUsed && p.cur() == nil && p.lineLimit == 0 {
+			missingAssign = true
 		} else {
 			parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected '=' near '%s'", p.foundText()))})
+			missingAssign = true
 		}
-		if p.canStartExpression() {
-			for {
-				expr := p.parseExpression(1)
-				parts = append(parts, Part{Node: expr})
-				if p.isOperatorHere(",") {
-					parts = append(parts, Part{Token: p.take()})
-					continue
+		if !missingAssign {
+			if p.canStartExpression() {
+				for {
+					expr := p.parseExpression(1)
+					parts = append(parts, Part{Node: expr})
+					if p.isOperatorHere(",") {
+						parts = append(parts, Part{Token: p.take()})
+						continue
+					}
+					break
 				}
-				break
+			} else {
+				parts = append(parts, Part{Node: p.expressionErrorNode()})
 			}
-		} else {
-			parts = append(parts, Part{Node: p.expressionErrorNode()})
 		}
 		return p.buildNode(NodeAssignStmt, parts, first.Span.Start)
 	}
@@ -733,7 +757,9 @@ func (p *parser) parseExprStmt() *Node {
 	}
 	// Not a valid statement: report once and consume the rest of the offending
 	// logical line as an error region for recovery.
-	p.report(first.Span, "syntax error near '"+p.sliceText(first.Span)+"'")
+	if !p.nodeHasInvalidToken(first) {
+		p.report(first.Span, "syntax error near '"+p.sliceText(first.Span)+"'")
+	}
 	var errParts []Part
 	errParts = append(errParts, Part{Node: first})
 	if !p.atEOF() {
@@ -757,7 +783,7 @@ func (p *parser) parseInvalidStatement() *Node {
 		return p.buildNode(NodeError, parts, startPos)
 	}
 	t := p.cur()
-	if t.Kind != lexer.TokenError {
+	if !t.Invalid {
 		p.reportAtCurrent("unexpected symbol near '%s'", p.foundText())
 	}
 	line := p.curLine()

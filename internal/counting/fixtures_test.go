@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -182,5 +183,39 @@ func TestQuirksFixtures(t *testing.T) {
 		if !seen[name] {
 			t.Errorf("missing quirk fixture %q", name)
 		}
+	}
+}
+
+func TestGitAttributesProtectRawFixtures(t *testing.T) {
+	root := filepath.Join("..", "..")
+	attrs, err := os.ReadFile(filepath.Join(root, ".gitattributes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(attrs), "testdata/** -text -whitespace") {
+		t.Fatalf(".gitattributes missing raw fixture protection rule: %q", attrs)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
+		t.Skip("not running inside a git checkout")
+	}
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git executable not available")
+	}
+	paths := []string{
+		"testdata/quirks/loader-crlf/main.p8",
+		"testdata/quirks/loader-bare-cr/main.p8",
+		"testdata/counting/trailing-whitespace/main.lua",
+	}
+	args := append([]string{"check-attr", "text", "whitespace", "--"}, paths...)
+	cmd := exec.Command(gitPath, args...)
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git check-attr failed: %v: %s", err, out)
+	}
+	text := string(out)
+	if strings.Count(text, "text: unset") != len(paths) || strings.Count(text, "whitespace: unset") != len(paths) {
+		t.Fatalf("git attributes do not disable text/whitespace normalization for all raw fixtures:\n%s", text)
 	}
 }
