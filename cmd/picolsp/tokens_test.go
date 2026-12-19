@@ -113,6 +113,56 @@ func TestTokensJSONPerFileErrorContinues(t *testing.T) {
 	}
 }
 
+func TestTokensJSONZeroValuesAndErrorFieldSchema(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.lua")
+	missing := filepath.Join(dir, "missing.lua")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"tokens", "--json", empty, missing}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 {
+		t.Fatal("exit code = 0, want non-zero for per-file read failure")
+	}
+	var out struct {
+		SchemaVersion int                          `json:"schemaVersion"`
+		Files         []map[string]json.RawMessage `json:"files"`
+		Total         map[string]json.RawMessage   `json:"total"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stdout.String())
+	}
+	if out.SchemaVersion != 1 || len(out.Files) != 2 {
+		t.Fatalf("unexpected JSON envelope: %+v", out)
+	}
+	if string(out.Files[0]["path"]) != `"`+empty+`"` {
+		t.Fatalf("files[0].path = %s, want %q", out.Files[0]["path"], empty)
+	}
+	if _, ok := out.Files[0]["error"]; ok {
+		t.Fatalf("valid file entry unexpectedly has error field: %s", stdout.String())
+	}
+	for _, key := range []string{"tokens", "chars"} {
+		if string(out.Files[0][key]) != "0" {
+			t.Fatalf("files[0].%s = %q, want zero value present", key, out.Files[0][key])
+		}
+		if string(out.Total[key]) != "0" {
+			t.Fatalf("total.%s = %q, want zero value present", key, out.Total[key])
+		}
+	}
+	if _, ok := out.Files[1]["error"]; !ok {
+		t.Fatalf("error file entry missing error field: %s", stdout.String())
+	}
+	for _, key := range []string{"tokens", "chars"} {
+		if _, ok := out.Files[1][key]; ok {
+			t.Fatalf("error file entry unexpectedly has %s field: %s", key, stdout.String())
+		}
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty in JSON mode", stderr.String())
+	}
+}
+
 func TestTokensRejectsCartPaths(t *testing.T) {
 	for _, name := range []string{"main.p8", "main.P8.PNG", "game.p8.rom"} {
 		path := filepath.Join(t.TempDir(), name)

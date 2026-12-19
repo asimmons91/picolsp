@@ -86,6 +86,9 @@ func (p *parser) completeLabelStmt(n *Node) bool {
 	colons, identifiers := 0, 0
 	for _, part := range n.Parts {
 		if part.Node != nil {
+			if part.Node.Kind == NodeError || part.Node.Missing || part.Node.Kind == NodeMissingToken {
+				return false
+			}
 			continue
 		}
 		if part.Token < 0 || part.Token >= len(p.tokens) {

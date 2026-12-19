@@ -65,8 +65,8 @@ byte/line positions via Phase 2 conversion.
 - Loader parses embedded LuaCATS using `internal/luacats` at startup (or
   once via `sync.Once`), validates against manifest, builds immutable
   `catalog.Catalog`:
-  - `Catalog.Symbols` keyed by name (case-normalized lookup per `[PROBE:
-    ID-*]`; original lowercase names canonical).
+  - `Catalog.Symbols` keyed by exact canonical name (case-sensitive lookup
+    per `ID-001`/`ID-002`; original lowercase names canonical).
   - Entry kinds: `Function`, `Method` (string methods), `Callback` (`_init`,
     `_update`, `_update60`, `_draw`), `Alias/Type` (pseudo-enums, classes),
     `Constant` (if any user-facing constants are documented).
@@ -260,8 +260,9 @@ Documentation comments (shared scanner):
 
 ### 5.2 Filtering, case, and replacement range
 
-- Match typed prefix per `[PROBE: ID-*]` normalization/case rules; inserted
-  API names are canonical lowercase. `filterText` is the original spelling.
+- Match typed prefix using the verified case-sensitive identifier rules
+  (`ID-001`/`ID-002`); inserted API names are canonical lowercase.
+  `filterText` is the original spelling.
 - Replacement range = identifier prefix immediately before cursor (for member
   context, starts after `.`/`:`; trigger char not replaced; starts after
   leading digit? identifiers only). Byte offsets converted to LSP positions;
@@ -389,8 +390,8 @@ Documentation comments (shared scanner):
   (`{file,start,end}`), document symbol trees. Include scopes/shadowing/
   forward globals, nested functions, table members (literal/assignment/
   method), string methods on literals/annotated vars, suppression in comments/
-  strings/non-code, unknown receiver returns empty, uppercase/case rules per
-  probes.
+  strings/non-code, unknown receiver returns empty, and case-sensitive
+  identifier behavior per `ID-001`/`ID-002`.
 - **LSP integration tests:** initialize capabilities include new providers;
   request sequences over in-memory/stdio harness; multiple tabs/includes;
   hover precedence with budget anchor; definition to unopened included file

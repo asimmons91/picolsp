@@ -27,6 +27,7 @@ type parser struct {
 	depth         int
 	allowEOFDot   bool
 	eofDotUsed    bool
+	blockStops    map[string]bool
 }
 
 func newParser(src []byte, tokens []lexer.Token, lexical []source.Diagnostic) *parser {
@@ -464,6 +465,7 @@ func (p *parser) missingExpected(parts []Part, message string) *Node {
 		return &Node{Kind: NodeMissingToken, Span: span, Missing: true}
 	}
 	if p.currentTokenInvalid() {
+		p.suppress = true
 		start := p.curPos()
 		idx := p.take()
 		return p.buildNode(NodeError, []Part{{Token: idx}}, start)
@@ -483,12 +485,40 @@ func (p *parser) missingExpectedRecover(parts []Part, message string) *Node {
 		return p.missingExpected(parts, message)
 	}
 	start := p.curPos()
-	if !p.currentTokenInvalid() {
+	if p.currentTokenInvalid() {
+		p.suppress = true
+	} else {
 		p.report(p.currentSpan(), message)
 	}
 	var errParts []Part
-	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line &&
-		!p.isBlockTerminator() && !p.isOperator(";") {
+	var closers []string
+recover:
+	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line {
+		if p.isBlockTerminator() || p.isOperator(";") {
+			break
+		}
+		t := p.cur()
+		if len(closers) == 0 {
+			if p.isOperator(",") || p.isOperator(")") || p.isOperator("]") || p.isOperator("}") ||
+				p.invalidTokenRecoveryStop() {
+				break
+			}
+		}
+		if t.Kind == lexer.TokenOperator {
+			switch t.Text {
+			case "(":
+				closers = append(closers, ")")
+			case "[":
+				closers = append(closers, "]")
+			case "{":
+				closers = append(closers, "}")
+			case ")", "]", "}":
+				if len(closers) == 0 || closers[len(closers)-1] != t.Text {
+					break recover
+				}
+				closers = closers[:len(closers)-1]
+			}
+		}
 		errParts = append(errParts, Part{Token: p.take()})
 	}
 	if len(errParts) > 0 {
@@ -497,22 +527,59 @@ func (p *parser) missingExpectedRecover(parts []Part, message string) *Node {
 	return p.missingNode()
 }
 
-// missingDelimiterRecover is missingExpectedRecover for an expected closing
-// delimiter. It consumes stray same-line tokens up to that delimiter (or a
-// statement/block boundary), leaving the delimiter for the caller to consume.
+func (p *parser) expectedClosingAhead(closing string) bool {
+	line := p.curLine()
+	for off := 1; ; off++ {
+		idx := p.peekIndex(off)
+		if idx < 0 || idx >= len(p.tokens) {
+			return false
+		}
+		tok := &p.tokens[idx]
+		if p.tokenLine(idx) != line {
+			return false
+		}
+		if tok.Kind == lexer.TokenKeyword {
+			switch tok.Text {
+			case "end", "else", "elseif", "until":
+				return false
+			}
+		}
+		if tok.Kind == lexer.TokenOperator {
+			if tok.Text == closing {
+				return true
+			}
+			switch tok.Text {
+			case ";", ")", "]", "}":
+				return false
+			}
+		}
+	}
+}
+
+// missingDelimiterRecover recovers from an expected closing delimiter. It
+// consumes stray same-line tokens up to the requested delimiter or a
+// statement/expression boundary, leaving sync tokens for the caller.
 func (p *parser) missingDelimiterRecover(parts []Part, message, closing string) *Node {
 	line := p.lastConsumedLine()
 	if p.cur() == nil || p.beyondLineLimit() || p.tokenLine(p.curIndex()) != line {
 		return p.missingExpected(parts, message)
 	}
 	start := p.curPos()
-	if !p.currentTokenInvalid() {
+	if p.currentTokenInvalid() {
+		p.suppress = true
+	} else {
 		p.report(p.currentSpan(), message)
 	}
 	var errParts []Part
-	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line &&
-		!p.isBlockTerminator() && !p.isOperator(";") && !p.isOperatorHere(closing) &&
-		!p.isOperator(")") && !p.isOperator("]") && !p.isOperator("}") {
+	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line {
+		if p.isBlockTerminator() || p.isOperator(";") || p.isOperatorHere(closing) ||
+			p.isOperator(")") || p.isOperator("]") || p.isOperator("}") ||
+			p.invalidTokenRecoveryStop() {
+			break
+		}
+		if p.isOperator(",") && (len(errParts) > 0 || !p.expectedClosingAhead(closing)) {
+			break
+		}
 		errParts = append(errParts, Part{Token: p.take()})
 	}
 	if len(errParts) > 0 {
@@ -621,7 +688,9 @@ func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 	}
 	entrySuppress := p.suppress
 	prevChunkTop := p.atChunkTop
+	prevBlockStops := p.blockStops
 	p.atChunkTop = top
+	p.blockStops = stops
 	blockHadError := false
 	firstStatement := true
 	lastDiagStart := -1
@@ -676,6 +745,7 @@ func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 		}
 	}
 	p.atChunkTop = prevChunkTop
+	p.blockStops = prevBlockStops
 	if blockHadError {
 		p.suppress = true
 	} else {
@@ -693,6 +763,19 @@ func (p *parser) isKeywordAny(set map[string]bool) bool {
 		return false
 	}
 	return set[t.Text]
+}
+
+func (p *parser) isActiveBlockTerminator() bool {
+	t := p.cur()
+	if t == nil || t.Kind != lexer.TokenKeyword {
+		return false
+	}
+	switch t.Text {
+	case "end", "else", "elseif", "until":
+		return p.blockStops != nil && p.blockStops[t.Text]
+	default:
+		return false
+	}
 }
 
 func (p *parser) isBlockTerminator() bool {

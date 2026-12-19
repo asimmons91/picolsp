@@ -149,6 +149,21 @@ func (p *parser) invalidTokenRecoveryStop() bool {
 	return isCompoundAssignmentOperator(next)
 }
 
+func (p *parser) invalidTokenErrorNode() *Node {
+	t := p.cur()
+	start := t.Span.Start
+	line := p.curLine()
+	idx := p.take()
+	parts := []Part{{Token: idx}}
+	for p.cur() != nil && p.curLine() == line && !p.isBlockTerminator() && !p.isOperator(";") &&
+		!p.isOperator(",") && !p.isOperator(")") && !p.isOperator("]") && !p.isOperator("}") &&
+		!p.invalidTokenRecoveryStop() {
+		next := p.take()
+		parts = append(parts, Part{Token: next})
+	}
+	return p.buildNode(NodeError, parts, start)
+}
+
 func (p *parser) expressionErrorNode() *Node {
 	if p.lineLimit > 0 && (p.cur() == nil || p.beyondLineLimit()) {
 		pos := p.lineLimitEndOffset()
@@ -165,21 +180,9 @@ func (p *parser) expressionErrorNode() *Node {
 	}
 	if t.Invalid {
 		// The lexer already emitted the diagnostic for this token. Consume
-		// adjacent malformed-token bytes so recovery does not report a second
-		// generic error for the remainder.
-		start := t.Span.Start
-		lastEnd := t.Span.End
-		idx := p.take()
-		parts := []Part{{Token: idx}}
-		for p.cur() != nil && p.tokenOnLine() && p.curPos() == lastEnd && !p.isRecoverySync() {
-			if p.invalidTokenRecoveryStop() {
-				break
-			}
-			next := p.take()
-			parts = append(parts, Part{Token: next})
-			lastEnd = p.tokens[next].Span.End
-		}
-		return p.buildNode(NodeError, parts, start)
+		// the malformed expression remainder up to a statement boundary so
+		// recovery does not report a second generic error.
+		return p.invalidTokenErrorNode()
 	}
 	p.report(t.Span, "expected expression near '"+p.foundText()+"'")
 	if isExprSync(t) {

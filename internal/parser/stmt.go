@@ -17,8 +17,7 @@ func (p *parser) parseStatement() *Node {
 	}
 	defer p.leaveNesting()
 	if t.Kind == lexer.TokenError {
-		idx := p.take()
-		return p.buildNode(NodeError, []Part{{Token: idx}}, t.Span.Start)
+		return p.invalidTokenErrorNode()
 	}
 	if p.isQuestion() {
 		return p.parsePrintShorthandStmt()
@@ -272,6 +271,7 @@ func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
 	entrySuppress := p.suppress
 	blockHadError := false
 	firstStatement := true
+	lastDiagStart := -1
 	var parts []Part
 	for !p.atEOF() {
 		if p.tokenLine(p.curIndex()) != line {
@@ -290,8 +290,9 @@ func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
 			continue
 		}
 		before := p.pos
+		diagStart := len(p.diagnostics)
 		savedSuppress := p.suppress
-		if firstStatement && entrySuppress {
+		if (firstStatement && entrySuppress) || (p.cur() != nil && p.curPos() == lastDiagStart) {
 			p.suppress = true
 		} else {
 			p.suppress = false
@@ -299,16 +300,25 @@ func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
 		firstStatement = false
 		stmt := p.parseStatement()
 		hadError := p.suppress
+		p.suppress = savedSuppress
 		if p.pos == before && !p.atEOF() {
 			tok := p.take()
 			if !hadError {
 				p.suppress = false
 				p.report(p.tokens[tok].Span, "unexpected token '"+safeDisplayText(p.tokens[tok].Text)+"'")
+				p.suppress = savedSuppress
 			}
 			hadError = true
 			stmt = p.buildNode(NodeError, []Part{{Token: tok}}, p.tokens[tok].Span.Start)
 		}
-		p.suppress = savedSuppress
+		lastDiagStart = -1
+		if p.cur() != nil && len(p.diagnostics) > diagStart {
+			for _, d := range p.diagnostics[diagStart:] {
+				if d.Span.Start == p.curPos() {
+					lastDiagStart = d.Span.Start
+				}
+			}
+		}
 		if hadError || p.nodeHasInvalidToken(stmt) {
 			blockHadError = true
 		}
@@ -658,11 +668,25 @@ func (p *parser) parseLabelStmt() *Node {
 			} else {
 				parts = append(parts, Part{Node: p.missingNode()})
 			}
+			if p.isOperatorHere("::") && !p.nextTokenStartsLabel() {
+				parts = append(parts, Part{Token: p.take()})
+			}
 		} else {
 			parts = append(parts, Part{Node: p.missingExpected(parts, msg)})
 		}
 	}
 	return p.buildNode(NodeLabelStmt, parts, p.tokens[open].Span.Start)
+}
+
+func (p *parser) nextTokenStartsLabel() bool {
+	i1 := p.peekIndex(1)
+	i2 := p.peekIndex(2)
+	if i1 < 0 || i1 >= len(p.tokens) || i2 < 0 || i2 >= len(p.tokens) {
+		return false
+	}
+	line := p.curLine()
+	return p.tokenLine(i1) == line && p.tokens[i1].Kind == lexer.TokenIdentifier &&
+		p.tokenLine(i2) == line && p.tokens[i2].Kind == lexer.TokenOperator && p.tokens[i2].Text == "::"
 }
 
 func (p *parser) parseExprStmt() *Node {
@@ -749,6 +773,20 @@ func (p *parser) parseExprStmt() *Node {
 				parts = append(parts, Part{Node: p.expressionErrorNode()})
 			}
 		}
+		if p.isOperatorHere("=") && !p.beyondLineLimit() {
+			if !p.currentTokenInvalid() {
+				p.report(p.currentSpan(), "unexpected '=' near '='")
+			}
+			start := p.curPos()
+			line := p.curLine()
+			var errParts []Part
+			for p.cur() != nil && p.curLine() == line && !p.isActiveBlockTerminator() && !p.isOperator(";") {
+				errParts = append(errParts, Part{Token: p.take()})
+			}
+			if len(errParts) > 0 {
+				parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, start)})
+			}
+		}
 		return p.buildNode(NodeAssignStmt, parts, first.Span.Start)
 	}
 	if first.Kind == NodeCallExpr || first.Kind == NodeMethodCallExpr {
@@ -772,7 +810,7 @@ func (p *parser) parseExprStmt() *Node {
 			line = p.lineAtOffset(first.Span.End - 1)
 		}
 		for !p.atEOF() && p.tokenLine(p.curIndex()) == line &&
-			!p.isBlockTerminator() && !p.isOperator(";") {
+			!p.isActiveBlockTerminator() && !p.isOperator(";") {
 			errParts = append(errParts, Part{Token: p.take()})
 		}
 	}
@@ -791,7 +829,10 @@ func (p *parser) parseInvalidStatement() *Node {
 		p.reportAtCurrent("unexpected symbol near '%s'", p.foundText())
 	}
 	line := p.curLine()
-	for p.cur() != nil && p.curLine() == line && !p.isBlockTerminator() && !p.isOperator(";") {
+	for p.cur() != nil && p.curLine() == line && !p.isActiveBlockTerminator() && !p.isOperator(";") {
+		parts = append(parts, Part{Token: p.take()})
+	}
+	if len(parts) == 0 && p.cur() != nil {
 		parts = append(parts, Part{Token: p.take()})
 	}
 	return p.buildNode(NodeError, parts, startPos)
