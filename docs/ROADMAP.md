@@ -173,8 +173,10 @@ are not built on guesses.
 
 ## Phase 1 — Pico-8 language front end
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-empirical probe results pending.
+**Status:** Implemented — front end, counters, token CLI, probe results, and
+fixtures complete; see
+[`docs/specs/PHASE_1.md`](specs/PHASE_1.md) §11 for implementation record and
+probe/benchmark results.
 
 **Goal:** A reliable pure-Go Pico-8 lexer, lossless CST, error-tolerant parser,
 and exact token/character counters.
@@ -268,18 +270,17 @@ and exact token/character counters.
   included files.
 
 ### Remaining open items
-- Empirical probe results to record in the quirk checklist/dialect/counting
-  specs: identifier case/glyph rules; remaining counting edge cases (effective
-  character limit 65,535 verified by `CHAR-001`); disputed token weights and
-  literal rules (compound assignments, exponent literals, sign/literal
-  spacing, incomplete tokens); number parsing edges (e.g. number-adjacent
-  identifiers); grammar acceptance of shorthand variants.
-- Finalized dialect grammar/construct list and the accept/reject fixture
-  matrix derived from those probes.
-- Concrete fixture selection (synthetic set + any permissively licensed real
-  carts) and oracle count captures.
-- CST/parser API shape, precedence table verification, and diagnostic message
-  details, settled in the Phase 1 spec/implementation.
+- All Phase 1 probe rows (`CHAR-002`..`CHAR-008`, `TOK-001`..`TOK-010`,
+  `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-007`) are
+  recorded in `quirks.md`; `CHAR-006` is deferred to Phase 2 include assembly.
+  Remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes.
+- Synthetic counting/parser fixtures and recovery golden diagnostics are
+  committed; a small curated set of permissively licensed real flat `.lua`
+  sources remains optional (external corpus runner is env-gated and not in
+  CI).
+- CST/parser API, precedence table, and diagnostic messages are implemented
+  and documented in `docs/specs/PHASE_1.md` §11; external corpus/benchmark
+  comparison continues as Phase 8 hardening.
 
 ---
 

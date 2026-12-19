@@ -1,0 +1,279 @@
+package parser
+
+import (
+	"fmt"
+
+	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+type gotoLabelSite struct {
+	name  string
+	order int
+	pos   int
+}
+
+type gotoJumpSite struct {
+	name  string
+	order int
+	pos   int
+	span  source.Span
+}
+
+type localDeclSite struct {
+	name  string
+	order int
+	pos   int
+}
+
+type gotoScope struct {
+	parent *gotoScope
+	labels map[string]gotoLabelSite
+	gotos  []gotoJumpSite
+	locals []localDeclSite
+}
+
+func (p *parser) newGotoScope(parent *gotoScope) *gotoScope {
+	scope := &gotoScope{
+		parent: parent,
+		labels: make(map[string]gotoLabelSite),
+	}
+	p.gotoScopes = append(p.gotoScopes, scope)
+	return scope
+}
+
+func (p *parser) validateGotos(root *Node) {
+	if root == nil {
+		return
+	}
+	p.gotoScopes = nil
+	p.scanGotoBlock(root, nil, true)
+	for _, scope := range p.gotoScopes {
+		p.finishGotoScope(scope)
+	}
+}
+
+func (p *parser) firstIdentifierToken(n *Node) (string, bool) {
+	if n == nil {
+		return "", false
+	}
+	for _, part := range n.Parts {
+		if part.Node != nil {
+			if text, ok := p.firstIdentifierToken(part.Node); ok {
+				return text, true
+			}
+			continue
+		}
+		if part.Token >= 0 && part.Token < len(p.tokens) && p.tokens[part.Token].Kind == lexer.TokenIdentifier {
+			return p.tokens[part.Token].Text, true
+		}
+	}
+	return "", false
+}
+
+func (p *parser) scanGotoBlock(n *Node, parent *gotoScope, top bool) {
+	if n == nil {
+		return
+	}
+	scope := p.newGotoScope(parent)
+	if top && n.Kind == NodeChunk {
+		// Chunk has a single Block child that shares the root scope.
+		for _, part := range n.Parts {
+			if part.Node != nil {
+				p.scanGotoInBlock(part.Node, scope)
+			}
+		}
+		return
+	}
+	p.scanGotoInBlock(n, scope)
+}
+
+func (p *parser) scanGotoInBlock(block *Node, scope *gotoScope) {
+	if block == nil || block.Kind != NodeBlock {
+		return
+	}
+	order := 0
+	for _, part := range block.Parts {
+		if part.Node == nil {
+			continue
+		}
+		order++
+		p.scanGotoStmt(part.Node, scope, order)
+	}
+}
+
+func (p *parser) scanGotoStmt(stmt *Node, scope *gotoScope, order int) {
+	if stmt == nil {
+		return
+	}
+	switch stmt.Kind {
+	case NodeLabelStmt:
+		if name, ok := p.firstIdentifierToken(stmt); ok {
+			if _, exists := scope.labels[name]; !exists {
+				pos := stmt.Span.Start
+				if _, tokPos := p.labelNameSpan(stmt); tokPos >= 0 {
+					pos = tokPos
+				}
+				scope.labels[name] = gotoLabelSite{name: name, order: order, pos: pos}
+			}
+		}
+		return
+	case NodeGotoStmt:
+		if name, ok := p.firstIdentifierToken(stmt); ok {
+			scope.gotos = append(scope.gotos, gotoJumpSite{
+				name: name, order: order, pos: stmt.Span.Start, span: stmt.Span,
+			})
+		}
+		return
+	case NodeLocalDeclStmt:
+		p.recordLocalsInNode(stmt, scope, order)
+	case NodeLocalFunctionStmt:
+		if name, ok := p.firstIdentifierToken(stmt); ok {
+			scope.locals = append(scope.locals, localDeclSite{name: name, order: order, pos: stmt.Span.Start})
+		}
+		p.scanGotoFunctionBody(stmt)
+		return
+	case NodeFunctionStmt:
+		p.scanGotoFunctionBody(stmt)
+		return
+	}
+	// Scan nested blocks and expressions (including function expressions).
+	for _, part := range stmt.Parts {
+		child := part.Node
+		if child == nil {
+			continue
+		}
+		switch child.Kind {
+		case NodeBlock:
+			childScope := p.newGotoScope(scope)
+			p.scanGotoInBlock(child, childScope)
+		case NodeFunctionExpr, NodeFunctionParams:
+			if child.Kind == NodeFunctionExpr {
+				p.scanGotoFunctionBody(child)
+			}
+		default:
+			p.scanGotoNested(child, scope, order)
+		}
+	}
+}
+
+func (p *parser) scanGotoNested(n *Node, scope *gotoScope, order int) {
+	if n == nil {
+		return
+	}
+	for _, part := range n.Parts {
+		child := part.Node
+		if child == nil {
+			continue
+		}
+		if child.Kind == NodeFunctionExpr {
+			p.scanGotoFunctionBody(child)
+			continue
+		}
+		if child.Kind == NodeBlock {
+			childScope := p.newGotoScope(scope)
+			p.scanGotoInBlock(child, childScope)
+			continue
+		}
+		p.scanGotoNested(child, scope, order)
+	}
+}
+
+func (p *parser) scanGotoFunctionBody(fn *Node) {
+	if fn == nil {
+		return
+	}
+	scope := p.newGotoScope(nil)
+	for _, part := range fn.Parts {
+		child := part.Node
+		if child == nil {
+			continue
+		}
+		switch child.Kind {
+		case NodeBlock:
+			p.scanGotoInBlock(child, scope)
+		case NodeFunctionParams:
+			// Parameter names are locals in the function scope.
+		default:
+			if child.Kind == NodeFunctionExpr {
+				p.scanGotoFunctionBody(child)
+			} else {
+				p.scanGotoNested(child, scope, 0)
+			}
+		}
+	}
+}
+
+func (p *parser) recordLocalsInNode(n *Node, scope *gotoScope, order int) {
+	if n == nil {
+		return
+	}
+	for _, part := range n.Parts {
+		if part.Node == nil && part.Token >= 0 && part.Token < len(p.tokens) {
+			if p.tokens[part.Token].Kind == lexer.TokenOperator && p.tokens[part.Token].Text == "=" {
+				return
+			}
+			continue
+		}
+		if part.Node != nil && part.Node.Kind == NodeNameExpr {
+			if name, ok := p.firstIdentifierToken(part.Node); ok {
+				scope.locals = append(scope.locals, localDeclSite{name: name, order: order, pos: part.Node.Span.Start})
+			}
+		}
+	}
+}
+
+func (p *parser) labelNameSpan(n *Node) (string, int) {
+	if n == nil {
+		return "", -1
+	}
+	for _, part := range n.Parts {
+		if part.Token >= 0 && part.Token < len(p.tokens) && p.tokens[part.Token].Kind == lexer.TokenIdentifier {
+			return p.tokens[part.Token].Text, p.tokens[part.Token].Span.Start
+		}
+	}
+	return "", -1
+}
+
+func (p *parser) finishGotoScope(scope *gotoScope) {
+	if scope == nil {
+		return
+	}
+	for _, g := range scope.gotos {
+		labelScope, label, ok := findVisibleLabel(scope, g.name)
+		if !ok {
+			p.addGotoDiagnostic(g.span, fmt.Sprintf("no visible label '%s' for <goto>", g.name))
+			continue
+		}
+		for _, loc := range labelScope.locals {
+			if loc.pos > g.pos && loc.pos < label.pos {
+				p.addGotoDiagnostic(g.span, fmt.Sprintf("<goto %s> jumps into the scope of local '%s'", g.name, loc.name))
+				break
+			}
+		}
+	}
+}
+
+func findVisibleLabel(scope *gotoScope, name string) (*gotoScope, gotoLabelSite, bool) {
+	for s := scope; s != nil; s = s.parent {
+		if label, ok := s.labels[name]; ok {
+			return s, label, true
+		}
+	}
+	return nil, gotoLabelSite{}, false
+}
+
+func (p *parser) addGotoDiagnostic(span source.Span, msg string) {
+	// Avoid duplicating an identical diagnostic at the same span.
+	for _, d := range p.diagnostics {
+		if d.Span == span && d.Message == msg {
+			return
+		}
+	}
+	p.diagnostics = append(p.diagnostics, source.Diagnostic{
+		Code:     "syntax-error",
+		Severity: source.SeverityError,
+		Message:  msg,
+		Span:     span,
+	})
+}

@@ -1,0 +1,178 @@
+package lexer
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestLexLossless(t *testing.T) {
+	inputs := [][]byte{
+		nil,
+		[]byte(""),
+		[]byte("a=1"),
+		[]byte("-- comment\r\nlocal x = 0x11.4000 --[[ long ]]\nprint(\"hi\")\n"),
+		[]byte("// c++ comment\n?1\n-->8\n-- doc\n"),
+		[]byte("a \xff\x80b = \"é♥\"\x00"),
+		[]byte("if (a!=b) a+=1 while(false);"),
+	}
+	for _, src := range inputs {
+		res := Lex(src)
+		var got []byte
+		last := 0
+		for _, tok := range res.Tokens {
+			if tok.Span.Start != last {
+				t.Fatalf("Lex(%q): token gap/overlap at %d (last %d, token %+v)", src, tok.Span.Start, last, tok)
+			}
+			if tok.Span.End < tok.Span.Start {
+				t.Fatalf("Lex(%q): reversed span %+v", src, tok.Span)
+			}
+			if tok.Text != string(src[tok.Span.Start:tok.Span.End]) {
+				t.Fatalf("Lex(%q): token text %q != slice %q", src, tok.Text, src[tok.Span.Start:tok.Span.End])
+			}
+			got = append(got, src[tok.Span.Start:tok.Span.End]...)
+			last = tok.Span.End
+		}
+		if last != len(src) {
+			t.Fatalf("Lex(%q): last token end = %d, want %d", src, last, len(src))
+		}
+		if !bytes.Equal(got, src) {
+			t.Fatalf("Lex(%q): reconstructed %q", src, got)
+		}
+	}
+}
+
+func TestLexTokens(t *testing.T) {
+	src := []byte("local x = 0x11.4000 -- hi\r\n--- doc\n// c\n?1\n-->8\n")
+	res := Lex(src)
+	if len(res.Diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", res.Diagnostics)
+	}
+	var sig []Token
+	for _, tok := range res.Tokens {
+		if !tok.IsTrivia() {
+			sig = append(sig, tok)
+		}
+	}
+	var texts []string
+	for _, tok := range sig {
+		texts = append(texts, tok.Text)
+	}
+	want := []string{"local", "x", "=", "0x11.4000", "?", "1"}
+	if strings.Join(texts, " ") != strings.Join(want, " ") {
+		t.Fatalf("significant tokens = %v, want %v", texts, want)
+	}
+	var docs int
+	for _, tok := range res.Tokens {
+		if tok.Doc {
+			docs++
+		}
+	}
+	if docs != 1 {
+		t.Fatalf("doc comments = %d, want 1", docs)
+	}
+}
+
+func TestLexMaximalMunchOperators(t *testing.T) {
+	src := []byte("+= -= *= /= %= \\= ^= ..= &= |= ^^= <<= >>= >>>= <<>= >><= == ~= != <= >= << >> >>> <<> >>< ^^ ... :: .. // x")
+	res := Lex(src)
+	var got []string
+	for _, tok := range res.Tokens {
+		if tok.Kind == TokenOperator || tok.Kind == TokenLineComment {
+			got = append(got, tok.Text)
+		}
+	}
+	// // starts a line comment and consumes the rest of the line.
+	want := []string{"+=", "-=", "*=", "/=", "%=", "\\=", "^=", "..=", "&=", "|=", "^^=", "<<=", ">>=", ">>>=", "<<>=", ">><=", "==", "~=", "!=", "<=", ">=", "<<", ">>", ">>>", "<<>", ">><", "^^", "...", "::", "..", "// x"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("operators = %v, want %v", got, want)
+	}
+}
+
+func TestLexNumbersAndStrings(t *testing.T) {
+	src := []byte("0x11.4000 0b1001.1 .5 1. 1..2 0b2 0x a=1b=2 \"a\\\"b\" [[x]]")
+	res := Lex(src)
+	var nums []Token
+	for _, tok := range res.Tokens {
+		if tok.Kind == TokenNumber {
+			nums = append(nums, tok)
+		}
+	}
+	wantTexts := []string{"0x11.4000", "0b1001.1", ".5", "1.", "1..2", "0b", "2", "0x", "1", "2"}
+	if len(nums) != len(wantTexts) {
+		t.Fatalf("number tokens = %+v, want texts %v", nums, wantTexts)
+	}
+	for i, tok := range nums {
+		if tok.Text != wantTexts[i] {
+			t.Errorf("number[%d] = %q, want %q", i, tok.Text, wantTexts[i])
+		}
+	}
+	if len(res.Diagnostics) < 3 {
+		t.Fatalf("expected malformed number diagnostics, got %+v", res.Diagnostics)
+	}
+}
+
+func TestLexUnterminatedAndInvalid(t *testing.T) {
+	cases := []string{
+		"a=\"abc",
+		"a=[[abc",
+		"--[[abc",
+		"a=\"bad\\q\"",
+		"a=\x00",
+	}
+	for _, src := range cases {
+		res := Lex([]byte(src))
+		if len(res.Diagnostics) == 0 {
+			t.Fatalf("Lex(%q): expected diagnostic", src)
+		}
+		var got []byte
+		for _, tok := range res.Tokens {
+			got = append(got, tok.Text...)
+		}
+		if string(got) != src {
+			t.Fatalf("Lex(%q): lossless reconstruction %q", src, got)
+		}
+	}
+}
+
+func FuzzLexer(f *testing.F) {
+	seeds := []string{"", "a=1", "-- c\nprint(\"hi\")", "if (true) ?1", "0x11.4000", "\xff\x80\x00"}
+	for _, s := range seeds {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, src []byte) {
+		res := Lex(src)
+		total := 0
+		for _, tok := range res.Tokens {
+			if tok.Kind.IsTrivia() && tok.Invalid && tok.Kind == TokenLongComment {
+				// invalid long comments are still trivia and may span to EOF
+			}
+			if tok.Span.Start != total {
+				t.Fatalf("token gap at %d (want %d)", tok.Span.Start, total)
+			}
+			total = tok.Span.End
+		}
+		if total != len(src) {
+			t.Fatalf("coverage ends at %d, want %d", total, len(src))
+		}
+	})
+}
+
+func maxSizeSource() []byte {
+	var sb strings.Builder
+	for i := 0; i < 1600; i++ {
+		sb.WriteString("a=a+1\n")
+	}
+	sb.WriteString("-- ")
+	sb.WriteString(strings.Repeat("x", 60000))
+	return []byte(sb.String())
+}
+
+func BenchmarkLexMaxSize(b *testing.B) {
+	src := maxSizeSource()
+	b.SetBytes(int64(len(src)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = Lex(src)
+	}
+}

@@ -19,7 +19,7 @@ With no arguments, picolsp runs the PICO-8 language server over stdio (not yet i
 
 Commands:
   version    print the server and supported PICO-8 versions
-  tokens     count PICO-8 tokens and characters (planned)
+  tokens     count PICO-8 tokens and characters
   check      report diagnostics (planned)`
 
 func versionLine() string {
@@ -27,6 +27,10 @@ func versionLine() string {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	return runIO(args, os.Stdin, stdout, stderr)
+}
+
+func runIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "picolsp: the LSP server is not yet implemented (planned for Phase 2); run 'picolsp version' for version information")
 		return 1
@@ -45,8 +49,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, usage)
 		return 0
 	case "tokens":
-		fmt.Fprintln(stderr, "picolsp: 'tokens' is planned but not yet implemented (arrives in Phase 1)")
-		return 1
+		return runTokens(args[1:], stdin, stdout, stderr)
 	case "check":
 		fmt.Fprintln(stderr, "picolsp: 'check' is planned but not yet implemented (arrives in Phase 2)")
 		return 1

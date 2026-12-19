@@ -1,0 +1,353 @@
+package parser
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+func parseOK(t *testing.T, src string) *Tree {
+	t.Helper()
+	tree := Parse([]byte(src))
+	if len(tree.Diagnostics) != 0 {
+		t.Errorf("Parse(%q) diagnostics = %+v, want none", src, tree.Diagnostics)
+	}
+	return tree
+}
+
+func TestParseAcceptsPICO8Constructs(t *testing.T) {
+	cases := []string{
+		"",
+		"a=1",
+		"Foo=7\nprinth(Foo)",
+		"a=1 A=2",
+		"é=1\nπ=2\n♥=3\na\xffb=4",
+		"a,b = 1,2\nlocal c,d = 3,4\nlocal e",
+		"local function f(a,b,...) return a+b,... end",
+		"function f(a,b) return a+b end",
+		"function t:m(x) return x end",
+		"function a.b.c:d() end",
+		"x = nil\ny = true\nz = false",
+		"if a then b=1 elseif c then b=2 else b=3 end",
+		"if a do b=1 end",
+		"if (true) then a=1 end",
+		"if (true) do a=1 end",
+		"if true do a=1 end",
+		"if (true) a=1",
+		"if (true) a=1 b=2",
+		"if (true) a=1; b=2",
+		"if (true) if (true) a=1",
+		"if (false) x=1 else x=2",
+		"if (false) x=1 else\nx=2",
+		"a=1 if (true) a=2",
+		"while (false) a=1",
+		"while false do a=1 end",
+		"while (false) do a=1 end",
+		"while (false);",
+		"if (true);",
+		"while (false) ;",
+		"for i=1,10,2 do a=i end",
+		"for k,v in pairs(t) do a=k end",
+		"repeat a=1 until a==1",
+		"do a=1 end",
+		"return",
+		"return 1,2",
+		"break",
+		"goto done\n::done::",
+		"::top::\nif (false) goto top\n",
+		"do goto done end\n::done::",
+		"::x:: goto x",
+		"function f(...) return ... end",
+		"f\"hi\"\nf{1,2}\nt:m(1,2)\nt[1]=2\nt:m\"x\"\nt:m{}",
+		"a={}\nb={1,2}\nc={x=1,[y]=2;3}",
+		"a=\".5\" b=0x11.4000 c=0b1001.1 d=.5 e=1. f=0x.8 g=0b.1 h=0x1. i=0b1.",
+		"printh(0X11)\nprinth(0B1)\nprinth(0x11.)\nprinth(0b1001.)\nprinth(0x11.4000)",
+		"a=1b=2",
+		"a=0x11g=2",
+		"printh(-0x11)\nprinth(~1)\nprinth(~ 3)\nprinth(- 3)",
+		"a=1+-2\nb=1+- 2\nc=1*-2\nd=- -2\ne=~-2\nf=-~2\ng=2^-2\nh=-(2)\ni=-x\nj=f(1,-2)\nk=t[-1]\nl=-\"x\"",
+		"a=1&2\nb=1|2\nc=1~2\nd=1^^2\ne=1<<2\nf=1>>2\ng=1>>>2\nh=1<<>2\ni=1>><2\nj=1\\2",
+		"a=@1\nb=%1\nc=$1\nd=5%2\ne=3~5\nf=3^^5",
+		"a+=1\nb-=1\nc*=1\nd/=1\ne%=1\nf\\=1\ng^=1\nh..=\"x\"\ni&=1\nj|=1\nk^^=1\nl<<=1\nm>>=1\nn>>>=1\no<<>=1\np>><=1",
+		"a=1\na += \n2\na\n+=2",
+		"a=1 -- hi\nb=1 // cxx\nc=1 --[[ long ]]\nd=1 --[==[ long ]==]",
+		"?1\n?1+2\n?\"hi\"\n?(1+2)\n?\n?1 -- hi\n?1\n?2",
+		"if (true) ?1",
+		"if (true) ?",
+		"if (true) a=1 ?2",
+		"? -- comment\n",
+		"while (false) ?1",
+		"a=1 ?2",
+		"printh(\"a\\\"b\")\nprinth('a\\'b')\nprinth(\"a\\\\b\")\nprinth(\"a\\z \\n b\")\nprinth(\"a\\x41b\")\nprinth(\"a\\65b\")\nprinth(\"a\\*b\")\nprinth(\"a\\014b\")",
+		"printh([==[hi]==])",
+		"a=1\n-->8\nb=2",
+		"a=1;b=2;",
+		"local a,b\nlocal a,b=1,2",
+	}
+	for _, src := range cases {
+		tree := parseOK(t, src)
+		if tree.Root == nil || tree.Root.Kind != NodeChunk || tree.Root.Span.Start != 0 || tree.Root.Span.End != len(src) {
+			t.Errorf("Parse(%q) root = %+v, want Chunk span [0,%d)", src, tree.Root, len(src))
+		}
+		var join []byte
+		for _, tok := range tree.Tokens {
+			join = append(join, tok.Text...)
+		}
+		if string(join) != src {
+			t.Errorf("Parse(%q) token stream not lossless: %q", src, join)
+		}
+	}
+}
+
+func TestParseRejectsPICO8Errors(t *testing.T) {
+	cases := []string{
+		"IF true THEN printh(\"KW\") END",
+		"LOCAL x=3",
+		"printh(1e-1)",
+		"printh(1e2)",
+		"printh(~1e4)",
+		"a=0x11b=2",
+		"if true a=1",
+		"if (true)\na=1",
+		"if (true) a=1\nelse a=2",
+		"while false a=1",
+		"while (false)\na=1",
+		"if (true) end",
+		"?1;?2",
+		"?1 ?2",
+		"?1 a=1",
+		"?1 x=2",
+		"f(?1)",
+		"do ?1 end",
+		"do ? end\n",
+		"for i=1,1 do ?i end",
+		"printh(\"a\\qb\")",
+		"printh(\"a\\u{41}b\")",
+		"printh(0x?)",
+		"printh(0x.)",
+		"printh(0x)",
+		"printh(0b)",
+		"printh(0b2)",
+		"printh(1..2)",
+		"a=\"abc",
+		"a=[[abc",
+		"--[[abc",
+		"if (true) printh(\"x\"",
+		"garbage +=",
+		"goto nowhere\nprinth(\"X\")",
+		"goto skip\nlocal x=1\n::skip::\nprinth(\"X\")",
+		"do goto skip end\nlocal x=1\n::skip::\n",
+	}
+	for _, src := range cases {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) == 0 {
+			t.Errorf("Parse(%q) produced no diagnostics, want syntax error", src)
+		}
+		if tree.Root == nil || tree.Root.Span.End != len(src) {
+			t.Errorf("Parse(%q) root span = %+v, want end %d", src, tree.Root, len(src))
+		}
+	}
+}
+
+func TestParseCSTShapes(t *testing.T) {
+	tree := Parse([]byte("a=1+2*3"))
+	if len(tree.Diagnostics) != 0 {
+		t.Fatal(tree.Diagnostics)
+	}
+	var kinds []NodeKind
+	tree.Walk(func(n *Node) bool {
+		kinds = append(kinds, n.Kind)
+		return true
+	})
+	// Binary + is root expression; right side is 2*3.
+	foundPrec := false
+	tree.Walk(func(n *Node) bool {
+		if n.Kind == NodeBinaryExpr && tree.NodeText(n) == "1+2*3" {
+			foundPrec = true
+			children := n.Children()
+			if len(children) != 2 || children[1].Kind != NodeBinaryExpr || tree.NodeText(children[1]) != "2*3" {
+				t.Errorf("precedence tree children = %+v", children)
+			}
+		}
+		return true
+	})
+	if !foundPrec {
+		t.Fatal("did not find top binary expression for 1+2*3")
+	}
+
+	tree = Parse([]byte("-2^2"))
+	tree.Walk(func(n *Node) bool {
+		if n.Kind == NodeUnaryExpr && tree.NodeText(n) == "-2^2" {
+			ch := n.Children()
+			if len(ch) != 1 || ch[0].Kind != NodeBinaryExpr || tree.NodeText(ch[0]) != "2^2" {
+				t.Errorf("-2^2 parsed as %+v", ch)
+			}
+		}
+		return true
+	})
+
+	tree = Parse([]byte("if (true) a+=1 ?2"))
+	var gotIf, gotCompound, gotPrint bool
+	tree.Walk(func(n *Node) bool {
+		switch n.Kind {
+		case NodeShorthandIfStmt:
+			gotIf = true
+		case NodeCompoundAssignStmt:
+			gotCompound = true
+		case NodePrintShorthandStmt:
+			gotPrint = true
+		}
+		return true
+	})
+	if !gotIf || !gotCompound || !gotPrint {
+		t.Fatalf("node kinds if=%v compound=%v print=%v", gotIf, gotCompound, gotPrint)
+	}
+}
+
+func TestParseHelpersAndErrorRegions(t *testing.T) {
+	src := []byte("a=1\nif (true)\n")
+	tree := Parse(src)
+	if len(tree.Diagnostics) == 0 {
+		t.Fatal("expected diagnostic for incomplete if")
+	}
+	// Narrowest node at 'a' is a NameExpr.
+	n := tree.NarrowestNodeAt(0)
+	if n == nil || n.Kind != NodeNameExpr {
+		t.Fatalf("NarrowestNodeAt(0) = %+v, want NameExpr", n)
+	}
+	if !tree.InErrorRegion(len(src)) {
+		t.Fatal("InErrorRegion(EOF) = false, want true for missing construct")
+	}
+	if tree.InErrorRegion(0) {
+		t.Fatal("InErrorRegion(0) = true, want false")
+	}
+	empty := Parse(nil)
+	if empty.Root == nil || empty.Root.Span.Start != 0 || empty.Root.Span.End != 0 {
+		t.Fatalf("empty root = %+v", empty.Root)
+	}
+}
+
+func TestParseRecoveryProgress(t *testing.T) {
+	inputs := []string{
+		")))",
+		"local = = =",
+		"if then else end",
+		"function f(",
+		"a={1,2",
+		"a=1 +",
+		"\"unterminated",
+		"for = do end",
+		"repeat until",
+		"a=1 @ 2\nb=3",
+		strings.Repeat("if (true) ", 50),
+	}
+	for _, src := range inputs {
+		tree := Parse([]byte(src))
+		if tree.Root == nil || tree.Root.Span.Start != 0 || tree.Root.Span.End != len(src) {
+			t.Errorf("Parse(%q) bad root span %+v", src, tree.Root)
+		}
+		if len(tree.Tokens) == 0 && len(src) > 0 {
+			t.Errorf("Parse(%q) no tokens", src)
+		}
+		// Tokens still cover bytes exactly.
+		var got []byte
+		for _, tok := range tree.Tokens {
+			got = append(got, tok.Text...)
+		}
+		if string(got) != src {
+			t.Errorf("Parse(%q) lossless violated", src)
+		}
+	}
+}
+
+func TestParserLexicalDiagnosticNotDuplicated(t *testing.T) {
+	tree := Parse([]byte("a=\x00"))
+	if len(tree.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v, want exactly one", tree.Diagnostics)
+	}
+	if tree.Diagnostics[0].Code != "syntax-error" {
+		t.Fatalf("code = %q", tree.Diagnostics[0].Code)
+	}
+}
+
+func FuzzParser(f *testing.F) {
+	seeds := []string{"", "a=1", "if (true) a+=1 ?2", "function f(...) return ... end", "\xff\x00", "a={1,2"}
+	for _, s := range seeds {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, src []byte) {
+		tree := Parse(src)
+		if tree.Root == nil {
+			t.Fatal("nil root")
+		}
+		if tree.Root.Span.Start != 0 || tree.Root.Span.End != len(src) {
+			t.Fatalf("root span %+v, want [0,%d)", tree.Root.Span, len(src))
+		}
+		var got []byte
+		last := 0
+		for _, tok := range tree.Tokens {
+			if tok.Span.Start != last {
+				t.Fatalf("token gap/overlap at %d want %d", tok.Span.Start, last)
+			}
+			last = tok.Span.End
+			got = append(got, tok.Text...)
+		}
+		if last != len(src) || string(got) != string(src) {
+			t.Fatalf("lossless token coverage failed")
+		}
+		for _, d := range tree.Diagnostics {
+			if d.Span.Start < 0 || d.Span.End > len(src) || d.Span.Start > d.Span.End {
+				t.Fatalf("invalid diagnostic span %+v for len %d", d.Span, len(src))
+			}
+		}
+		// Traversal helpers never panic; child spans stay ordered inside parent.
+		tree.Walk(func(n *Node) bool {
+			if n.Span.Start < 0 || n.Span.End > len(src) || n.Span.Start > n.Span.End {
+				t.Fatalf("invalid node span %+v", n.Span)
+			}
+			prevEnd := -1
+			for _, part := range n.Parts {
+				var sp source.Span
+				if part.Node != nil {
+					sp = part.Node.Span
+				} else if part.Token >= 0 && part.Token < len(tree.Tokens) {
+					sp = tree.Tokens[part.Token].Span
+				} else {
+					continue
+				}
+				if sp.Start < n.Span.Start || sp.End > n.Span.End {
+					t.Fatalf("part span %+v outside parent %+v", sp, n.Span)
+				}
+				if prevEnd > sp.Start {
+					t.Fatalf("parts out of order/overlap: prev end %d, next span %+v in %s", prevEnd, sp, n.Kind)
+				}
+				prevEnd = sp.End
+			}
+			return true
+		})
+		_ = tree.NarrowestNodeAt(0)
+		_ = tree.InErrorRegion(0)
+	})
+}
+
+func maxSizeSource() []byte {
+	var sb strings.Builder
+	for i := 0; i < 1600; i++ {
+		sb.WriteString("a=a+1\n")
+	}
+	sb.WriteString("-- ")
+	sb.WriteString(strings.Repeat("x", 60000))
+	return []byte(sb.String())
+}
+
+func BenchmarkParseMaxSize(b *testing.B) {
+	src := maxSizeSource()
+	b.SetBytes(int64(len(src)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = lexer.Lex(src)
+		_ = Parse(src)
+	}
+}

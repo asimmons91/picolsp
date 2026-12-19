@@ -1,0 +1,583 @@
+package parser
+
+import (
+	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+func (p *parser) parseStatement() *Node {
+	t := p.cur()
+	if t == nil {
+		return nil
+	}
+	if t.Kind == lexer.TokenError {
+		idx := p.take()
+		return p.buildNode(NodeError, []Part{{Token: idx}}, t.Span.Start)
+	}
+	if p.isQuestion() {
+		return p.parsePrintShorthandStmt()
+	}
+	if t.Kind == lexer.TokenOperator && t.Text == "::" {
+		return p.parseLabelStmt()
+	}
+	if t.Kind == lexer.TokenKeyword {
+		switch t.Text {
+		case "if":
+			return p.parseIfStmt()
+		case "while":
+			return p.parseWhileStmt()
+		case "for":
+			return p.parseForStmt()
+		case "repeat":
+			return p.parseRepeatStmt()
+		case "do":
+			return p.parseDoStmt()
+		case "function":
+			return p.parseFunctionStmt()
+		case "local":
+			return p.parseLocalStmt()
+		case "return":
+			return p.parseReturnStmt()
+		case "break":
+			idx := p.take()
+			return p.buildNode(NodeBreakStmt, []Part{{Token: idx}}, p.tokens[idx].Span.Start)
+		case "goto":
+			return p.parseGotoStmt()
+		}
+	}
+	return p.parseExprStmt()
+}
+
+func (p *parser) parseDoStmt() *Node {
+	doTok := p.take()
+	var parts []Part
+	parts = append(parts, Part{Token: doTok})
+	block := p.parseBlock(map[string]bool{"end": true}, false)
+	parts = append(parts, Part{Node: block})
+	if p.isKeyword("end") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected 'end' near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	return p.buildNode(NodeDoStmt, parts, p.tokens[doTok].Span.Start)
+}
+
+func (p *parser) parseRepeatStmt() *Node {
+	repeatTok := p.take()
+	var parts []Part
+	parts = append(parts, Part{Token: repeatTok})
+	block := p.parseBlock(map[string]bool{"until": true}, false)
+	parts = append(parts, Part{Node: block})
+	if p.isKeyword("until") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected 'until' near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	cond := p.parseExpression(1)
+	parts = append(parts, Part{Node: cond})
+	return p.buildNode(NodeRepeatStmt, parts, p.tokens[repeatTok].Span.Start)
+}
+
+func (p *parser) lastTokenLine(n *Node) int {
+	if n == nil || n.Span.End <= n.Span.Start {
+		return p.curLine()
+	}
+	return p.lines.Line(n.Span.End - 1)
+}
+
+func (p *parser) parseWhileStmt() *Node {
+	whileTok := p.take()
+	condStartsParen := p.isOperator("(")
+	cond := p.parseExpression(1)
+	condLine := p.lastTokenLine(cond)
+	var parts []Part
+	parts = append(parts, Part{Token: whileTok}, Part{Node: cond})
+
+	if p.isKeyword("do") {
+		parts = append(parts, Part{Token: p.take()})
+		block := p.parseBlock(map[string]bool{"end": true}, false)
+		parts = append(parts, Part{Node: block})
+		if p.isKeyword("end") {
+			parts = append(parts, Part{Token: p.take()})
+		} else {
+			p.reportAtCurrent("expected 'end' near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		return p.buildNode(NodeWhileStmt, parts, p.tokens[whileTok].Span.Start)
+	}
+
+	if condStartsParen && !p.atEOF() && p.curLine() == condLine && !p.isBlockTerminator() {
+		body := p.parseShorthandBody(condLine, false)
+		parts = append(parts, Part{Node: body})
+		return p.buildNode(NodeShorthandWhileStmt, parts, p.tokens[whileTok].Span.Start)
+	}
+
+	p.reportAtCurrent("expected 'do' near '%s'", p.foundText())
+	parts = append(parts, Part{Node: p.missingNode()})
+	block := p.parseBlock(map[string]bool{"end": true}, false)
+	parts = append(parts, Part{Node: block})
+	if p.isKeyword("end") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	return p.buildNode(NodeWhileStmt, parts, p.tokens[whileTok].Span.Start)
+}
+
+func (p *parser) parseIfStmt() *Node {
+	ifTok := p.take()
+	condStartsParen := p.isOperator("(")
+	cond := p.parseExpression(1)
+	condLine := p.lastTokenLine(cond)
+	var parts []Part
+	parts = append(parts, Part{Token: ifTok}, Part{Node: cond})
+
+	if p.isKeyword("then") || p.isKeyword("do") {
+		parts = append(parts, Part{Token: p.take()})
+		parts = p.parseIfTail(parts)
+		return p.buildNode(NodeIfStmt, parts, p.tokens[ifTok].Span.Start)
+	}
+
+	if condStartsParen && !p.atEOF() && p.curLine() == condLine &&
+		!p.isBlockTerminator() && !p.isKeyword("else") {
+		body := p.parseShorthandBody(condLine, true)
+		parts = append(parts, Part{Node: body})
+		if p.isKeyword("else") && p.curLine() == condLine {
+			parts = append(parts, Part{Token: p.take()})
+			elseBody := p.parseShorthandBody(condLine, false)
+			parts = append(parts, Part{Node: elseBody})
+		}
+		return p.buildNode(NodeShorthandIfStmt, parts, p.tokens[ifTok].Span.Start)
+	}
+
+	p.reportAtCurrent("expected 'then' near '%s'", p.foundText())
+	parts = append(parts, Part{Node: p.missingNode()})
+	parts = p.parseIfTail(parts)
+	return p.buildNode(NodeIfStmt, parts, p.tokens[ifTok].Span.Start)
+}
+
+func (p *parser) parseIfTail(parts []Part) []Part {
+	stops := map[string]bool{"end": true, "else": true, "elseif": true}
+	block := p.parseBlock(stops, false)
+	parts = append(parts, Part{Node: block})
+	for p.isKeyword("elseif") {
+		parts = append(parts, Part{Token: p.take()})
+		cond := p.parseExpression(1)
+		parts = append(parts, Part{Node: cond})
+		if p.isKeyword("then") || p.isKeyword("do") {
+			parts = append(parts, Part{Token: p.take()})
+		} else {
+			p.reportAtCurrent("expected 'then' near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		block := p.parseBlock(stops, false)
+		parts = append(parts, Part{Node: block})
+	}
+	if p.isKeyword("else") {
+		parts = append(parts, Part{Token: p.take()})
+		block := p.parseBlock(map[string]bool{"end": true}, false)
+		parts = append(parts, Part{Node: block})
+	}
+	if p.isKeyword("end") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected 'end' near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	return parts
+}
+
+func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
+	startPos := p.curPos()
+	var parts []Part
+	for !p.atEOF() {
+		if p.tokenLine(p.curIndex()) != line {
+			break
+		}
+		if p.isBlockTerminator() {
+			break
+		}
+		if stopAtElse && p.isKeyword("else") {
+			break
+		}
+		if p.isOperator(";") {
+			tok := p.take()
+			stmt := &Node{Kind: NodeEmptyStmt, Span: p.tokens[tok].Span, Parts: []Part{{Token: tok}}}
+			parts = append(parts, Part{Node: stmt})
+			continue
+		}
+		before := p.pos
+		savedSuppress := p.suppress
+		p.suppress = false
+		stmt := p.parseStatement()
+		hadError := p.suppress
+		if p.pos == before && !p.atEOF() {
+			tok := p.take()
+			if !hadError {
+				p.suppress = false
+				p.report(p.tokens[tok].Span, "unexpected token '"+p.tokens[tok].Text+"'")
+			}
+			stmt = p.buildNode(NodeError, []Part{{Token: tok}}, p.tokens[tok].Span.Start)
+		}
+		p.suppress = savedSuppress
+		if stmt != nil {
+			parts = append(parts, Part{Node: stmt})
+		}
+	}
+	return p.buildNode(NodeBlock, parts, startPos)
+}
+
+func (p *parser) parseForStmt() *Node {
+	forTok := p.take()
+	var parts []Part
+	parts = append(parts, Part{Token: forTok})
+	if !p.tokenKind(lexer.TokenIdentifier) {
+		p.reportAtCurrent("expected identifier near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+		// Recover to 'do' or end of line.
+		line := p.tokenLine(p.curIndex())
+		for !p.atEOF() && !p.isKeyword("do") && p.tokenLine(p.curIndex()) == line {
+			parts = append(parts, Part{Token: p.take()})
+		}
+		if p.isKeyword("do") {
+			parts = append(parts, Part{Token: p.take()})
+			block := p.parseBlock(map[string]bool{"end": true}, false)
+			parts = append(parts, Part{Node: block})
+			if p.isKeyword("end") {
+				parts = append(parts, Part{Token: p.take()})
+			} else {
+				parts = append(parts, Part{Node: p.missingNode()})
+			}
+		}
+		return p.buildNode(NodeGenericForStmt, parts, p.tokens[forTok].Span.Start)
+	}
+	firstIdx := p.take()
+	first := p.buildNode(NodeNameExpr, []Part{{Token: firstIdx}}, p.tokens[firstIdx].Span.Start)
+	parts = append(parts, Part{Node: first})
+
+	if p.isOperator("=") {
+		parts = append(parts, Part{Token: p.take()})
+		start := p.parseExpression(1)
+		parts = append(parts, Part{Node: start})
+		if p.isOperator(",") {
+			parts = append(parts, Part{Token: p.take()})
+			limit := p.parseExpression(1)
+			parts = append(parts, Part{Node: limit})
+		} else {
+			p.reportAtCurrent("expected ',' near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		if p.isOperator(",") {
+			parts = append(parts, Part{Token: p.take()})
+			step := p.parseExpression(1)
+			parts = append(parts, Part{Node: step})
+		}
+		if p.isKeyword("do") {
+			parts = append(parts, Part{Token: p.take()})
+		} else {
+			p.reportAtCurrent("expected 'do' near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		block := p.parseBlock(map[string]bool{"end": true}, false)
+		parts = append(parts, Part{Node: block})
+		if p.isKeyword("end") {
+			parts = append(parts, Part{Token: p.take()})
+		} else {
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		return p.buildNode(NodeNumericForStmt, parts, p.tokens[forTok].Span.Start)
+	}
+
+	// Generic for: more names separated by commas.
+	for p.isOperator(",") {
+		parts = append(parts, Part{Token: p.take()})
+		if p.tokenKind(lexer.TokenIdentifier) {
+			idx := p.take()
+			parts = append(parts, Part{Node: p.buildNode(NodeNameExpr, []Part{{Token: idx}}, p.tokens[idx].Span.Start)})
+		} else {
+			p.reportAtCurrent("expected identifier near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+	}
+	if p.isKeyword("in") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected 'in' near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	// Expression list.
+	if p.canStartExpression() {
+		for {
+			expr := p.parseExpression(1)
+			parts = append(parts, Part{Node: expr})
+			if p.isOperator(",") {
+				parts = append(parts, Part{Token: p.take()})
+				continue
+			}
+			break
+		}
+	} else {
+		parts = append(parts, Part{Node: p.expressionErrorNode()})
+	}
+	if p.isKeyword("do") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected 'do' near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	block := p.parseBlock(map[string]bool{"end": true}, false)
+	parts = append(parts, Part{Node: block})
+	if p.isKeyword("end") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	return p.buildNode(NodeGenericForStmt, parts, p.tokens[forTok].Span.Start)
+}
+
+func (p *parser) parseFunctionStmt() *Node {
+	fnTok := p.take()
+	var parts []Part
+	parts = append(parts, Part{Token: fnTok})
+	if p.tokenKind(lexer.TokenIdentifier) {
+		idx := p.take()
+		parts = append(parts, Part{Node: p.buildNode(NodeNameExpr, []Part{{Token: idx}}, p.tokens[idx].Span.Start)})
+	} else {
+		p.reportAtCurrent("expected function name near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	for p.isOperator(".") || p.isOperator(":") {
+		op := p.cur().Text
+		parts = append(parts, Part{Token: p.take()})
+		if p.tokenKind(lexer.TokenIdentifier) {
+			idx := p.take()
+			parts = append(parts, Part{Node: p.buildNode(NodeNameExpr, []Part{{Token: idx}}, p.tokens[idx].Span.Start)})
+		} else {
+			p.reportAtCurrent("expected name near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		if op == ":" {
+			// A method name ends the funcname; a second colon is invalid.
+			break
+		}
+	}
+	parts = p.parseFunctionBodyParts(parts)
+	return p.buildNode(NodeFunctionStmt, parts, p.tokens[fnTok].Span.Start)
+}
+
+func (p *parser) parseFunctionBodyParts(parts []Part) []Part {
+	params := p.parseFunctionParams()
+	parts = append(parts, Part{Node: params})
+	block := p.parseBlock(map[string]bool{"end": true}, false)
+	parts = append(parts, Part{Node: block})
+	if p.isKeyword("end") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected 'end' near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	return parts
+}
+
+func (p *parser) parseLocalStmt() *Node {
+	localTok := p.take()
+	var parts []Part
+	parts = append(parts, Part{Token: localTok})
+	if p.isKeyword("function") {
+		parts = append(parts, Part{Token: p.take()})
+		if p.tokenKind(lexer.TokenIdentifier) {
+			idx := p.take()
+			parts = append(parts, Part{Node: p.buildNode(NodeNameExpr, []Part{{Token: idx}}, p.tokens[idx].Span.Start)})
+		} else {
+			p.reportAtCurrent("expected function name near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		parts = p.parseFunctionBodyParts(parts)
+		return p.buildNode(NodeLocalFunctionStmt, parts, p.tokens[localTok].Span.Start)
+	}
+	for {
+		if p.tokenKind(lexer.TokenIdentifier) {
+			idx := p.take()
+			parts = append(parts, Part{Node: p.buildNode(NodeNameExpr, []Part{{Token: idx}}, p.tokens[idx].Span.Start)})
+		} else {
+			p.reportAtCurrent("expected local name near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		if p.isOperator(",") {
+			parts = append(parts, Part{Token: p.take()})
+			continue
+		}
+		break
+	}
+	if p.isOperator("=") {
+		parts = append(parts, Part{Token: p.take()})
+		if p.canStartExpression() {
+			for {
+				expr := p.parseExpression(1)
+				parts = append(parts, Part{Node: expr})
+				if p.isOperator(",") {
+					parts = append(parts, Part{Token: p.take()})
+					continue
+				}
+				break
+			}
+		} else {
+			parts = append(parts, Part{Node: p.expressionErrorNode()})
+		}
+	}
+	return p.buildNode(NodeLocalDeclStmt, parts, p.tokens[localTok].Span.Start)
+}
+
+func (p *parser) parseReturnStmt() *Node {
+	retTok := p.take()
+	var parts []Part
+	parts = append(parts, Part{Token: retTok})
+	if p.canStartExpression() {
+		for {
+			expr := p.parseExpression(1)
+			parts = append(parts, Part{Node: expr})
+			if p.isOperator(",") {
+				parts = append(parts, Part{Token: p.take()})
+				continue
+			}
+			break
+		}
+	}
+	return p.buildNode(NodeReturnStmt, parts, p.tokens[retTok].Span.Start)
+}
+
+func (p *parser) parseGotoStmt() *Node {
+	gotoTok := p.take()
+	var parts []Part
+	parts = append(parts, Part{Token: gotoTok})
+	if p.tokenKind(lexer.TokenIdentifier) {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected label name near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	return p.buildNode(NodeGotoStmt, parts, p.tokens[gotoTok].Span.Start)
+}
+
+func (p *parser) parseLabelStmt() *Node {
+	open := p.take()
+	var parts []Part
+	parts = append(parts, Part{Token: open})
+	if p.tokenKind(lexer.TokenIdentifier) {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected label name near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	if p.isOperator("::") {
+		parts = append(parts, Part{Token: p.take()})
+	} else {
+		p.reportAtCurrent("expected '::' near '%s'", p.foundText())
+		parts = append(parts, Part{Node: p.missingNode()})
+	}
+	return p.buildNode(NodeLabelStmt, parts, p.tokens[open].Span.Start)
+}
+
+func (p *parser) parseExprStmt() *Node {
+	first := p.parsePostfixExpression()
+	if first == nil {
+		return p.expressionErrorNode()
+	}
+	if isCompoundAssignmentOperator(p.cur()) {
+		opTok := p.take()
+		rhs := p.parseExpression(1)
+		return p.buildNode(NodeCompoundAssignStmt, []Part{
+			{Node: first}, {Token: opTok}, {Node: rhs},
+		}, first.Span.Start)
+	}
+	if p.isOperator("=") || p.isOperator(",") {
+		parts := []Part{{Node: first}}
+		for p.isOperator(",") {
+			parts = append(parts, Part{Token: p.take()})
+			target := p.parsePostfixExpression()
+			if target == nil {
+				target = p.expressionErrorNode()
+			}
+			parts = append(parts, Part{Node: target})
+		}
+		if p.isOperator("=") {
+			parts = append(parts, Part{Token: p.take()})
+		} else {
+			p.reportAtCurrent("expected '=' near '%s'", p.foundText())
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
+		if p.canStartExpression() {
+			for {
+				expr := p.parseExpression(1)
+				parts = append(parts, Part{Node: expr})
+				if p.isOperator(",") {
+					parts = append(parts, Part{Token: p.take()})
+					continue
+				}
+				break
+			}
+		} else {
+			parts = append(parts, Part{Node: p.expressionErrorNode()})
+		}
+		return p.buildNode(NodeAssignStmt, parts, first.Span.Start)
+	}
+	if first.Kind == NodeCallExpr || first.Kind == NodeMethodCallExpr {
+		return p.buildNode(NodeCallStmt, []Part{{Node: first}}, first.Span.Start)
+	}
+	// Not a valid statement: report once and consume the rest of the line as an
+	// error region for recovery.
+	p.report(first.Span, "syntax error near '"+p.sliceText(first.Span)+"'")
+	var errParts []Part
+	errParts = append(errParts, Part{Node: first})
+	if !p.atEOF() {
+		line := p.tokenLine(p.curIndex())
+		for !p.atEOF() && !p.isStatementStarter() && !p.isBlockTerminator() &&
+			p.isOperator(";") == false && p.tokenLine(p.curIndex()) == line {
+			errParts = append(errParts, Part{Token: p.take()})
+		}
+	}
+	return p.buildNode(NodeError, errParts, first.Span.Start)
+}
+
+func (p *parser) sliceText(sp source.Span) string {
+	b := sp.Slice(p.src)
+	if len(b) > 24 {
+		b = b[:24]
+	}
+	return string(b)
+}
+
+func (p *parser) parsePrintShorthandStmt() *Node {
+	qTok := p.take()
+	line := p.tokens[qTok].Span.Start
+	line = p.lines.Line(line)
+	var parts []Part
+	parts = append(parts, Part{Token: qTok})
+
+	if p.cur() != nil && p.curLine() == line && p.canStartExpression() {
+		expr := p.parseExpression(1)
+		parts = append(parts, Part{Node: expr})
+		if p.cur() != nil && p.curLine() == line {
+			p.reportAtCurrent("unexpected token after print shorthand near '%s'", p.foundText())
+			var errParts []Part
+			for p.cur() != nil && p.curLine() == line {
+				errParts = append(errParts, Part{Token: p.take()})
+			}
+			if len(errParts) > 0 {
+				parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, p.curPos())})
+			}
+		}
+	} else if p.cur() != nil && p.curLine() == line {
+		p.reportAtCurrent("unexpected token after print shorthand near '%s'", p.foundText())
+		var errParts []Part
+		for p.cur() != nil && p.curLine() == line {
+			errParts = append(errParts, Part{Token: p.take()})
+		}
+		if len(errParts) > 0 {
+			parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, p.curPos())})
+		}
+	}
+	return p.buildNode(NodePrintShorthandStmt, parts, p.tokens[qTok].Span.Start)
+}

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "operators",
+  "description": "Flat PICO-8 code exercising numeric literal forms, operators/precedence, strings/escapes, and if/then/do forms.",
+  "tags": [
+    "parser",
+    "phase1",
+    "acceptance"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "syntaxErrors": 0
+  },
+  "notes": "Valid PICO-8 0.2.7 syntax; verified by headless pico8 -x compilation probes during Phase 1. Expected zero syntax-error diagnostics from the Phase 1 parser."
+}

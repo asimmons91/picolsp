@@ -1,18 +1,17 @@
 # PICO-8 Token and Character Counting Specification
 
-**Status:** Draft (Phase 0 foundational draft; probe-gated rules linked to
-[quirks.md](quirks.md))
+**Status:** Stable (Phase 1 verified against PICO-8 0.2.7 probes and fixtures)
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [PHASE_1.md](PHASE_1.md),
 [PHASE_2.md](PHASE_2.md), [dialect.md](dialect.md), [quirks.md](quirks.md)
 
 ## Scope
 
-Exact token and character counting for the assembled flat PICO-8 program
-(all tabs concatenated and `#include`s expanded). Counts must match PICO-8
-`INFO` output for PICO-8 0.2.7. Counting works on incomplete code and is
-independent of parse success. Normative completion happens in Phase 1/2;
-this draft records known rules and probes.
+Exact token and character counting for the assembled flat PICO-8 program (all
+tabs concatenated and `#include`s expanded). Counts must match PICO-8 `INFO`
+output for PICO-8 0.2.7. Counting works on incomplete code and is independent
+of parse success. Phase 1 rules below are verified by probe results in
+[quirks.md](quirks.md) and oracle fixtures under `testdata/counting/`.
 
 ## Sources
 
@@ -27,72 +26,117 @@ this draft records known rules and probes.
   single token; fix for inconsistent token counting of negative/bnot'ed
   numbers; locals and semicolons not counted; pairs of brackets/block
   delimiters count as one token.
-- PICO-8 wiki "Tokens" (community cross-check): literal values (incl. `-3`,
-  `~1e4`, any string), variables, operators, opening brackets, keywords
-  except `end`/`local`; free: `, ; . : ::`, closing brackets, `local`, `end`,
-  unary `-`/`~` on numeric literal.
+- PICO-8 wiki "Tokens" (community cross-check): literal values, variables,
+  operators, opening brackets, keywords except `end`/`local`; free `, ; . : ::`,
+  closing brackets, `local`, `end`, unary `-`/`~` on numeric literal.
 - PICO-8 wiki "Info" example (community cross-check): `tokens: N / 8192`,
   `chars: N / 65535`, `compressed: N / 15616` (format reference only).
 - z8lua lexer/parser (reference for syntax tokens; not the counting oracle).
+- PICO-8 0.2.7 desktop oracle captures of `testdata/counting/*` fixtures and
+  the Phase 1 probe results recorded in [quirks.md](quirks.md).
 
-## Normative rules (known / provisional)
+## Normative rules (verified against 0.2.7)
 
 ### Token counting
 
 Count over the lexer token stream of the flat program (not AST nodes):
 
-- **Count 1 each:** identifiers; numeric/string literals (any string length =
-  1); operators/keywords except the free items below; opening brackets
-  `( [ {` (a bracket pair counts as one token, the opening bracket).
-- **Count 0:** comments, whitespace/newlines, `local`, `end`, commas `,`,
-  semicolons `;`, periods `.`, colons `:` / `::`, closing brackets `) ] }`.
-- **Unary sign folding:** unary `-` and `~` immediately applied to a numeric
-  literal fold into that literal token (single token); the counting pass
-  handles this contextually, not the lexer.
+- **Count 1 each:** identifiers; numeric/string literals (short or long,
+  any length, = 1); keywords except `local`/`end`; operators and delimiters
+  except the free items below; opening brackets `( [ {` (a bracket pair
+  counts as one token, the opening bracket); `?` print shorthand; `...`;
+  error tokens (including unterminated string/number tokens).
+- **Count 0:** comments (`--`, `//`, long comments), whitespace/newlines,
+  `local`, `end`, commas `,`, semicolons `;`, periods `.`, colons `:` / `::`,
+  closing brackets `) ] }`.
+- **Compound assignments:** every compound-assignment operator (`+=`, `-=`,
+  `*=`, `/=`, `%=`, `\=`, `^=`, `..=`, `&=`, `|=`, `^^=`, `<<=`, `>>=`,
+  `>>>=`, `<<>=`, `>><=`) is one lexer token and counts as **one** token
+  (`TOK-006`).
+- **Unary sign folding (`TOK-001`/`TOK-002`):** unary `-` and `~` applied to
+  a numeric literal fold into the literal token (total 1 token) only when the
+  sign is in unary context and is immediately adjacent to the numeric literal
+  (no whitespace/comment between sign and number). `a=-3`, `a=~1`, `a=~0x11`,
+  `a=~0b1`, `a=2^-2`, and `a=1+-2` fold; `a=- 3`, `a=~ 1`, `a=1+- 2`, and
+  `a=- -2` do not fold the separated sign. Folding is contextual in the
+  counting pass, not in the lexer (`TOK-001`, `TOK-002`, `TOK-009`).
+- **Bitwise/rotation/floor-division operators (`TOK-009`):** each operator
+  counts 1; `\` is floor division, `//` is a comment (0 tokens).
+- **Strings (`TOK-003`), brackets (`TOK-004`), free punctuation
+  (`TOK-005`), `//` comments (`TOK-008`):** as verified by the fixture and
+  probe table.
+- **Incomplete/unterminated tokens (`TOK-010`):** unterminated short/long
+  strings count as 1 token; unterminated long comments cost 0; malformed
+  numeric tokens count 1 (with any following separate token counted
+  normally, e.g. `0b2` = malformed `0b` + `2`).
 - **Limits:** token limit is **8192** for PICO-8 0.2.7 (manual).
-- **Probe-gated details (`TOK-*`):**
-  - `TOK-006` compound-assignment weight (one operator token vs operator +
-  assignment = two); community sources conflict — must be settled by fixture.
-  - `TOK-007` `?` print shorthand weight; `TOK-002` complemented literal
-  forms; `TOK-008` `//` comments; `TOK-009` bitwise/rotation/floor-division
-  operators; `TOK-010` incomplete/unterminated tokens; `TOK-001` negative
-  literal folding including whitespace/forms.
-- Counting returns per-token contributions with spans so Phase 2 can attribute
-  totals to tabs and included files.
+- `CountTokens` returns per-significant-token contributions with spans
+  (`TokenContribution{Span, TokenIndex, Count}`) so Phase 2 can attribute
+  totals to tabs and included files; trivia contributes zero and is omitted.
 
 ### Character counting
 
-Count characters of the flat assembled program independently of tokens:
+Count characters of the flat source independently of tokens:
 
-- Comments and whitespace count as characters (community docs; verify
-  `CHAR-002`).
-- Effective character limit is 65,535 (verified from PICO-8 0.2.7 `INFO`
-  output in fixture `includes/basic`; `CHAR-001` verified — third-party tools
-  using 65,536 do not match this oracle).
-- `#include`d content counts toward normal character limits (manual #INCLUDE
-  section); exact replacement newline accounting is `CHAR-006`/`INC-008`.
-- Open details: newline/CRLF/bare CR handling (`CHAR-003`), trailing newline
-  (`CHAR-004`), `-->8` markers/tab-name comments (`CHAR-005`), UTF-8 bytes vs
-  decoded characters for Unicode/P8SCII glyphs (`CHAR-007`), NUL/invalid
-  bytes (`CHAR-008`).
-- Character counting operates on the exact flat bytes produced by Phase 2
-  assembly; no normalization is applied by the counter.
+- **Comments and whitespace:** every byte of comments, horizontal whitespace,
+  blank lines, and trailing horizontal whitespace counts; newline bytes count
+  as supplied (`CHAR-002`).
+- **Effective limit:** **65,535** characters for PICO-8 0.2.7 (verified from
+  `INFO` in `testdata/includes/basic`; `CHAR-001`).
+- **P8SCII/Unicode glyphs (`CHAR-007`):** PICO-8 represents its 256 P8SCII
+  characters as canonical UTF-8 sequences (obtained from
+  `printh(chr(0..255))`). Each recognized P8SCII glyph UTF-8 sequence counts
+  as **1 character** (for example `♥` U+2665, `█`, and emoji-with-VS16
+  sequences); every other byte, including non-P8SCII UTF-8 bytes, counts as
+  **1 byte/character** (`é` and `π` count 2 bytes each). Fixture:
+  `testdata/counting/unicode/` (82 chars).
+- **Invalid/NUL bytes (`CHAR-008`):** Phase 1 counts every byte of invalid
+  UTF-8 (for example `0xFF`) as one character and preserves NUL bytes without
+  panic (`testdata/counting/invalid_bytes/`). PICO-8's `.p8` loader has a
+  separate quirk: it truncates each code line at the first NUL byte (dropping
+  NUL and the rest of that line); Phase 2 assembly owns loader compatibility.
+- **Line endings/trailing newline (`CHAR-003`/`CHAR-004`):** PICO-8's `.p8`
+  loader normalizes CRLF to LF and excludes one final line terminator from
+  `INFO`/editor character counts (saved copies are LF; `a=1\r\nb=2\r\n` gives
+  `INFO` chars 7; `a=1\n` and `a=1` both give 3). Bare CR is not a clean line
+  ending in the `.p8` loader. The Phase 1 counter performs **no
+  normalization**: it counts exactly the bytes supplied; flat counting
+  fixtures omit a trailing newline and Phase 2 assembly owns loader-compatible
+  normalization.
+- **Include/tab markers:** `-->8` marker lines and tab-name comments are
+  ordinary counted comment characters (`CHAR-005`); exact `#include`
+  replacement/newline accounting (`CHAR-006`, `INC-*`) is Phase 2 assembly
+  (deferred, non-blocking for Phase 1).
+- **Limits:** character limit is **65,535**; `CountChars` returns a
+  non-negative `int`.
 
 ## Examples
 
-From manual/community references (provisional until fixtures confirm):
-`a=1` -> 3 tokens (`a`, `=`, `1`); `print("hi")` -> 3 tokens (`print`, `(`,
-`"hi"`; trailing `)` free); `local x = 5` -> 3 tokens (`local` free);
-`if x > 0 then y = 1 end` -> 8 tokens (`end` free); optional-call sugar
-`f"x"` -> 2 tokens; `f("x")` -> 3 tokens.
+Verified examples from the fixture/probe results:
+
+- `a=1` -> 3 tokens, 3 chars.
+- `print("hi")` -> 3 tokens, 11 chars.
+- `a=-3` -> 3 tokens; `a=- 3` -> 4 tokens.
+- `a+=1` -> 3 tokens (`+=` is one token); `a=a+1` -> 5 tokens.
+- `?1` -> 2 tokens; `?1+2` -> 4 tokens.
+- `a=f(1,2)` -> 6 tokens (`(` counts, `,` and `)` free); `a=t[1]` -> 5.
+- `a="hello world"` -> 3 tokens, 15 chars; `a=[[hello world]]` -> 3 tokens.
+- `-- comment` and `// comment` cost 0 tokens but all their characters count.
+- `a="♥"` -> 3 tokens, 5 chars (P8SCII heart sequence = 1 character).
+- `a=1\n-->8\nb=2` -> 6 tokens, 12 chars.
 
 ## Edge cases and quirks
 
-- All unresolved token/char behaviors are tracked as `TOK-*` and `CHAR-*`
-  rows in [quirks.md](quirks.md). No probe-dependent rule may be hard-coded
-  as final without a fixture; keep rule tables fixture-driven.
+- `CHAR-*` and `TOK-*` rows in [quirks.md](quirks.md) are verified except
+  `CHAR-006` (Phase 2). Flat counting fixtures (`testdata/counting/`) cover
+  comments/whitespace, operators/shorthands, Unicode/P8SCII, invalid bytes,
+  and incomplete tokens; the Phase 1 counter never consults parse trees or
+  diagnostics and works on incomplete input.
 - Include/tab accounting rules interact with [cart-format.md](cart-format.md)
-  (`INC-*`, `CART-*`).
+  (`INC-*`, `CART-*`); those remain Phase 2 work.
+- PICO-8 `.p8` loader normalization/truncation observations are recorded in
+  [quirks.md](quirks.md) (`CHAR-003`, `CHAR-004`, `CHAR-008`) for Phase 2;
+  they do not change the Phase 1 raw-byte counter contract.
 
 ## Oracle evidence and fixtures
 
@@ -100,17 +144,27 @@ From manual/community references (provisional until fixtures confirm):
   [`testdata/includes/basic/`](../../testdata/includes/basic/) — comments,
   tabs (`-->8`), included `lib.lua`, shorthand `if`, `!=`, compound
   assignment, `?` print shorthand. Expected tokens/characters and verbatim
-  `INFO` output are in `meta.json`.
-- Additional focused probe fixtures to be added for `TOK-*`/`CHAR-*` rows.
+  `INFO` output are in `meta.json` (43 tokens, 282 chars, 206 compressed).
+- Phase 1 counting fixtures (real PICO-8 0.2.7 `INFO` captures with
+  `capture.p8` and verbatim `rawInfo`):
+  [`testdata/counting/operators/`](../../testdata/counting/operators/),
+  [`testdata/counting/unicode/`](../../testdata/counting/unicode/),
+  [`testdata/counting/whitespace/`](../../testdata/counting/whitespace/),
+  [`testdata/counting/invalid_bytes/`](../../testdata/counting/invalid_bytes/),
+  [`testdata/counting/incomplete/`](../../testdata/counting/incomplete/).
 
 ## Open unknowns / probe tasks
 
-Rows `CHAR-002`..`CHAR-008` and `TOK-001`..`TOK-010` in
-[quirks.md](quirks.md), plus include-related accounting (`INC-006`,
-`INC-008`) (`CHAR-001` is verified). Resolve every row needed for Phase 1/2
-exit criteria.
+- `CHAR-006` (`#include` line replacement/newline character accounting) is
+  deferred to Phase 2 `INC-008`/assembly work; all other `CHAR-*` and `TOK-*`
+  rows affecting Phase 1 exit criteria are verified.
+- Phase 2 boundary rows `INC-*` and `CART-*` remain open and do not block
+  Phase 1 exit.
 
 ## Change log
 
 - 2026-12-18: Initial Phase 0 draft from PICO-8 0.2.7 manual, changelogs,
   wiki cross-checks, and fixture `includes/basic`.
+- 2026-12-19: Phase 1 verification of token/character rules against PICO-8
+  0.2.7 probes and new counting fixtures; recorded P8SCII glyph table, sign
+  folding rules, incomplete-token rules, and loader quirks.
