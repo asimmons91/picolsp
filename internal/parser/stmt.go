@@ -303,13 +303,13 @@ func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
 			tok := p.take()
 			if !hadError {
 				p.suppress = false
-				p.report(p.tokens[tok].Span, "unexpected token '"+p.tokens[tok].Text+"'")
+				p.report(p.tokens[tok].Span, "unexpected token '"+safeDisplayText(p.tokens[tok].Text)+"'")
 			}
 			hadError = true
 			stmt = p.buildNode(NodeError, []Part{{Token: tok}}, p.tokens[tok].Span.Start)
 		}
 		p.suppress = savedSuppress
-		if hadError {
+		if hadError || p.nodeHasInvalidToken(stmt) {
 			blockHadError = true
 		}
 		if stmt != nil {
@@ -462,6 +462,10 @@ func (p *parser) parseFunctionBodyParts(parts []Part) []Part {
 		pos := p.boundaryAfterParts(p.lastConsumedLine(), parts)
 		span := source.Span{Start: pos, End: pos}
 		parts = append(parts, Part{Node: &Node{Kind: NodeBlock, Span: span}})
+		if p.isKeywordHere("end") {
+			parts = append(parts, Part{Token: p.take()})
+			return parts
+		}
 		parts = append(parts, Part{Node: &Node{Kind: NodeMissingToken, Span: span, Missing: true}})
 		return parts
 	}
@@ -595,11 +599,11 @@ func (p *parser) parseGotoStmt() *Node {
 		parts = append(parts, Part{Token: p.take()})
 	} else {
 		msg := fmt.Sprintf("expected label name near '%s'", p.foundText())
-		if p.cur() != nil && p.tokenOnLine() && p.curLine() == p.lastConsumedLine() && !p.isBlockTerminator() && !p.isOperator(";") {
+		if p.cur() != nil && p.tokenOnLine() && p.curLine() == p.lastConsumedLine() && !p.isBlockTerminator() && !p.isOperator(";") && !p.isOperatorHere("::") {
 			p.reportAtCurrent("%s", msg)
 			line := p.lastConsumedLine()
 			var errParts []Part
-			for p.cur() != nil && p.tokenOnLine() && p.curLine() == line && !p.isBlockTerminator() && !p.isOperator(";") {
+			for p.cur() != nil && p.tokenOnLine() && p.curLine() == line && !p.isBlockTerminator() && !p.isOperator(";") && !p.isOperatorHere("::") {
 				errParts = append(errParts, Part{Token: p.take()})
 			}
 			if len(errParts) > 0 {
@@ -810,11 +814,7 @@ func isCompoundTarget(n *Node) bool {
 }
 
 func (p *parser) sliceText(sp source.Span) string {
-	b := sp.Slice(p.src)
-	if len(b) > 24 {
-		b = b[:24]
-	}
-	return string(b)
+	return safeDisplayText(string(sp.Slice(p.src)))
 }
 
 func (p *parser) parsePrintShorthandStmt() *Node {

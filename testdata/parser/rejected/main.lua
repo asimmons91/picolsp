@@ -111,3 +111,5 @@ repeat if (false) a=1 else goto L local x=1 ::L:: until true
 "abc
 a=+1
 a=+1 b=2
+for k in pairs(t) a=k end
+for k, in pairs(t) do end

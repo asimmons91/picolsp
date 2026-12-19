@@ -568,5 +568,17 @@
     "severity": "error",
     "spanStart": 1504,
     "spanEnd": 1505
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1529,
+    "spanEnd": 1530
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 1544,
+    "spanEnd": 1546
   }
 ]

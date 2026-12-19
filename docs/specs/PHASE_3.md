@@ -29,11 +29,11 @@ formatting/inlay hints/folding/code actions (Phase 6), or plugins (Phase 7).
 Documentation/annotation parsing in Phase 3 is display-only; the full
 annotation parser and type system arrive in Phase 4.
 
-**Probe gates:** identifier case matching (`[PROBE: ID-*]` from Phase 1) and
-API behavior semantics (`API-*` rows added to `quirks.md`: optional-arg
-defaults, return arity/types, accepted argument shapes, callback names,
-string-method availability) are probe-verified before catalog/behavior claims
-become `provisional`/`stable`.
+**Probe gates:** identifier case matching was resolved in Phase 1 (`ID-001`
+through `ID-004` in `quirks.md`). API behavior semantics (`API-*` rows added
+to `quirks.md`: optional-arg defaults, return arity/types, accepted argument
+shapes, callback names, string-method availability) are probe-verified before
+catalog/behavior claims become `provisional`/`stable`.
 
 ## 2. Packages and data model
 

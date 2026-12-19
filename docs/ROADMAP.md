@@ -594,9 +594,10 @@ signatures, and symbol navigation across a cart and its includes.
   displays.
 
 ### Remaining open items
-- Probe/fixture results needed by Phase 3 behavior: identifier case matching
-  rules (from Phase 1), API optional-arg defaults/return arity/accepted
-  argument shapes, callback names, string-method availability.
+- Probe/fixture results needed by Phase 3 behavior: API optional-arg
+  defaults/return arity/accepted argument shapes, callback names,
+  string-method availability (identifier case matching rules were resolved in
+  Phase 1: `ID-001`..`ID-004`).
 - Concrete catalog content and coverage: full list of 0.2.7 entries, category
   names, manifest schema, manual URL/anchor mapping, golden coverage
   checklist, original doc summaries, and optional example snippets.

@@ -3,6 +3,7 @@ package parser
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/source"
@@ -62,8 +63,12 @@ func (p *parser) firstIdentifierToken(n *Node) (string, bool) {
 	}
 	for _, part := range n.Parts {
 		if part.Node != nil {
-			if text, ok := p.firstIdentifierToken(part.Node); ok {
-				return text, true
+			if part.Node.Kind == NodeNameExpr {
+				for _, np := range part.Node.Parts {
+					if np.Token >= 0 && np.Token < len(p.tokens) && p.tokens[np.Token].Kind == lexer.TokenIdentifier {
+						return p.tokens[np.Token].Text, true
+					}
+				}
 			}
 			continue
 		}
@@ -72,6 +77,29 @@ func (p *parser) firstIdentifierToken(n *Node) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func (p *parser) completeLabelStmt(n *Node) bool {
+	if n == nil || n.Kind != NodeLabelStmt {
+		return false
+	}
+	colons, identifiers := 0, 0
+	for _, part := range n.Parts {
+		if part.Node != nil {
+			continue
+		}
+		if part.Token < 0 || part.Token >= len(p.tokens) {
+			continue
+		}
+		tok := &p.tokens[part.Token]
+		if tok.Kind == lexer.TokenOperator && tok.Text == "::" {
+			colons++
+		}
+		if tok.Kind == lexer.TokenIdentifier {
+			identifiers++
+		}
+	}
+	return colons >= 2 && identifiers >= 1
 }
 
 func (p *parser) scanGotoBlock(n *Node, parent *gotoScope, top bool) {
@@ -122,6 +150,9 @@ func (p *parser) scanGotoStmt(stmt *Node, scope *gotoScope, order int, atEnd boo
 	}
 	switch stmt.Kind {
 	case NodeLabelStmt:
+		if !p.completeLabelStmt(stmt) {
+			return
+		}
 		if name, ok := p.firstIdentifierToken(stmt); ok {
 			pos := stmt.Span.Start
 			if _, tokPos := p.labelNameSpan(stmt); tokPos >= 0 {
@@ -320,7 +351,7 @@ func (p *parser) addGotoDiagnostic(span source.Span, msg string) {
 	p.diagnostics = append(p.diagnostics, source.Diagnostic{
 		Code:     "syntax-error",
 		Severity: source.SeverityError,
-		Message:  msg,
+		Message:  strings.ToValidUTF8(msg, "\uFFFD"),
 		Span:     span,
 	})
 }

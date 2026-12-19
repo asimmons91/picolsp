@@ -228,6 +228,23 @@ func TestCountCharsRangeAndContributions(t *testing.T) {
 	if got := CountCharsRange(src, source.Span{Start: 0, End: -1}); got != 0 {
 		t.Fatalf("negative-end range = %d, want 0", got)
 	}
+	unicodeSrc := []byte("a♥b")
+	rangeCases := []struct {
+		sp   source.Span
+		want int
+	}{
+		{source.Span{Start: 0, End: 4}, 2},
+		{source.Span{Start: 1, End: 4}, 1},
+		{source.Span{Start: 1, End: 3}, 2},
+		{source.Span{Start: 0, End: 99}, 3},
+		{source.Span{Start: 4, End: 1}, 0},
+		{source.Span{Start: -3, End: 2}, 2},
+	}
+	for _, tc := range rangeCases {
+		if got := CountCharsRange(unicodeSrc, tc.sp); got != tc.want {
+			t.Errorf("CountCharsRange(%q, %+v) = %d, want %d", unicodeSrc, tc.sp, got, tc.want)
+		}
+	}
 	tokens := lexer.Lex(src).Tokens
 	res := CountTokens(tokens)
 	if res.Total != 5 {

@@ -3,6 +3,8 @@ package parser
 import (
 	"fmt"
 	"sort"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/source"
@@ -272,12 +274,25 @@ func (p *parser) nodeHasInvalidToken(n *Node) bool {
 	return false
 }
 
+func safeDisplayText(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if len(s) <= 24 {
+		return s
+	}
+	prefix := s
+	for len(prefix) > 24 {
+		_, size := utf8.DecodeLastRuneInString(prefix)
+		if size <= 0 {
+			break
+		}
+		prefix = prefix[:len(prefix)-size]
+	}
+	return prefix + "..."
+}
+
 func (p *parser) foundText() string {
 	if t := p.cur(); t != nil {
-		if len(t.Text) > 24 {
-			return t.Text[:24] + "..."
-		}
-		return t.Text
+		return safeDisplayText(t.Text)
 	}
 	return "<eof>"
 }
@@ -405,7 +420,7 @@ func (p *parser) report(span source.Span, message string) {
 	p.diagnostics = append(p.diagnostics, source.Diagnostic{
 		Code:     "syntax-error",
 		Severity: source.SeverityError,
-		Message:  message,
+		Message:  strings.ToValidUTF8(message, "\uFFFD"),
 		Span:     span,
 	})
 }
@@ -472,7 +487,32 @@ func (p *parser) missingExpectedRecover(parts []Part, message string) *Node {
 		p.report(p.currentSpan(), message)
 	}
 	var errParts []Part
-	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line && !p.isRecoverySync() {
+	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line &&
+		!p.isBlockTerminator() && !p.isOperator(";") {
+		errParts = append(errParts, Part{Token: p.take()})
+	}
+	if len(errParts) > 0 {
+		return p.buildNode(NodeError, errParts, start)
+	}
+	return p.missingNode()
+}
+
+// missingDelimiterRecover is missingExpectedRecover for an expected closing
+// delimiter. It consumes stray same-line tokens up to that delimiter (or a
+// statement/block boundary), leaving the delimiter for the caller to consume.
+func (p *parser) missingDelimiterRecover(parts []Part, message, closing string) *Node {
+	line := p.lastConsumedLine()
+	if p.cur() == nil || p.beyondLineLimit() || p.tokenLine(p.curIndex()) != line {
+		return p.missingExpected(parts, message)
+	}
+	start := p.curPos()
+	if !p.currentTokenInvalid() {
+		p.report(p.currentSpan(), message)
+	}
+	var errParts []Part
+	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line &&
+		!p.isBlockTerminator() && !p.isOperator(";") && !p.isOperatorHere(closing) &&
+		!p.isOperator(")") && !p.isOperator("]") && !p.isOperator("}") {
 		errParts = append(errParts, Part{Token: p.take()})
 	}
 	if len(errParts) > 0 {
@@ -628,7 +668,7 @@ func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 				}
 			}
 		}
-		if hadError {
+		if hadError || p.nodeHasInvalidToken(stmt) {
 			blockHadError = true
 		}
 		if stmt != nil {

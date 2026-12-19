@@ -93,6 +93,23 @@ func TestLexMaximalMunchOperators(t *testing.T) {
 	}
 }
 
+func TestLexDocCommentRule(t *testing.T) {
+	src := []byte("---- separator\n--- doc comment\n-- normal\n")
+	res := Lex(src)
+	if len(res.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v, want none", res.Diagnostics)
+	}
+	var docs []string
+	for _, tok := range res.Tokens {
+		if tok.Kind == TokenLineComment && tok.Doc {
+			docs = append(docs, tok.Text)
+		}
+	}
+	if len(docs) != 1 || docs[0] != "--- doc comment" {
+		t.Fatalf("doc comments = %q, want only '--- doc comment'", docs)
+	}
+}
+
 func TestLexBareCRNewlines(t *testing.T) {
 	src := []byte("a=1\rb=2\r")
 	res := Lex(src)

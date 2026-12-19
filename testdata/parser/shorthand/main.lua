@@ -64,3 +64,7 @@ if (false) elseif true then a = 2
 if (false) a = 1 elseif false then else a = 2
 if (false) a = 1 elseif true then
 printh("EMPTYELSEIF")
+? ?1
+x = ?1,2
+local x = ?1
+if (true) ??1

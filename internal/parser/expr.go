@@ -124,6 +124,31 @@ func isExprSync(t *lexer.Token) bool {
 	return false
 }
 
+func (p *parser) invalidTokenRecoveryStop() bool {
+	if p.isStatementStarter() {
+		return true
+	}
+	t := p.cur()
+	if t == nil || t.Kind != lexer.TokenIdentifier {
+		return false
+	}
+	next := p.peek(1)
+	if next == nil || p.tokenLine(p.peekIndex(1)) != p.curLine() {
+		return false
+	}
+	if next.Kind == lexer.TokenString || next.Kind == lexer.TokenLongString {
+		return true
+	}
+	if next.Kind != lexer.TokenOperator {
+		return false
+	}
+	switch next.Text {
+	case "=", ",", "(", "{", ".", "[", ":":
+		return true
+	}
+	return isCompoundAssignmentOperator(next)
+}
+
 func (p *parser) expressionErrorNode() *Node {
 	if p.lineLimit > 0 && (p.cur() == nil || p.beyondLineLimit()) {
 		pos := p.lineLimitEndOffset()
@@ -147,6 +172,9 @@ func (p *parser) expressionErrorNode() *Node {
 		idx := p.take()
 		parts := []Part{{Token: idx}}
 		for p.cur() != nil && p.tokenOnLine() && p.curPos() == lastEnd && !p.isRecoverySync() {
+			if p.invalidTokenRecoveryStop() {
+				break
+			}
 			next := p.take()
 			parts = append(parts, Part{Token: next})
 			lastEnd = p.tokens[next].Span.End
@@ -264,7 +292,7 @@ func (p *parser) parsePostfixExpression() *Node {
 			if p.isOperatorHere("]") {
 				parts = append(parts, Part{Token: p.take()})
 			} else {
-				parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ']' near '%s'", p.foundText()))})
+				parts = append(parts, Part{Node: p.missingDelimiterRecover(parts, fmt.Sprintf("expected ']' near '%s'", p.foundText()), "]")})
 				if p.isOperatorHere("]") {
 					parts = append(parts, Part{Token: p.take()})
 				}
@@ -443,7 +471,7 @@ func (p *parser) parsePrimaryExpression() *Node {
 			if p.isOperatorHere(")") {
 				parts = append(parts, Part{Token: p.take()})
 			} else {
-				parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
+				parts = append(parts, Part{Node: p.missingDelimiterRecover(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()), ")")})
 				if p.isOperatorHere(")") {
 					parts = append(parts, Part{Token: p.take()})
 				}
@@ -506,7 +534,7 @@ func (p *parser) parseTableField() *Node {
 		if p.isOperatorHere("]") {
 			parts = append(parts, Part{Token: p.take()})
 		} else {
-			parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ']' near '%s'", p.foundText()))})
+			parts = append(parts, Part{Node: p.missingDelimiterRecover(parts, fmt.Sprintf("expected ']' near '%s'", p.foundText()), "]")})
 			if p.isOperatorHere("]") {
 				parts = append(parts, Part{Token: p.take()})
 			}
@@ -541,6 +569,10 @@ func (p *parser) parseFunctionExpression() *Node {
 		pos := p.boundaryAfterParts(p.lastConsumedLine(), parts)
 		span := source.Span{Start: pos, End: pos}
 		parts = append(parts, Part{Node: &Node{Kind: NodeBlock, Span: span}})
+		if p.isKeywordHere("end") {
+			parts = append(parts, Part{Token: p.take()})
+			return p.buildNode(NodeFunctionExpr, parts, p.tokens[fnTok].Span.Start)
+		}
 		parts = append(parts, Part{Node: &Node{Kind: NodeMissingToken, Span: span, Missing: true}})
 		return p.buildNode(NodeFunctionExpr, parts, p.tokens[fnTok].Span.Start)
 	}
@@ -607,7 +639,7 @@ func (p *parser) parseFunctionParams() (*Node, bool, bool) {
 	if p.isOperatorHere(")") {
 		parts = append(parts, Part{Token: p.take()})
 	} else {
-		parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
+		parts = append(parts, Part{Node: p.missingDelimiterRecover(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()), ")")})
 		if p.isOperatorHere(")") {
 			parts = append(parts, Part{Token: p.take()})
 		}

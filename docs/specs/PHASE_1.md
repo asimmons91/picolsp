@@ -535,7 +535,7 @@ Phase 1 is complete when:
   `testdata/parser/` (`shorthand`, `operators`, `declarations`, `lexical`,
   `local-eof`, `eof-field-dot`, `eof-target-comma`, `eof-target-field` with
   `expected.syntaxErrors: 0`); rejection/recovery golden fixtures
-  `testdata/parser/recovery/`, `testdata/parser/rejected/` (95 diagnostics),
+  `testdata/parser/recovery/`, `testdata/parser/rejected/` (97 diagnostics),
   and `testdata/parser/rejected-colon/` with `diagnostics.golden.json`; raw
   loader/identifier probe fixtures under `testdata/quirks/` (`loader-crlf`,
   `loader-bare-cr`, `loader-trailing-newline`, `loader-nul`, `id-case`) with
@@ -551,8 +551,8 @@ Phase 1 is complete when:
   fails on an empty corpus).
 - **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U;
   max-size synthetic input ~69.6k chars, 8000 tokens):**
-  - lexer: `BenchmarkLexMaxSize-16` ~0.96 ms/op, ~73 MB/s
-  - counting: `BenchmarkCountMaxSize/Tokens-16` ~50 µs/op, ~1386 MB/s (source
-    bytes); `Chars-16` ~46 µs/op, ~1523 MB/s
-  - parser: `BenchmarkParseMaxSize-16` ~1.91 ms/op, ~36 MB/s
+  - lexer: `BenchmarkLexMaxSize-16` ~1.04 ms/op, ~67 MB/s
+  - counting: `BenchmarkCountMaxSize/Tokens-16` ~69 µs/op, ~1014 MB/s (source
+    bytes); `Chars-16` ~47 µs/op, ~1474 MB/s
+  - parser: `BenchmarkParseMaxSize-16` ~2.18 ms/op, ~32 MB/s
   - Compare manually or in Phase 8 CI; no CI benchmark gate in Phase 1.
