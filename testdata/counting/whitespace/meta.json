@@ -26,5 +26,5 @@
     "compressed": 100,
     "rawInfo": "file: capture.p8\ntokens:         8 /  8192\nchars:        116 / 65535\ncompressed:   100 / 15616"
   },
-  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 by loading capture.p8 in the console and running INFO (SDL_VIDEODRIVER=x11, software_blit). main.lua has no trailing newline; capture.p8 contains the identical text in __lua__ plus a final newline, which PICO-8's loader does not count. Expected tokens/chars are the INFO totals; rawInfo is the four-line INFO output (console glyph font shows uppercase names). Trailing horizontal whitespace was probed separately and counts in INFO."
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 by loading capture.p8 in the console and running INFO (SDL_VIDEODRIVER=x11, software_blit). main.lua has no trailing newline; capture.p8 contains the identical text in __lua__ plus a final newline, which PICO-8's loader does not count. Expected tokens/chars are the INFO totals; rawInfo is the four-line INFO output (console glyph font shows uppercase names). Trailing horizontal whitespace is covered by testdata/counting/trailing-whitespace/."
 }

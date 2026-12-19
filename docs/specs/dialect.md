@@ -58,10 +58,10 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
 - **Identifiers:** raw source spelling is preserved; identifiers are
   case-sensitive and mixed/uppercase names are accepted unchanged (`Foo=7`,
   `a=1 A=2` are distinct; `ID-001`/`ID-002`). Bytes `>= 0x80` are accepted in
-  identifiers (UTF-8 and P8SCII glyph names such as `é`, `π`, `♥` work;
-  `ID-003`). ASCII `_`, letters, and digits after the first character follow
-  standard identifier rules; ASCII symbols such as `$` are not identifier
-  characters.
+  identifiers (UTF-8/P8SCII glyphs such as `é`, `π`, `♥` and raw byte `0xFF`
+  work; `ID-003`). ASCII `_`, letters, and digits after the first character
+  follow standard identifier rules; ASCII symbols such as `$` are not
+  identifier characters.
 - **Keywords:** the Lua 5.2 set `and break do else elseif end false for
   function goto if in local nil not or repeat return then true until while`,
   recognized only in lowercase; uppercase/mixed spellings are identifiers or
@@ -82,9 +82,11 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
   bytes and accept Lua 5.2 escapes (`\a \b \f \n \r \t \v \\ \" \' \xXX
   \ddd \z` and escaped newlines) plus P8SCII escapes (`\* \+ \- \| \# \^`,
   including decimal control codes such as `\014`/`\015`). Invalid escapes
-  (for example `\q`, `\u{...}`) are syntax errors. Unterminated short/long
-  strings produce a lexical diagnostic and an error token spanning to the
-  line end/EOF.
+  (for example `\q`, `\u{...}`, malformed `\x` without two hex digits, and
+  decimal escapes above 255) are syntax errors and mark the string token
+  invalid. Unterminated short strings stop at a raw newline/CR and long
+  strings run to EOF, producing a lexical diagnostic and an error token; a
+  backslash immediately before EOF is also an unfinished string.
 - **Long brackets:** `[=*[`/`]=*]` levels are recognized for both long
   strings and long comments; mismatched/unterminated forms are lexical
   errors.
@@ -101,7 +103,7 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
 - Assignment: `=` (validated variable targets) and single-token compound
   assignments `+= -= *= /= %= \= ^= ..= &= |= ^^= <<= >>= >>>= <<>= >><=`;
   compound operators may span newlines like ordinary Lua whitespace (literal
-  sequences `a += \n2` and `a\n+=2` both set `a=3`, `SYN-008`). There is no
+  sequences `a +=\n2` and `a\n+=2` both set `a=3`, `SYN-008`). There is no
   `~=` compound assignment (that spelling is inequality).
 - Punctuation: `( ) [ ] { } , ; : :: . ...`.
 - Print shorthand: `?` (dedicated `Question` token; see below).
@@ -113,17 +115,30 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
 
 ### PICO-8 shorthand syntax
 
-- **Single-line `if` / `while`:** parentheses around the condition are
-  required. With no `then`/`do` (`if`) or `do` (`while`) on the same line, the
-  shorthand body is the sequence of statements on that line and ends at the
-  newline (`SYN-001`). A next-line `else` does not attach to a shorthand `if`
-  (it attaches to an enclosing standard `if` or is an error at top level); a
-  same-line `else` attaches to the shorthand `if`. `do` is accepted in place
-  of `then` in standard `if`, and `do`/`end` remain standard forms for
-  `if`/`while` (`SYN-002`).
+- **Single-line `if` / `while`:** the condition must start with `(`. With no
+  `then`/`do` (`if`) or `do` (`while`) on the same line, the shorthand body is
+  the sequence of statements on that line and ends at the newline (`SYN-001`).
+  Shorthand classification also requires a same-line token after the
+  condition and no further `(` token after the initial balanced parenthesized
+  condition group: `if (true) and false a=1`, `if ((true) and false) a=1`,
+  `if (true) and t[1] a=1`, and `if (true) and f"x" a=1` are accepted
+  shorthand, whereas `if (true) and (false) a=1`,
+  `while (false) and (true) a=1`, `if (1) + (1) a=1`,
+  `if (true) and f() ...`, `if (true) and (1)+1 a=1`, and
+  `if (true) and function() end ...` require `then`/`do` and are rejected
+  without them. A `(` token immediately after the parsed condition is not a
+  shorthand body start (`if (true) and {} (f)()` is rejected). A next-line
+  `else` does not attach to a shorthand `if` (it attaches to an enclosing
+  standard `if` or is an error at top level); a same-line `else` attaches to
+  the shorthand `if`. `do` is accepted in place of `then` in standard `if`,
+  and `do`/`end` remain standard forms for `if`/`while` (`SYN-002`).
 - **Empty shorthand bodies:** `if (cond);` and `while (cond);` (optional
-  spaces before `;`) are accepted; a bare newline/EOF body, `if (cond) end`,
-  and colon `:` separators are rejected (`SYN-004`).
+  spaces before `;`) are accepted, as are empty bodies before a same-line
+  `else` clause or enclosing block delimiter (`if (false) else a=1`,
+  `if (false) else`, `do if (true) end`, `do while (false) end`). Colon `:`
+  separators (`if (true):`), a bare newline/EOF immediately after the
+  condition (`if (true)` at EOF or `if (true)\na=1`), and a top-level unmatched
+  `if (true) end` are rejected (`SYN-004`).
 - **Compound assignments:** statement shorthand `a op= expr` with a single
   operator token; whitespace/newlines around the operator are accepted.
 - **`?` print shorthand:** at statement or expression position, `?` consumes
@@ -131,12 +146,17 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
   (`?` alone is accepted) and must be the last construct on the line
   (`SYN-003`). It may follow statements or a shorthand `if` on the same line
   (`if (true) a=1 ?2`), and may appear after `=` at line end (`x=?1`,
-  `x=?1,2`, `local x=?1`); `f(?1)`, `t={?1}`, `return ?1 end` with a same-line
-  terminator, a second `?` on the same line, or `?` before `;`/another
-  statement is a syntax error.
+  `x=?1,2`, `local x=?1`); `f(?1)`, `t={?1}`, `function f() return ?1 end`
+  with a same-line terminator, a second `?` on the same line, `?` before
+  `;`/another statement, and a trailing comma (`?1,`, `?1,2,`, `x=?1,`) are
+  syntax errors.
 - **Labels and `goto`:** `::name::` and `goto name` are accepted (forward and
-  backward jumps); undefined labels and jumps into the scope of a local
-  declaration are syntax errors (`SYN-005`).
+  backward jumps), including inside function bodies; undefined labels, duplicate
+  labels in one block, and jumps into the scope of a local declaration are
+  syntax errors (`SYN-005`). The Lua 5.2 end-of-block label exception applies
+  to non-chunk `do`/function/loop blocks, but not to a `repeat` body's trailing
+  label before `until`, because repeat-body locals remain in scope through the
+  `until` expression.
 - **Call sugar:** string-call, table-call, and method-call sugar (`f"x"`,
   `f{...}`, `t:m"x"`) follow Lua 5.2 conventions (`SYN-006`).
 
@@ -145,17 +165,27 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
 Chunks/blocks; local/global assignments with validated lvalue targets
 (multiple targets/values); function declarations/expressions, `local function`,
 methods (`function t:m()`), varargs and parameters; calls including method
-calls and string/table call sugar on prefix expressions only (`(1)[1]` and
-`(function() end)()` are valid via parentheses; `1(2)`, `{}.x`, etc. are
-rejected); table constructors (list/record/mixed and trailing separators);
-indexing/dot access; standard `if`/`elseif`/`else`/`end`; `while`/`do`/`end`;
-numeric and generic `for`; `repeat`/`until`; `do` blocks; `return` (must be
-last statement of its block with optional single `;`; direct chunk-level
-`return` is rejected by PICO-8 0.2.7); `break` (only inside loops; loop context
-does not cross nested functions); `goto`/labels (undefined/duplicate labels
-and jumps into local scope rejected; trailing label in a non-chunk block is
-outside earlier local scopes, allowing `goto continue`); parenthesized
-expressions; literals; unary/binary expressions.
+calls and string/table call sugar on prefix expressions only; table
+constructors (list/record/mixed and trailing separators); indexing/dot access;
+standard `if`/`elseif`/`else`/`end`; `while`/`do`/`end`; numeric and generic
+`for`; `repeat`/`until`; `do` blocks; `return` (must be last statement of its
+block with optional single `;`; direct chunk-level `return` is rejected by
+PICO-8 0.2.7); `break` (only inside loops; loop context does not cross nested
+functions); `goto`/labels (rules above); parenthesized expressions; literals;
+unary/binary expressions.
+
+Postfix call/index/member suffixes apply only to prefix expressions
+(`Name`, `(expr)`, calls, index/field). A non-prefix expression such as a
+number, string, table, or function literal ends before a suffix token, so
+`a=1 (f)()` and `a=1\n(f)()` parse as an assignment followed by a parenthesized
+call statement, and `x={}\n(f)()` is likewise two statements; when the token
+cannot start a valid statement or expression (`a=1(2)`, `a={}.x`, etc.) it is
+rejected. `(1)[1]` and `(function() end)()` remain valid via parentheses.
+`...` is accepted at chunk top level and inside a function whose parameter
+list includes `...`; a nested non-vararg function rejects `...`. PICO-8 0.2.7
+accepts a bare `local` or trailing comma (`local a,`, optionally followed by a
+comment) at EOF without a syntax error; other missing local names (for example
+`local a, = 1` or `do local a, end`) are rejected.
 The CST preserves original tokens and syntax with no desugaring; shorthand
 nodes (`ShorthandIfStmt`, `ShorthandWhileStmt`, `PrintShorthandStmt`,
 `CompoundAssignStmt`) record their original tokens.
@@ -180,9 +210,13 @@ while (false);               -- empty shorthand body
   [quirks.md](quirks.md)).
 - Numeric literal forms/exponents/adjacent identifiers: `NUM-001`..`NUM-004`
   (verified).
-- Shorthand line boundaries, `do`/`then`, `?` placement/arguments, empty
-  bodies, labels/goto, call sugar, operator roles, compound newlines:
-  `SYN-001`..`SYN-008` (verified).
+- Shorthand line boundaries/condition classification, `do`/`then`, `?`
+  placement/arguments/trailing comma, empty bodies before same-line
+  else/delimiters, labels/goto (including repeat-body exception), call sugar,
+  operator roles, compound newlines: `SYN-001`..`SYN-008` (verified).
+- Vararg context, local EOF trailing comma, postfix/non-prefix statement
+  boundaries, and missing-terminator recovery are additionally pinned by
+  parser fixtures (`declarations`, `rejected`, `local-eof`) and parser tests.
 - P8SCII escapes and string termination are verified by lexer/parser tests and
   `testdata/parser/operators/`. `#include` and `-->8` semantics remain Phase 2
   concerns ([cart-format.md](cart-format.md), `INC-*`, `CART-*`).
@@ -199,25 +233,30 @@ while (false);               -- empty shorthand body
 - Phase 1 parser acceptance fixtures:
   [`testdata/parser/shorthand/`](../../testdata/parser/shorthand/),
   [`testdata/parser/operators/`](../../testdata/parser/operators/),
-  [`testdata/parser/declarations/`](../../testdata/parser/declarations/), and
-  [`testdata/parser/lexical/`](../../testdata/parser/lexical/)
+  [`testdata/parser/declarations/`](../../testdata/parser/declarations/),
+  [`testdata/parser/lexical/`](../../testdata/parser/lexical/), and
+  [`testdata/parser/local-eof/`](../../testdata/parser/local-eof/)
   (`expected.syntaxErrors: 0`).
 - Recovery/rejection golden fixtures:
   [`testdata/parser/recovery/`](../../testdata/parser/recovery/),
   [`testdata/parser/rejected/`](../../testdata/parser/rejected/), and
-  [`testdata/parser/rejected_colon/`](../../testdata/parser/rejected_colon/)
+  [`testdata/parser/rejected-colon/`](../../testdata/parser/rejected-colon/)
   (`diagnostics.golden.json`).
-- Raw loader probe fixtures:
-  [`testdata/quirks/loader_crlf/`](../../testdata/quirks/loader_crlf/),
-  [`testdata/quirks/loader_bare_cr/`](../../testdata/quirks/loader_bare_cr/),
-  [`testdata/quirks/loader_trailing_newline/`](../../testdata/quirks/loader_trailing_newline/),
-  [`testdata/quirks/loader_nul/`](../../testdata/quirks/loader_nul/).
+- Raw probe fixtures:
+  [`testdata/quirks/loader-crlf/`](../../testdata/quirks/loader-crlf/),
+  [`testdata/quirks/loader-bare-cr/`](../../testdata/quirks/loader-bare-cr/),
+  [`testdata/quirks/loader-trailing-newline/`](../../testdata/quirks/loader-trailing-newline/),
+  [`testdata/quirks/loader-nul/`](../../testdata/quirks/loader-nul/), and
+  [`testdata/quirks/id-case/`](../../testdata/quirks/id-case/).
 - Counting fixtures with real PICO-8 `INFO` captures:
   [`testdata/counting/operators/`](../../testdata/counting/operators/),
   [`testdata/counting/unicode/`](../../testdata/counting/unicode/),
   [`testdata/counting/whitespace/`](../../testdata/counting/whitespace/),
-  [`testdata/counting/invalid_bytes/`](../../testdata/counting/invalid_bytes/),
-  [`testdata/counting/incomplete/`](../../testdata/counting/incomplete/).
+  [`testdata/counting/trailing-whitespace/`](../../testdata/counting/trailing-whitespace/),
+  [`testdata/counting/invalid-bytes/`](../../testdata/counting/invalid-bytes/),
+  [`testdata/counting/incomplete/`](../../testdata/counting/incomplete/),
+  [`testdata/counting/incomplete-long-comment/`](../../testdata/counting/incomplete-long-comment/),
+  [`testdata/counting/malformed-numbers/`](../../testdata/counting/malformed-numbers/).
 
 ## Open unknowns / probe tasks
 
@@ -233,3 +272,8 @@ are Phase 2 boundary probes and do not block Phase 1 exit.
 - 2026-12-19: Phase 1 normative verification against PICO-8 0.2.7 probes;
   recorded identifier/numeric/shorthand/goto/operator results, fixtures, and
   remaining Phase 2 boundary probes.
+- 2026-12-19: Review-driven probe refinements recorded for shorthand condition
+  classification, empty shorthand bodies before same-line delimiters/else,
+  trailing-comma `?`, repeat-body goto labels, local EOF trailing comma,
+  vararg function contexts, postfix statement boundaries, malformed numeric
+  counting, and binary sign contexts; fixture paths normalized to kebab-case.

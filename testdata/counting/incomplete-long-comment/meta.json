@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "name": "incomplete_long_comment",
+  "name": "incomplete-long-comment",
   "description": "Flat PICO-8 code containing only an unterminated long comment.",
   "tags": [
     "counting",

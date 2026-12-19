@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "malformed-numbers",
+  "description": "Flat PICO-8 code with malformed binary/hex prefixes, exponent-like runs, and multi-dot numeric runs to pin incomplete-token counting.",
+  "tags": [
+    "counting",
+    "phase1",
+    "probe",
+    "incomplete",
+    "numbers"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 14,
+    "chars": 23,
+    "compressed": 23,
+    "rawInfo": "file: capture.p8\ntokens:        14 /  8192\nchars:         23 / 65535\ncompressed:    23 / 15616"
+  },
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via capture.p8 INFO. main.lua has no trailing newline; capture.p8 contains identical text plus one final newline excluded by the loader. Malformed numeric runs count as error tokens per TOK-010; parser rejects them independently."
+}

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "name": "loader_trailing_newline",
+  "name": "loader-trailing-newline",
   "description": "Code with blank trailing line; INFO excludes one final line terminator.",
   "tags": [
     "quirks",
@@ -24,5 +24,5 @@
     "compressed": 4,
     "rawInfo": "file: main.p8\ntokens:         3 /  8192\nchars:          4 / 65535\ncompressed:     4 / 15616"
   },
-  "notes": "Code with blank trailing line; INFO excludes one final line terminator. Captured from official desktop PICO-8 0.2.7 on linux-amd64 via console INFO."
+  "notes": "Code with blank trailing line; raw main.p8 ends with a=1\\n\\n. INFO excludes one final line terminator (3 tokens/4 chars). Captured from official desktop PICO-8 0.2.7 on linux-amd64 via console INFO."
 }

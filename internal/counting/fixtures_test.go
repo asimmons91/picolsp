@@ -1,6 +1,7 @@
 package counting
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/asimmons91/picolsp/internal/lexer"
 )
+
+var fixtureSlugRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func TestCountingFixtures(t *testing.T) {
 	paths, err := filepath.Glob(filepath.Join("..", "..", "testdata", "counting", "*", "meta.json"))
@@ -46,6 +49,9 @@ func TestCountingFixtures(t *testing.T) {
 		}
 		if meta.Name != filepath.Base(dir) {
 			t.Errorf("%s: name %q does not match directory %q", metaPath, meta.Name, filepath.Base(dir))
+		}
+		if !fixtureSlugRE.MatchString(meta.Name) {
+			t.Errorf("%s: fixture slug %q is not lowercase kebab-case", metaPath, meta.Name)
 		}
 		src, err := os.ReadFile(filepath.Join(dir, "main.lua"))
 		if err != nil {
@@ -96,6 +102,78 @@ func checkRawInfo(t *testing.T, name, raw string, tokens, chars, compressed int)
 		}
 		if got != want[m[1]] || lim != limits[m[1]] {
 			t.Errorf("%s: rawInfo %s = %d/%d, want %d/%d", name, m[1], got, lim, want[m[1]], limits[m[1]])
+		}
+	}
+}
+
+func TestQuirksFixtures(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join("..", "..", "testdata", "quirks", "*", "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) == 0 {
+		t.Fatal("no quirks fixtures found")
+	}
+	wantBytes := map[string][]byte{
+		"loader-crlf":             []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\r\nb=2\r\n"),
+		"loader-bare-cr":          []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\rb=2\r"),
+		"loader-trailing-newline": []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\n\n"),
+		"loader-nul":              []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\n-- x\x00y\nb=2\n"),
+		"id-case":                 []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nFoo=1\n"),
+	}
+	seen := make(map[string]bool, len(wantBytes))
+	for _, metaPath := range paths {
+		dir := filepath.Dir(metaPath)
+		name := filepath.Base(dir)
+		var meta struct {
+			SchemaVersion int    `json:"schemaVersion"`
+			Name          string `json:"name"`
+			Pico8         struct {
+				Version  string `json:"version"`
+				Build    string `json:"build"`
+				Platform string `json:"platform"`
+			} `json:"pico8"`
+			Expected struct {
+				Tokens     int    `json:"tokens"`
+				Chars      int    `json:"chars"`
+				Compressed int    `json:"compressed"`
+				RawInfo    string `json:"rawInfo"`
+			} `json:"expected"`
+		}
+		data, err := os.ReadFile(metaPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &meta); err != nil {
+			t.Fatalf("%s: %v", metaPath, err)
+		}
+		if meta.Name != name {
+			t.Errorf("%s: name %q does not match directory %q", metaPath, meta.Name, name)
+		}
+		if !fixtureSlugRE.MatchString(meta.Name) {
+			t.Errorf("%s: fixture slug %q is not lowercase kebab-case", metaPath, meta.Name)
+		}
+		if meta.SchemaVersion != 1 || meta.Pico8.Version != "0.2.7" || meta.Pico8.Build == "" || meta.Pico8.Platform == "" {
+			t.Errorf("%s: incomplete provenance metadata", metaPath)
+		}
+		checkRawInfo(t, meta.Name, meta.Expected.RawInfo, meta.Expected.Tokens, meta.Expected.Chars, meta.Expected.Compressed)
+		got, err := os.ReadFile(filepath.Join(dir, "main.p8"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, ok := wantBytes[name]
+		if !ok {
+			t.Errorf("%s: no expected raw bytes registered for quirk fixture", name)
+			continue
+		}
+		seen[name] = true
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s: raw main.p8 bytes changed (got %q, want %q)", name, got, want)
+		}
+	}
+	for name := range wantBytes {
+		if !seen[name] {
+			t.Errorf("missing quirk fixture %q", name)
 		}
 	}
 }

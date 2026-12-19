@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "name": "loader_crlf",
+  "name": "loader-crlf",
   "description": "CRLF code line endings; loader normalizes CRLF to LF in editor/INFO.",
   "tags": [
     "quirks",
@@ -24,5 +24,5 @@
     "compressed": 7,
     "rawInfo": "file: main.p8\ntokens:         6 /  8192\nchars:          7 / 65535\ncompressed:     7 / 15616"
   },
-  "notes": "CRLF code line endings; loader normalizes CRLF to LF in editor/INFO. Captured from official desktop PICO-8 0.2.7 on linux-amd64 via console INFO."
+  "notes": "CRLF code line endings; raw main.p8 contains a=1\\r\\nb=2\\r\\n after the header. PICO-8 loader normalizes CRLF to LF in editor/INFO (7 chars/6 tokens). Captured from official desktop PICO-8 0.2.7 on linux-amd64 via console INFO."
 }

@@ -36,3 +36,15 @@ a = 1 b = 2 ?a,b
 x = ?1
 if (true) a = 1 ?2
 while (false) ?1
+a +=
+2
+if (true) and false a = 2
+if ((true) and false) a = 3
+while (false) and false a = 1
+if (false) else a = 4
+do if (true) end
+do while (false) end
+if (true) and t[1] a = 5
+if (true) and f"x" a = 6
+if (false) ; else a = 5
+if (false) else

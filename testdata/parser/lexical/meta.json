@@ -1,26 +1,26 @@
 {
-  "schemaVersion": 1,
+  "description": "Flat PICO-8 code exercising identifier case/Unicode/raw-byte rules, numeric forms/adjacency including uppercase hex/binary prefixes, and unary sign forms.",
+  "expected": {
+    "syntaxErrors": 0
+  },
   "name": "lexical",
-  "description": "Flat PICO-8 code exercising identifier case/Unicode rules, numeric forms/adjacency including uppercase hex/binary prefixes, and unary sign forms.",
+  "notes": "Identifiers are case-sensitive and bytes \u003e= 0x80 (including UTF-8 glyphs and raw byte 0xFF) are accepted in identifiers; PICO-8 0.2.7 does not lowercase external input at load. Headless pico8 -x probes confirm a=1 A=2 remain distinct variables (prints 1,2); saved-case preservation is recorded in testdata/quirks/id-case/. Numeric forms include leading/trailing dot, uppercase/lowercase hex/binary prefixes/fractions, adjacency after decimal/hex prefixes, and unary signs.",
+  "pico8": {
+    "build": "0.2.7",
+    "platform": "linux-amd64",
+    "version": "0.2.7"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "author": "PicoLSP contributors",
+    "license": "MIT",
+    "origin": "original",
+    "url": ""
+  },
   "tags": [
     "parser",
     "phase1",
     "acceptance",
     "probe"
-  ],
-  "source": {
-    "origin": "original",
-    "author": "PicoLSP contributors",
-    "url": "",
-    "license": "MIT"
-  },
-  "pico8": {
-    "version": "0.2.7",
-    "build": "0.2.7",
-    "platform": "linux-amd64"
-  },
-  "expected": {
-    "syntaxErrors": 0
-  },
-  "notes": "Identifiers are case-sensitive and bytes >= 0x80 are accepted in identifiers; numeric forms include leading/trailing dot, uppercase/lowercase hex/binary prefixes/fractions, adjacency after decimal/hex prefixes, and unary signs. Verified with PICO-8 0.2.7 headless probes."
+  ]
 }

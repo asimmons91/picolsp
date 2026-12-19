@@ -64,6 +64,9 @@ func (p *parser) parseLoopBlock(stops map[string]bool) *Node {
 
 func (p *parser) parseDoStmt() *Node {
 	doTok := p.take()
+	prevLineLimit := p.lineLimit
+	p.lineLimit = 0
+	defer func() { p.lineLimit = prevLineLimit }()
 	var parts []Part
 	parts = append(parts, Part{Token: doTok})
 	block := p.parseBlock(map[string]bool{"end": true}, false)
@@ -79,6 +82,9 @@ func (p *parser) parseDoStmt() *Node {
 
 func (p *parser) parseRepeatStmt() *Node {
 	repeatTok := p.take()
+	prevLineLimit := p.lineLimit
+	p.lineLimit = 0
+	defer func() { p.lineLimit = prevLineLimit }()
 	var parts []Part
 	parts = append(parts, Part{Token: repeatTok})
 	block := p.parseLoopBlock(map[string]bool{"until": true})
@@ -103,6 +109,9 @@ func (p *parser) lastTokenLine(n *Node) int {
 
 func (p *parser) parseWhileStmt() *Node {
 	whileTok := p.take()
+	prevLineLimit := p.lineLimit
+	p.lineLimit = 0
+	defer func() { p.lineLimit = prevLineLimit }()
 	whileLine := p.tokenLine(whileTok)
 	condStartsParen := p.isOperator("(")
 	cond := p.parseExpression(1)
@@ -123,8 +132,7 @@ func (p *parser) parseWhileStmt() *Node {
 		return p.buildNode(NodeWhileStmt, parts, p.tokens[whileTok].Span.Start)
 	}
 
-	if condStartsParen && condLine == whileLine && !p.atEOF() &&
-		p.curLine() == condLine && !p.isBlockTerminator() {
+	if condStartsParen && p.canUseShorthand(cond, condLine, whileLine) {
 		p.loopDepth++
 		body := p.parseShorthandBody(condLine, false)
 		p.loopDepth--
@@ -146,6 +154,9 @@ func (p *parser) parseWhileStmt() *Node {
 
 func (p *parser) parseIfStmt() *Node {
 	ifTok := p.take()
+	prevLineLimit := p.lineLimit
+	p.lineLimit = 0
+	defer func() { p.lineLimit = prevLineLimit }()
 	ifLine := p.tokenLine(ifTok)
 	condStartsParen := p.isOperator("(")
 	cond := p.parseExpression(1)
@@ -159,8 +170,7 @@ func (p *parser) parseIfStmt() *Node {
 		return p.buildNode(NodeIfStmt, parts, p.tokens[ifTok].Span.Start)
 	}
 
-	if condStartsParen && condLine == ifLine && !p.atEOF() && p.curLine() == condLine &&
-		!p.isBlockTerminator() && !p.isKeyword("else") {
+	if condStartsParen && p.canUseShorthand(cond, condLine, ifLine) {
 		body := p.parseShorthandBody(condLine, true)
 		parts = append(parts, Part{Node: body})
 		if p.isKeyword("else") && p.curLine() == condLine {
@@ -218,6 +228,9 @@ func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
 		p.lineLimit = prevLineLimit
 		p.atChunkTop = prevChunkTop
 	}()
+	entrySuppress := p.suppress
+	blockHadError := false
+	firstStatement := true
 	var parts []Part
 	for !p.atEOF() {
 		if p.tokenLine(p.curIndex()) != line {
@@ -237,7 +250,12 @@ func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
 		}
 		before := p.pos
 		savedSuppress := p.suppress
-		p.suppress = false
+		if firstStatement && entrySuppress {
+			p.suppress = true
+		} else {
+			p.suppress = false
+		}
+		firstStatement = false
 		stmt := p.parseStatement()
 		hadError := p.suppress
 		if p.pos == before && !p.atEOF() {
@@ -246,18 +264,30 @@ func (p *parser) parseShorthandBody(line int, stopAtElse bool) *Node {
 				p.suppress = false
 				p.report(p.tokens[tok].Span, "unexpected token '"+p.tokens[tok].Text+"'")
 			}
+			hadError = true
 			stmt = p.buildNode(NodeError, []Part{{Token: tok}}, p.tokens[tok].Span.Start)
 		}
 		p.suppress = savedSuppress
+		if hadError {
+			blockHadError = true
+		}
 		if stmt != nil {
 			parts = append(parts, Part{Node: stmt})
 		}
+	}
+	if blockHadError {
+		p.suppress = true
+	} else {
+		p.suppress = entrySuppress
 	}
 	return p.buildNode(NodeBlock, parts, startPos)
 }
 
 func (p *parser) parseForStmt() *Node {
 	forTok := p.take()
+	prevLineLimit := p.lineLimit
+	p.lineLimit = 0
+	defer func() { p.lineLimit = prevLineLimit }()
 	var parts []Part
 	parts = append(parts, Part{Token: forTok})
 	if !p.tokenKind(lexer.TokenIdentifier) {
@@ -275,6 +305,7 @@ func (p *parser) parseForStmt() *Node {
 			if p.isKeyword("end") {
 				parts = append(parts, Part{Token: p.take()})
 			} else {
+				p.reportAtCurrent("expected 'end' near '%s'", p.foundText())
 				parts = append(parts, Part{Node: p.missingNode()})
 			}
 		}
@@ -312,6 +343,7 @@ func (p *parser) parseForStmt() *Node {
 		if p.isKeyword("end") {
 			parts = append(parts, Part{Token: p.take()})
 		} else {
+			p.reportAtCurrent("expected 'end' near '%s'", p.foundText())
 			parts = append(parts, Part{Node: p.missingNode()})
 		}
 		return p.buildNode(NodeNumericForStmt, parts, p.tokens[forTok].Span.Start)
@@ -359,6 +391,7 @@ func (p *parser) parseForStmt() *Node {
 	if p.isKeyword("end") {
 		parts = append(parts, Part{Token: p.take()})
 	} else {
+		p.reportAtCurrent("expected 'end' near '%s'", p.foundText())
 		parts = append(parts, Part{Node: p.missingNode()})
 	}
 	return p.buildNode(NodeGenericForStmt, parts, p.tokens[forTok].Span.Start)
@@ -395,12 +428,18 @@ func (p *parser) parseFunctionStmt() *Node {
 }
 
 func (p *parser) parseFunctionBodyParts(parts []Part) []Part {
-	params := p.parseFunctionParams()
+	prevLineLimit := p.lineLimit
+	p.lineLimit = 0
+	defer func() { p.lineLimit = prevLineLimit }()
+	params, hasVararg := p.parseFunctionParams()
 	parts = append(parts, Part{Node: params})
 	prevLoopDepth := p.loopDepth
+	prevVararg := p.varargAllowed
 	p.loopDepth = 0
+	p.varargAllowed = hasVararg
 	block := p.parseBlock(map[string]bool{"end": true}, false)
 	p.loopDepth = prevLoopDepth
+	p.varargAllowed = prevVararg
 	parts = append(parts, Part{Node: block})
 	if p.isKeyword("end") {
 		parts = append(parts, Part{Token: p.take()})
@@ -431,23 +470,31 @@ func (p *parser) parseLocalStmt() *Node {
 		if p.tokenKind(lexer.TokenIdentifier) {
 			idx := p.take()
 			parts = append(parts, Part{Node: p.buildNode(NodeNameExpr, []Part{{Token: idx}}, p.tokens[idx].Span.Start)})
+		} else if p.atEOF() {
+			// PICO-8 0.2.7 accepts a bare local or trailing comma at EOF.
+			parts = append(parts, Part{Node: p.missingNode()})
+			break
 		} else {
 			p.reportAtCurrent("expected local name near '%s'", p.foundText())
 			parts = append(parts, Part{Node: p.missingNode()})
 		}
-		if p.isOperator(",") {
+		if !p.beyondLineLimit() && p.isOperator(",") {
 			parts = append(parts, Part{Token: p.take()})
+			if p.beyondLineLimit() {
+				parts = append(parts, Part{Node: p.lineBoundaryErrorNode()})
+				return p.buildNode(NodeLocalDeclStmt, parts, p.tokens[localTok].Span.Start)
+			}
 			continue
 		}
 		break
 	}
-	if p.isOperator("=") {
+	if !p.beyondLineLimit() && p.isOperator("=") {
 		parts = append(parts, Part{Token: p.take()})
 		if p.canStartExpression() {
 			for {
 				expr := p.parseExpression(1)
 				parts = append(parts, Part{Node: expr})
-				if p.isOperator(",") {
+				if !p.beyondLineLimit() && p.isOperator(",") {
 					parts = append(parts, Part{Token: p.take()})
 					continue
 				}
@@ -464,6 +511,7 @@ func (p *parser) parseReturnStmt() *Node {
 	retTok := p.take()
 	var parts []Part
 	parts = append(parts, Part{Token: retTok})
+	lastLine := p.tokenLine(retTok)
 	if p.atChunkTop {
 		p.report(p.tokens[retTok].Span, "unexpected 'return' at top level")
 	}
@@ -471,25 +519,45 @@ func (p *parser) parseReturnStmt() *Node {
 		for {
 			expr := p.parseExpression(1)
 			parts = append(parts, Part{Node: expr})
+			lastLine = p.lastTokenLine(expr)
 			if p.isOperator(",") {
-				parts = append(parts, Part{Token: p.take()})
+				comma := p.take()
+				parts = append(parts, Part{Token: comma})
+				lastLine = p.tokenLine(comma)
 				continue
 			}
 			break
 		}
 	}
 	if p.isOperator(";") {
-		parts = append(parts, Part{Token: p.take()})
+		semi := p.take()
+		parts = append(parts, Part{Token: semi})
+		lastLine = p.tokenLine(semi)
 	}
 	if p.cur() != nil && !p.isBlockTerminator() {
 		p.reportAtCurrent("unexpected token after return near '%s'", p.foundText())
-		line := p.curLine()
-		var errParts []Part
-		for p.cur() != nil && !p.isBlockTerminator() && p.curLine() == line {
-			errParts = append(errParts, Part{Token: p.take()})
-		}
-		if len(errParts) > 0 {
-			parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, p.curPos())})
+		if p.curLine() == lastLine {
+			var errParts []Part
+			for p.cur() != nil && !p.isBlockTerminator() && p.curLine() == lastLine {
+				errParts = append(errParts, Part{Token: p.take()})
+			}
+			if len(errParts) > 0 {
+				parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, p.curPos())})
+			}
+		} else {
+			boundary := p.lineEndOffset(lastLine)
+			for _, part := range parts {
+				var end int
+				if part.Node != nil {
+					end = part.Node.Span.End
+				} else if part.Token >= 0 && part.Token < len(p.tokens) {
+					end = p.tokens[part.Token].Span.End
+				}
+				if end > boundary {
+					boundary = end
+				}
+			}
+			parts = append(parts, Part{Node: &Node{Kind: NodeError, Span: source.Span{Start: boundary, End: boundary}}})
 		}
 	}
 	return p.buildNode(NodeReturnStmt, parts, p.tokens[retTok].Span.Start)
@@ -535,7 +603,7 @@ func (p *parser) parseExprStmt() *Node {
 	if first.Kind == NodeError {
 		return first
 	}
-	if isCompoundAssignmentOperator(p.cur()) {
+	if !p.beyondLineLimit() && isCompoundAssignmentOperator(p.cur()) {
 		if !isCompoundTarget(first) {
 			p.report(first.Span, "invalid assignment target near '"+p.sliceText(first.Span)+"'")
 		}
@@ -545,13 +613,17 @@ func (p *parser) parseExprStmt() *Node {
 			{Node: first}, {Token: opTok}, {Node: rhs},
 		}, first.Span.Start)
 	}
-	if p.isOperator("=") || p.isOperator(",") {
+	if !p.beyondLineLimit() && (p.isOperator("=") || p.isOperator(",")) {
 		parts := []Part{{Node: first}}
 		if !isAssignableVar(first) {
 			p.report(first.Span, "invalid assignment target near '"+p.sliceText(first.Span)+"'")
 		}
-		for p.isOperator(",") {
+		for !p.beyondLineLimit() && p.isOperator(",") {
 			parts = append(parts, Part{Token: p.take()})
+			if p.beyondLineLimit() {
+				parts = append(parts, Part{Node: p.lineBoundaryErrorNode()})
+				return p.buildNode(NodeAssignStmt, parts, first.Span.Start)
+			}
 			target := p.parsePostfixExpression()
 			if target == nil {
 				target = p.expressionErrorNode()
@@ -559,6 +631,10 @@ func (p *parser) parseExprStmt() *Node {
 				p.report(target.Span, "invalid assignment target near '"+p.sliceText(target.Span)+"'")
 			}
 			parts = append(parts, Part{Node: target})
+		}
+		if p.beyondLineLimit() {
+			parts = append(parts, Part{Node: p.lineBoundaryErrorNode()})
+			return p.buildNode(NodeAssignStmt, parts, first.Span.Start)
 		}
 		if p.isOperator("=") {
 			parts = append(parts, Part{Token: p.take()})
@@ -570,7 +646,7 @@ func (p *parser) parseExprStmt() *Node {
 			for {
 				expr := p.parseExpression(1)
 				parts = append(parts, Part{Node: expr})
-				if p.isOperator(",") {
+				if !p.beyondLineLimit() && p.isOperator(",") {
 					parts = append(parts, Part{Token: p.take()})
 					continue
 				}
@@ -661,10 +737,18 @@ func (p *parser) parseQuestionNode(kind NodeKind) *Node {
 			expr := p.parseExpression(1)
 			parts = append(parts, Part{Node: expr})
 			if p.isOperator(",") && p.curLine() == line {
-				parts = append(parts, Part{Token: p.take()})
+				comma := p.take()
+				parts = append(parts, Part{Token: comma})
 				if p.cur() != nil && p.curLine() == line && p.canStartExpression() {
 					continue
 				}
+				insertAt := p.tokens[comma].Span.End
+				if p.cur() != nil && p.curLine() == line {
+					insertAt = p.curPos()
+				}
+				p.report(source.Span{Start: insertAt, End: insertAt},
+					"expected expression after ',' in print shorthand")
+				parts = append(parts, Part{Node: &Node{Kind: NodeError, Span: source.Span{Start: insertAt, End: insertAt}}})
 			}
 			break
 		}

@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/asimmons91/picolsp/internal/counting"
 	"github.com/asimmons91/picolsp/internal/lexer"
 )
+
+var fixtureSlugRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func TestParserFixtures(t *testing.T) {
 	paths, err := filepath.Glob(filepath.Join("..", "..", "testdata", "parser", "*", "meta.json"))
@@ -36,6 +39,9 @@ func TestParserFixtures(t *testing.T) {
 		}
 		if meta.Name != filepath.Base(dir) {
 			t.Errorf("%s: name %q does not match directory %q", metaPath, meta.Name, filepath.Base(dir))
+		}
+		if !fixtureSlugRE.MatchString(meta.Name) {
+			t.Errorf("%s: fixture slug %q is not lowercase kebab-case", metaPath, meta.Name)
 		}
 		src, err := os.ReadFile(filepath.Join(dir, "main.lua"))
 		if err != nil {

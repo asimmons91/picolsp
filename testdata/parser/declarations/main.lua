@@ -26,3 +26,10 @@ do
 end
 goto done
 ::done::
+x = ...
+function use_goto()
+  goto done
+  ::done::
+end
+a = 1
+(f)()

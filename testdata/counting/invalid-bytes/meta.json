@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "name": "invalid_bytes",
+  "name": "invalid-bytes",
   "description": "Flat PICO-8 code with a 0xFF byte inside a line comment and a valid statement.",
   "tags": [
     "counting",
@@ -25,5 +25,5 @@
     "compressed": 21,
     "rawInfo": "file: capture.p8\ntokens:         3 /  8192\nchars:         21 / 65535\ncompressed:    21 / 15616"
   },
-  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via capture.p8 INFO. main.lua has no trailing newline. The 0xFF byte is counted as one character and ignored inside the comment; invalid bytes are preserved by the Phase 1 lexer."
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via capture.p8 INFO. main.lua has no trailing newline. The 0xFF byte is counted as one character and ignored inside the comment (CHAR-008); invalid bytes are preserved by the Phase 1 lexer."
 }

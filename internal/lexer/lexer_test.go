@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/asimmons91/picolsp/internal/source"
 )
 
 func TestLexLossless(t *testing.T) {
@@ -156,6 +158,115 @@ func TestLexInvalidEscapeMarksTokenInvalid(t *testing.T) {
 			t.Errorf("Lex(%q): no Invalid string token: %+v", src, res.Tokens)
 		}
 	}
+}
+
+func TestLexShortStringEdges(t *testing.T) {
+	t.Run("newline terminates", func(t *testing.T) {
+		src := []byte("a=\"abc\nb=2")
+		res := Lex(src)
+		if len(res.Diagnostics) != 1 {
+			t.Fatalf("diagnostics = %+v, want 1", res.Diagnostics)
+		}
+		var str *Token
+		for i := range res.Tokens {
+			if res.Tokens[i].Kind == TokenString {
+				str = &res.Tokens[i]
+			}
+		}
+		if str == nil || str.Text != "\"abc" || !str.Invalid || str.Span != (source.Span{Start: 2, End: 6}) {
+			t.Fatalf("string token = %+v", str)
+		}
+		// The newline must remain a separate token and b=2 must still lex.
+		sawNewline, sawB := false, false
+		for _, tok := range res.Tokens {
+			if tok.Kind == TokenNewline {
+				sawNewline = true
+			}
+			if tok.Kind == TokenIdentifier && tok.Text == "b" {
+				sawB = true
+			}
+		}
+		if !sawNewline || !sawB {
+			t.Fatalf("tokens = %+v, want newline and b identifier", res.Tokens)
+		}
+	})
+	t.Run("crlf terminates", func(t *testing.T) {
+		src := []byte("a=\"abc\r\nb=2")
+		res := Lex(src)
+		if len(res.Diagnostics) != 1 {
+			t.Fatalf("diagnostics = %+v, want 1", res.Diagnostics)
+		}
+		for _, tok := range res.Tokens {
+			if tok.Kind == TokenString && (tok.Text != "\"abc" || tok.Span != (source.Span{Start: 2, End: 6}) || !tok.Invalid) {
+				t.Fatalf("string token = %+v", tok)
+			}
+			if tok.Kind == TokenNewline && tok.Text != "\r\n" {
+				t.Fatalf("newline token = %+v, want \r\n", tok)
+			}
+		}
+	})
+	t.Run("backslash before eof", func(t *testing.T) {
+		src := []byte("a=\"abc\\")
+		res := Lex(src)
+		if len(res.Diagnostics) != 1 {
+			t.Fatalf("diagnostics = %+v, want 1", res.Diagnostics)
+		}
+		found := false
+		for _, tok := range res.Tokens {
+			if tok.Kind == TokenString {
+				found = true
+				if tok.Span != (source.Span{Start: 2, End: len(src)}) || tok.Text != "\"abc\\" || !tok.Invalid {
+					t.Fatalf("string token = %+v", tok)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("no string token in %+v", res.Tokens)
+		}
+	})
+	t.Run("escaped newline", func(t *testing.T) {
+		for _, src := range [][]byte{
+			[]byte("a=\"x\\\ny\""),
+			[]byte("a=\"x\\\r\ny\""),
+		} {
+			res := Lex(src)
+			if len(res.Diagnostics) != 0 {
+				t.Fatalf("Lex(%q) diagnostics = %+v, want none", src, res.Diagnostics)
+			}
+			found := false
+			for _, tok := range res.Tokens {
+				if tok.Kind == TokenString {
+					found = true
+					if tok.Invalid || tok.Span != (source.Span{Start: 2, End: len(src)}) {
+						t.Fatalf("Lex(%q) string token = %+v", src, tok)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("Lex(%q): no string token", src)
+			}
+		}
+	})
+	t.Run("malformed hex escape", func(t *testing.T) {
+		for _, src := range [][]byte{[]byte("a=\"\\x4\""), []byte("a=\"\\xZZ\"")} {
+			res := Lex(src)
+			if len(res.Diagnostics) != 1 {
+				t.Fatalf("Lex(%q) diagnostics = %+v, want 1", src, res.Diagnostics)
+			}
+			found := false
+			for _, tok := range res.Tokens {
+				if tok.Kind == TokenString {
+					found = true
+					if !tok.Invalid {
+						t.Fatalf("Lex(%q) string token not invalid: %+v", src, tok)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("Lex(%q): no string token", src)
+			}
+		}
+	})
 }
 
 func FuzzLexer(f *testing.F) {

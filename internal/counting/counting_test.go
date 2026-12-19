@@ -92,6 +92,27 @@ func TestCountTokensProbedRules(t *testing.T) {
 		{"a=0b2", 4},
 		{"a=0x", 3},
 		{"a=1e2", 4},
+		{"a=x-2", 5},
+		{"a=\"x\"-2", 5},
+		{"a=true-2", 5},
+		{"a=false~2", 5},
+		{"a=nil-2", 5},
+		{"a=f()-2", 6},
+		{"a=(1)-2", 6},
+		{"a={1}-2", 6},
+		{"a=t[1]-2", 7},
+		{"a=t.x-2", 6},
+		{"a=...-2", 5},
+		{"a=...~2", 5},
+		{"a=f()~2", 6},
+		{"a=\"x\"~2", 5},
+		{"a=true~2", 5},
+		{"a=nil~2", 5},
+		{"a=(1)~2", 6},
+		{"a={1}~2", 6},
+		{"a=t[1]~2", 7},
+		{"a=function() end-2", 6},
+		{"a=function() end~2", 6},
 	}
 	for _, tc := range cases {
 		if got := countTokens(tc.src); got != tc.want {
@@ -120,6 +141,10 @@ func TestCountCharsProbedRules(t *testing.T) {
 		{"a=1\n", 4},
 		{"a=1\r\nb=2", 8},
 		{"a=1\x00b", 5},
+		{"\xe2\x99", 2},
+		{"\xe2\x99\xa5", 1},
+		{"\xf0\x9f\x98", 3},
+		{"\xf0\x9f\x98\x90", 1},
 	}
 	for _, tc := range cases {
 		if got := CountChars([]byte(tc.src)); got != tc.want {
@@ -148,6 +173,47 @@ func TestP8SCIIGlyphTableCountsOne(t *testing.T) {
 			t.Errorf("CountChars(%q) = %d, want 1", seq, got)
 		}
 	}
+}
+
+func TestCountCharsTruncatedGlyphs(t *testing.T) {
+	// A truncated multi-byte P8SCII prefix must count per byte, not as a glyph.
+	cases := []struct {
+		src  []byte
+		want int
+	}{
+		{[]byte{0xe2, 0x99}, 2},
+		{[]byte{0xe2, 0x99, 0xa5}, 1},
+		{[]byte{0xf0, 0x9f, 0x98}, 3},
+		{[]byte{0xe2, 0x9e, 0xa1}, 3},
+		{[]byte{0xe2, 0x9e, 0xa1, 0xef, 0xb8}, 5},
+		{[]byte{0xe2, 0x9e, 0xa1, 0xef, 0xb8, 0x8f}, 1},
+	}
+	for _, tc := range cases {
+		if got := CountChars(tc.src); got != tc.want {
+			t.Errorf("CountChars(% x) = %d, want %d", tc.src, got, tc.want)
+		}
+	}
+}
+
+func countCharsReference(src []byte) int {
+	total := 0
+	for i := 0; i < len(src); {
+		matched := 0
+		for _, seq := range p8sciiGlyphUTF8 {
+			if len(src)-i >= len(seq) && string(src[i:i+len(seq)]) == seq {
+				matched = len(seq)
+				break
+			}
+		}
+		if matched > 0 {
+			i += matched
+			total++
+			continue
+		}
+		i++
+		total++
+	}
+	return total
 }
 
 func TestCountCharsRangeAndContributions(t *testing.T) {
@@ -198,6 +264,9 @@ func TestCountCharsRangeAndContributions(t *testing.T) {
 func seedCountingFuzz(f *testing.F) {
 	f.Add([]byte("a=1"))
 	f.Add([]byte("-1 ~2 a+=3 ?x"))
+	f.Add([]byte("\xe2\x99"))
+	f.Add([]byte("\xe2\x99\xa5"))
+	f.Add([]byte("\xf0\x9f\x98"))
 	for _, pattern := range []string{"../../testdata/counting/*/main.lua", "../../testdata/parser/*/main.lua"} {
 		paths, _ := filepath.Glob(pattern)
 		for _, path := range paths {
@@ -232,8 +301,22 @@ func FuzzCountTokens(f *testing.F) {
 func FuzzCountChars(f *testing.F) {
 	seedCountingFuzz(f)
 	f.Fuzz(func(t *testing.T, src []byte) {
-		if got := CountChars(src); got < 0 {
-			t.Fatalf("negative char count %d", got)
+		got := CountChars(src)
+		if got < 0 || got > len(src) {
+			t.Fatalf("char count %d out of range for %d bytes", got, len(src))
+		}
+		if want := countCharsReference(src); got != want {
+			t.Fatalf("CountChars(%q) = %d, want %d", src, got, want)
+		}
+		asciiOnly := true
+		for _, b := range src {
+			if b >= 0x80 {
+				asciiOnly = false
+				break
+			}
+		}
+		if asciiOnly && got != len(src) {
+			t.Fatalf("ASCII CountChars(%q) = %d, want %d", src, got, len(src))
 		}
 	})
 }

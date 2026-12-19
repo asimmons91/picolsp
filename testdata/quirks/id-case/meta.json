@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "id-case",
+  "description": "Mixed-case identifier saved back by the PICO-8 0.2.7 editor from input Foo=1; saved .p8 retains uppercase spelling.",
+  "tags": [
+    "quirks",
+    "phase1",
+    "loader-probe",
+    "identifiers"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 3,
+    "chars": 5,
+    "compressed": 5,
+    "rawInfo": "file: main.p8\ntokens:         3 /  8192\nchars:          5 / 65535\ncompressed:     5 / 15616"
+  },
+  "notes": "The committed main.p8 is the exact file PICO-8 0.2.7 saved after loading input Foo=1 and saving; it retains Foo=1 (not lowercased). INFO captured from official desktop PICO-8 0.2.7 on linux-amd64 via console INFO."
+}

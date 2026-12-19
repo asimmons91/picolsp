@@ -204,39 +204,12 @@ func isPrefixExpression(n *Node) bool {
 	}
 }
 
-func isPostfixSuffixToken(t *lexer.Token) bool {
-	if t == nil {
-		return false
-	}
-	if t.Kind == lexer.TokenString || t.Kind == lexer.TokenLongString {
-		return true
-	}
-	if t.Kind != lexer.TokenOperator {
-		return false
-	}
-	switch t.Text {
-	case "(", "[", ".", ":", "{":
-		return true
-	default:
-		return false
-	}
-}
-
 func (p *parser) parsePostfixExpression() *Node {
 	base := p.parsePrimaryExpression()
 	if base == nil {
 		return nil
 	}
 	if !isPrefixExpression(base) {
-		if t := p.cur(); isPostfixSuffixToken(t) {
-			p.report(t.Span, "unexpected symbol near '"+p.foundText()+"'")
-			line := p.tokenLine(p.curIndex())
-			parts := []Part{{Node: base}}
-			for p.cur() != nil && p.tokenLine(p.curIndex()) == line {
-				parts = append(parts, Part{Token: p.take()})
-			}
-			return p.buildNode(NodeError, parts, base.Span.Start)
-		}
 		return base
 	}
 	for {
@@ -319,7 +292,7 @@ func (p *parser) parseCallArgsWithParts(kind NodeKind, parts []Part, fallback in
 		for {
 			arg := p.parseExpression(1)
 			parts = append(parts, Part{Node: arg})
-			if p.isOperator(",") {
+			if !p.beyondLineLimit() && p.isOperator(",") {
 				parts = append(parts, Part{Token: p.take()})
 				continue
 			}
@@ -330,9 +303,9 @@ func (p *parser) parseCallArgsWithParts(kind NodeKind, parts []Part, fallback in
 		parts = append(parts, Part{Token: p.take()})
 	} else {
 		p.reportAtCurrent("expected ')' near '%s'", p.foundText())
-		line := p.curLine()
+		line := p.lastConsumedLine()
 		var errParts []Part
-		for p.cur() != nil && !p.isOperator(")") && p.curLine() == line {
+		for p.cur() != nil && !p.isOperator(")") && !p.beyondLineLimit() && p.curLine() == line {
 			errParts = append(errParts, Part{Token: p.take()})
 		}
 		if len(errParts) > 0 {
@@ -386,6 +359,9 @@ func (p *parser) parsePrimaryExpression() *Node {
 		switch t.Text {
 		case "...":
 			idx := p.take()
+			if !p.varargAllowed {
+				p.report(p.tokens[idx].Span, "cannot use '...' outside a vararg function near '...'")
+			}
 			return p.buildNode(NodeVarargExpr, []Part{{Token: idx}}, p.tokens[idx].Span.Start)
 		case "(":
 			open := p.take()
@@ -412,7 +388,7 @@ func (p *parser) parseTableExpression() *Node {
 	parts = append(parts, Part{Token: open})
 	fallback := p.tokens[open].Span.Start
 	expectField := true
-	for !p.atEOF() && !p.isOperator("}") {
+	for !p.atEOF() && !p.isOperator("}") && !p.beyondLineLimit() {
 		if !expectField {
 			if p.isOperator(",") || p.isOperator(";") {
 				parts = append(parts, Part{Token: p.take()})
@@ -420,9 +396,9 @@ func (p *parser) parseTableExpression() *Node {
 				continue
 			}
 			p.reportAtCurrent("expected ',' or '}' near '%s'", p.foundText())
-			line := p.curLine()
+			line := p.lastConsumedLine()
 			var errParts []Part
-			for p.cur() != nil && !p.isOperator("}") && p.curLine() == line {
+			for p.cur() != nil && !p.isOperator("}") && !p.beyondLineLimit() && p.curLine() == line {
 				errParts = append(errParts, Part{Token: p.take()})
 			}
 			if len(errParts) > 0 {
@@ -481,15 +457,21 @@ func (p *parser) parseTableField() *Node {
 
 func (p *parser) parseFunctionExpression() *Node {
 	fnTok := p.take()
+	prevLineLimit := p.lineLimit
+	p.lineLimit = 0
+	defer func() { p.lineLimit = prevLineLimit }()
 	var parts []Part
 	parts = append(parts, Part{Token: fnTok})
-	params := p.parseFunctionParams()
+	params, hasVararg := p.parseFunctionParams()
 	parts = append(parts, Part{Node: params})
 	stops := map[string]bool{"end": true}
 	prevLoopDepth := p.loopDepth
+	prevVararg := p.varargAllowed
 	p.loopDepth = 0
+	p.varargAllowed = hasVararg
 	block := p.parseBlock(stops, false)
 	p.loopDepth = prevLoopDepth
+	p.varargAllowed = prevVararg
 	parts = append(parts, Part{Node: block})
 	if p.isKeyword("end") {
 		parts = append(parts, Part{Token: p.take()})
@@ -500,8 +482,9 @@ func (p *parser) parseFunctionExpression() *Node {
 	return p.buildNode(NodeFunctionExpr, parts, p.tokens[fnTok].Span.Start)
 }
 
-func (p *parser) parseFunctionParams() *Node {
+func (p *parser) parseFunctionParams() (*Node, bool) {
 	var parts []Part
+	hasVararg := false
 	fallback := p.curPos()
 	if p.isOperator("(") {
 		open := p.take()
@@ -515,6 +498,7 @@ func (p *parser) parseFunctionParams() *Node {
 		for {
 			if p.isOperator("...") {
 				idx := p.take()
+				hasVararg = true
 				parts = append(parts, Part{Node: &Node{Kind: NodeParam, Span: p.tokens[idx].Span, Parts: []Part{{Token: idx}}}})
 				break
 			}
@@ -539,7 +523,7 @@ func (p *parser) parseFunctionParams() *Node {
 		p.reportAtCurrent("expected ')' near '%s'", p.foundText())
 		parts = append(parts, Part{Node: p.missingNode()})
 	}
-	return p.buildNode(NodeFunctionParams, parts, fallback)
+	return p.buildNode(NodeFunctionParams, parts, fallback), hasVararg
 }
 
 func isCompoundAssignmentOperator(t *lexer.Token) bool {

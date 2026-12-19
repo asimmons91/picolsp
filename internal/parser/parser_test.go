@@ -84,7 +84,7 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 		"a=1&2\nb=1|2\nc=1~2\nd=1^^2\ne=1<<2\nf=1>>2\ng=1>>>2\nh=1<<>2\ni=1>><2\nj=1\\2",
 		"a=@1\nb=%1\nc=$1\nd=5%2\ne=3~5\nf=3^^5",
 		"a+=1\nb-=1\nc*=1\nd/=1\ne%=1\nf\\=1\ng^=1\nh..=\"x\"\ni&=1\nj|=1\nk^^=1\nl<<=1\nm>>=1\nn>>>=1\no<<>=1\np>><=1",
-		"a=1\na += \n2\na\n+=2",
+		"a=1\na +=\n2\na\n+=2",
 		"a=1 -- hi\nb=1 // cxx\nc=1 --[[ long ]]\nd=1 --[==[ long ]==]",
 		"?1\n?1+2\n?\"hi\"\n?(1+2)\n?\n?1 -- hi\n?1\n?2",
 		"?1,2",
@@ -115,6 +115,31 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 		"a=1\n-->8\nb=2",
 		"a=1;b=2;",
 		"local a,b\nlocal a,b=1,2",
+		"local",
+		"local a,",
+		"local a, -- c",
+		"x=...",
+		"x=... -2",
+		"function f(...) local function g(...) return ... end return ... end",
+		"if (true) and false a=1",
+		"if ((true) and false) a=1",
+		"if (true) and t[1] a=1",
+		"if (true) and f\"x\" a=1",
+		"while (false) and false a=1",
+		"if (false) else a=1",
+		"if (true) else",
+		"if (false) ; else a=1",
+		"do if (true) end",
+		"do while (false) end",
+		"a=1\n(f)()",
+		"a=1 (f)()",
+		"x={}\n(f)()",
+		"if (true) a=1\n(f)()",
+		"function f() goto done\n ::done::\nend",
+		"function f()\n ::L::\n goto L\nend",
+		"local function f() goto done\n ::done::\nend",
+		"local f = function() goto done\n ::done::\nend",
+		"function t:m() goto done\n ::done::\nend",
 	}
 	for _, src := range cases {
 		tree := parseOK(t, src)
@@ -226,6 +251,40 @@ func TestParseRejectsPICO8Errors(t *testing.T) {
 		"goto nowhere\nprinth(\"X\")",
 		"goto skip\nlocal x=1\n::skip::\nprinth(\"X\")",
 		"do goto skip end\nlocal x=1\n::skip::\n",
+		"function f() return ... end",
+		"function f() local x=... end",
+		"local f=function() return ... end",
+		"function f(...) return function() return ... end end",
+		"local f = function() goto outer end\n::outer::",
+		"::outer:: function f() goto outer end",
+		"function f() goto missing end",
+		"repeat\n goto L\n local x=1\n ::L::\nuntil true",
+		"repeat goto L local x=1 ::L:: until true",
+		"repeat\n if (true) goto L\n local x=1\n ::L::\nuntil true",
+		"for i=1,2 do a=1",
+		"for k in pairs(t) do a=k",
+		"for i=1,2,3,4 do end",
+		"if (true) and (false) a=1",
+		"while (false) and (true) a=1",
+		"if (1) + (1) a=1",
+		"if (true) and f() printh(\"B\")",
+		"if (true) and function() end printh(\"B\")",
+		"if (true) and (1)+1 a=1",
+		"if (true) and {} (f)()",
+		"if (true) (f)()",
+		"if (true) and false (f)()",
+		"do if (true)\nend",
+		"do while (false)\nend",
+		"if (true) else a=1 end",
+		"if (true) else a=1 else b=2",
+		"while (false) else a=1",
+		"?1,",
+		"?1,2,",
+		"?1, -- c",
+		"x=?1,",
+		"x=?1,\n+2",
+		"local a, = 1",
+		"do local a, end",
 	}
 	for _, src := range cases {
 		tree := Parse([]byte(src))
@@ -438,7 +497,7 @@ func TestParseRecoveryProgress(t *testing.T) {
 			t.Errorf("Parse(%q) lossless violated", src)
 		}
 	}
-	for _, src := range []string{"a={1 2}", "f(1 2)", "1=2", "a=1[2]", "?1\n+2", "if (true) a=1+\n2"} {
+	for _, src := range []string{"a={1 2}", "f(1 2)", "1=2", "a=1[2]", "?1\n+2", "if (true) a=1+\nb=2"} {
 		tree := Parse([]byte(src))
 		if len(tree.Diagnostics) != 1 {
 			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
@@ -471,8 +530,136 @@ func TestParserLexicalDiagnosticNotDuplicated(t *testing.T) {
 	}
 }
 
+func TestParseRecoveryPreservesNextLine(t *testing.T) {
+	cases := []struct {
+		src      string
+		nextText string
+	}{
+		{"if (true) a=\nb=2", "b=2"},
+		{"if (true) a=1+\nb=2", "b=2"},
+		{"?1 +\nb=2", "b=2"},
+		{"function f() return 1\na=2 end", "a=2"},
+		{"1\na=2", "a=2"},
+		{"f(1\nb=2", "b=2"},
+	}
+	for _, tc := range cases {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) == 0 {
+			t.Errorf("Parse(%q): expected diagnostic", tc.src)
+		}
+		found := false
+		tree.Walk(func(n *Node) bool {
+			if n.Kind == NodeAssignStmt && tree.NodeText(n) == tc.nextText {
+				found = true
+			}
+			return true
+		})
+		if !found {
+			t.Errorf("Parse(%q): next-line AssignStmt %q was not preserved", tc.src, tc.nextText)
+		}
+		if tc.src == "if (true) a=\nb=2" {
+			off := strings.Index(tc.src, "b=2")
+			if off >= 0 && tree.InErrorRegion(off) {
+				t.Errorf("Parse(%q): next-line statement start is in error region", tc.src)
+			}
+		}
+	}
+	// A missing closing delimiter must not swallow the next line either.
+	tree := Parse([]byte("if (true) f(1,\nb=2)"))
+	if len(tree.Diagnostics) == 0 {
+		t.Fatal("Parse(if (true) f(1,\nb=2)): expected diagnostics")
+	}
+	found := false
+	tree.Walk(func(n *Node) bool {
+		if n.Kind == NodeAssignStmt && tree.NodeText(n) == "b=2" {
+			found = true
+		}
+		return true
+	})
+	if !found {
+		t.Error("Parse(if (true) f(1,\nb=2)): next-line assignment was swallowed")
+	}
+}
+
+func TestParseDiagnosticCascadeControl(t *testing.T) {
+	cases := []string{
+		"if (true)\n}",
+		"while true\n}",
+		"for i=1,2\n}",
+		"for i=1,2,3,4 do end",
+		"for i=1,2 do a=1",
+		"for k in pairs({}) do a=k",
+		"function f() if (true) x=",
+		"function f() if true then x=",
+		"if (true) end",
+		"if (true) and (false) a=1",
+		"if (true) and f() printh(\"B\")",
+	}
+	for _, src := range cases {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+	}
+}
+
+func TestParseGotoFunctionScopes(t *testing.T) {
+	for _, src := range []string{
+		"function f() goto done\n ::done::\nend",
+		"local function f() goto done\n ::done::\nend",
+		"local f = function() goto done\n ::done::\nend",
+		"function t:m() goto done\n ::done::\nend",
+		"function f()\n ::L::\n goto L\nend",
+	} {
+		parseOK(t, src)
+	}
+	for _, src := range []string{
+		"function f() goto missing end",
+		"::outer:: function f() goto outer end",
+		"local f = function() goto outer end\n::outer::",
+		"function outer()\n ::outer::\nend\nfunction inner() goto outer end",
+		"function f(...) function g() goto missing end end",
+	} {
+		if tree := Parse([]byte(src)); len(tree.Diagnostics) == 0 {
+			t.Errorf("Parse(%q) produced no diagnostics, want goto scope error", src)
+		}
+	}
+}
+
+func TestParseShorthandEmptyBodiesAndConditions(t *testing.T) {
+	for _, src := range []string{
+		"if (false) else a=1",
+		"if (true) else",
+		"if (false) ; else a=1",
+		"do if (true) end",
+		"do while (false) end",
+		"if (true) and false a=1",
+		"if ((true) and false) a=1",
+		"while (false) and false a=1",
+	} {
+		parseOK(t, src)
+	}
+	for _, src := range []string{
+		"if (true) end",
+		"do if (true)\nend",
+		"do while (false)\nend",
+		"if (true) and (false) a=1",
+		"while (false) and (true) a=1",
+		"if (1) + (1) a=1",
+		"if (true) and f() printh(\"B\")",
+		"if (true) and (1)+1 a=1",
+		"if (true) and function() end printh(\"B\")",
+		"if (true) and {} (f)()",
+		"if (true) and false (f)()",
+	} {
+		if tree := Parse([]byte(src)); len(tree.Diagnostics) == 0 {
+			t.Errorf("Parse(%q) produced no diagnostics, want shorthand rejection", src)
+		}
+	}
+}
+
 func FuzzParser(f *testing.F) {
-	seeds := []string{"", "a=1", "if (true) a+=1 ?2", "function f(...) return ... end", "\xff\x00", "a={1,2"}
+	seeds := []string{"", "a=1", "if (true) a+=1 ?2", "function f(...) return ... end", "\xff\x00", "a={1,2", "if(0)function \n!A000,0A", "if(0)0\n=00", "return(0\n00"}
 	for _, s := range seeds {
 		f.Add([]byte(s))
 	}

@@ -10,3 +10,30 @@ function f() return 1 a=2 end
 ?1 ?2
 break
 return 1
+if (true) end
+x=0x
+x=0x.
+x=0b
+x=0b2
+x=1..2
+f(?1)
+t={?1}
+function f() return ?1 end
+?1,
+x=?1,
+if (true) and (false) a=1
+while (false) and (true) a=1
+if (true) and f() printh("B")
+function f() return ... end
+local f=function() return ... end
+function f(...) return function() return ... end end
+repeat
+ goto skip
+ local x=1
+ ::skip::
+until true
+local a, = 1
+x=1e2
+x=1e-1
+x=~1e4
+if (true) and function() end printh("B")

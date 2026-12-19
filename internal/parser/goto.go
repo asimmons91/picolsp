@@ -83,15 +83,15 @@ func (p *parser) scanGotoBlock(n *Node, parent *gotoScope, top bool) {
 		// Chunk has a single Block child that shares the root scope.
 		for _, part := range n.Parts {
 			if part.Node != nil {
-				p.scanGotoInBlock(part.Node, scope)
+				p.scanGotoInBlock(part.Node, scope, true)
 			}
 		}
 		return
 	}
-	p.scanGotoInBlock(n, scope)
+	p.scanGotoInBlock(n, scope, true)
 }
 
-func (p *parser) scanGotoInBlock(block *Node, scope *gotoScope) {
+func (p *parser) scanGotoInBlock(block *Node, scope *gotoScope, allowAtEnd bool) {
 	if block == nil || block.Kind != NodeBlock {
 		return
 	}
@@ -102,11 +102,13 @@ func (p *parser) scanGotoInBlock(block *Node, scope *gotoScope) {
 		}
 	}
 	for i, stmt := range stmts {
-		atEnd := true
-		for _, later := range stmts[i+1:] {
-			if later.Kind != NodeEmptyStmt && later.Kind != NodeLabelStmt {
-				atEnd = false
-				break
+		atEnd := allowAtEnd
+		if atEnd {
+			for _, later := range stmts[i+1:] {
+				if later.Kind != NodeEmptyStmt && later.Kind != NodeLabelStmt {
+					atEnd = false
+					break
+				}
 			}
 		}
 		p.scanGotoStmt(stmt, scope, i+1, atEnd)
@@ -159,7 +161,7 @@ func (p *parser) scanGotoStmt(stmt *Node, scope *gotoScope, order int, atEnd boo
 		switch child.Kind {
 		case NodeBlock:
 			childScope := p.newGotoScope(scope)
-			p.scanGotoInBlock(child, childScope)
+			p.scanGotoInBlock(child, childScope, stmt.Kind != NodeRepeatStmt)
 		case NodeFunctionExpr, NodeFunctionParams:
 			if child.Kind == NodeFunctionExpr {
 				p.scanGotoFunctionBody(child)
@@ -185,7 +187,7 @@ func (p *parser) scanGotoNested(n *Node, scope *gotoScope, order int) {
 		}
 		if child.Kind == NodeBlock {
 			childScope := p.newGotoScope(scope)
-			p.scanGotoInBlock(child, childScope)
+			p.scanGotoInBlock(child, childScope, true)
 			continue
 		}
 		p.scanGotoNested(child, scope, order)
@@ -204,7 +206,7 @@ func (p *parser) scanGotoFunctionBody(fn *Node) {
 		}
 		switch child.Kind {
 		case NodeBlock:
-			p.scanGotoInBlock(child, scope)
+			p.scanGotoInBlock(child, scope, true)
 		case NodeFunctionParams:
 			// Parameter names are locals in the function scope.
 		default:

@@ -1,12 +1,13 @@
 {
   "schemaVersion": 1,
   "name": "operators",
-  "description": "Flat PICO-8 code covering comments, whitespace, literals, unary/binary operators, compound assignments, shorthands, tables, and functions.",
+  "description": "Flat PICO-8 code covering comments, whitespace, literals, unary/binary sign folding contexts, free punctuation, compound assignments, shorthands, tables, and functions.",
   "tags": [
     "counting",
     "phase1",
     "probe",
-    "operators"
+    "operators",
+    "sign-folding"
   ],
   "source": {
     "origin": "original",
@@ -20,10 +21,10 @@
     "platform": "linux-amd64"
   },
   "expected": {
-    "tokens": 208,
-    "chars": 696,
-    "compressed": 499,
-    "rawInfo": "file: capture.p8\ntokens:       208 /  8192\nchars:        696 / 65535\ncompressed:   499 / 15616"
+    "tokens": 350,
+    "chars": 992,
+    "compressed": 677,
+    "rawInfo": "file: capture.p8\ntokens:       350 /  8192\nchars:        992 / 65535\ncompressed:   677 / 15616"
   },
-  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 by loading capture.p8 in the console and running INFO (SDL_VIDEODRIVER=x11, software_blit). main.lua has no trailing newline; capture.p8 contains the identical text in __lua__ plus a final newline, which PICO-8's loader does not count. Expected tokens/chars are the INFO totals; rawInfo is the four-line INFO output (console glyph font shows uppercase names)."
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 by loading capture.p8 in the console and running INFO (SDL_VIDEODRIVER=x11, software_blit). main.lua has no trailing newline; capture.p8 contains the identical text in __lua__ plus a final newline, which PICO-8's loader does not count. Includes explicit coverage for signed binary folding, binary minus/tilde after expression-ending tokens (identifiers, strings, keywords, closers, varargs, function end), free dot/colon punctuation, and compound assignments."
 }

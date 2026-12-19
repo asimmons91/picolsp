@@ -108,7 +108,7 @@ func endsExpression(tok *lexer.Token) bool {
 		lexer.TokenLongString:
 		return true
 	case lexer.TokenKeyword:
-		return tok.Text == "true" || tok.Text == "false" || tok.Text == "nil"
+		return tok.Text == "true" || tok.Text == "false" || tok.Text == "nil" || tok.Text == "end"
 	case lexer.TokenOperator:
 		switch tok.Text {
 		case ")", "]", "}", "...":

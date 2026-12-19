@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "name": "loader_nul",
+  "name": "loader-nul",
   "description": "Code with a NUL byte in a comment line; .p8 loader truncates that line at NUL (dropping NUL and rest of line).",
   "tags": [
     "quirks",
@@ -24,5 +24,5 @@
     "compressed": 12,
     "rawInfo": "file: main.p8\ntokens:         6 /  8192\nchars:         12 / 65535\ncompressed:    12 / 15616"
   },
-  "notes": "Code with a NUL byte in a comment line; .p8 loader truncates that line at NUL (dropping NUL and rest of line). Captured from official desktop PICO-8 0.2.7 on linux-amd64 via console INFO."
+  "notes": "Code with a NUL byte in a comment line; raw main.p8 contains a=1\\n-- x\\0y\\nb=2\\n after the header. PICO-8 loader truncates that line at NUL (dropping NUL and rest of line) giving 6 tokens/12 chars. Captured from official desktop PICO-8 0.2.7 on linux-amd64 via console INFO."
 }

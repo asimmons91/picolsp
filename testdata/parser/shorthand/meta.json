@@ -1,25 +1,25 @@
 {
-  "schemaVersion": 1,
+  "description": "Flat PICO-8 code exercising single-line if/while shorthands, shorthand condition forms, same-line else, empty shorthand bodies before delimiters, do variants, empty ; bodies, print ? forms (arguments/expression position), and compound assignments including newline placement.",
+  "expected": {
+    "syntaxErrors": 0
+  },
   "name": "shorthand",
-  "description": "Flat PICO-8 code exercising single-line if/while shorthands, same-line else, do variants, empty ; bodies, print ? forms (arguments/expression position), and compound assignments including newline placement.",
+  "notes": "Valid PICO-8 0.2.7 syntax; headless pico8 -x probes confirm shorthand line rules, empty shorthand bodies with same-line delimiters/else, accepted shorthand conditions that begin with a parenthesized group and have no later parenthesized/call group, do variants, and compound assignments across newlines (a +=\\n2 and a\\n+=2 both set a=3). Expected zero syntax-error diagnostics.",
+  "pico8": {
+    "build": "0.2.7",
+    "platform": "linux-amd64",
+    "version": "0.2.7"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "author": "PicoLSP contributors",
+    "license": "MIT",
+    "origin": "original",
+    "url": ""
+  },
   "tags": [
     "parser",
     "phase1",
     "acceptance"
-  ],
-  "source": {
-    "origin": "original",
-    "author": "PicoLSP contributors",
-    "url": "",
-    "license": "MIT"
-  },
-  "pico8": {
-    "version": "0.2.7",
-    "build": "0.2.7",
-    "platform": "linux-amd64"
-  },
-  "expected": {
-    "syntaxErrors": 0
-  },
-  "notes": "Valid PICO-8 0.2.7 syntax including shorthand line rules, do variants, and newline-spanning compound assignments; verified with headless pico8 -x probes during Phase 1. Expected zero syntax-error diagnostics."
+  ]
 }
