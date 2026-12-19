@@ -21,5 +21,5 @@
     "platform": "linux-amd64"
   },
   "expected": {},
-  "notes": "Probe-derived fixture from p2probe_behavior.py INC-002 cases: PICO-8 0.2.7 did not expand directive-like lines inside long strings/comments (printed MAIN only) and required normal Lua lexical context; golden asserts only the real lib.lua include contributes and no include diagnostics are emitted."
+  "notes": "Probe-derived fixture from p2probe_behavior.py INC-002 cases: PICO-8 0.2.7 did not expand directive-like lines inside long strings/comments (printed MAIN only) and required normal Lua lexical context; diagnostics.golden.json asserts no diagnostics, and unit tests assert the real lib.lua include expands while string/comment lines stay verbatim."
 }

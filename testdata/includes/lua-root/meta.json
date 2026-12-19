@@ -20,5 +20,5 @@
     "platform": "linux-amd64"
   },
   "expected": {},
-  "notes": "PICO-8 0.2.7 headless behavior probe (p2probe_behavior.py inc7_lua_root) confirmed .lua-as-cartridge roots expand #include relative to their directory. INFO is captured from .p8 carts only, so this fixture asserts diagnostics/assembly rather than INFO counts."
+  "notes": "PICO-8 0.2.7 headless behavior probe (p2probe_behavior.py inc7_lua_root) confirmed .lua-as-cartridge roots expand #include relative to their directory. INFO is captured from .p8 carts only; diagnostics.golden.json asserts no diagnostics and assembly/unit tests assert include expansion."
 }

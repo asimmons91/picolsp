@@ -12,7 +12,8 @@ func FileURI(path string) string {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	return fileURIForTest(filepath.ToSlash(filepath.Clean(path)))
+	slash := normalizeDrivePath(filepath.ToSlash(filepath.Clean(path)), runtime.GOOS == "windows")
+	return fileURIForTest(slash)
 }
 
 func fileURIForTest(slashPath string) string {

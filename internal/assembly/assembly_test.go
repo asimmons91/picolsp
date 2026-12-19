@@ -745,6 +745,21 @@ func TestP8AllTabsNestedDirectiveDiagnosticsUseOriginalLines(t *testing.T) {
 	if len(a.SuppressedSyntaxSpans) != 2 {
 		t.Fatalf("suppressed syntax spans = %+v, want 2", a.SuppressedSyntaxSpans)
 	}
+	for _, d := range nested {
+		raw := string(fs.files[map[string]string{laterURI: "/cart/later.p8", earlierURI: "/cart/earlier.p8"}[d.URI]])
+		start := strings.Index(raw, "#include other.lua")
+		if d.Span != (source.Span{Start: start, End: start + len("#include other.lua")}) {
+			t.Errorf("nested span for %s = %+v, want %d..%d", d.URI, d.Span, start, start+len("#include other.lua"))
+		}
+	}
+	for _, sp := range a.SuppressedSyntaxSpans {
+		if string(sp.Slice(a.Text)) != "#include other.lua" {
+			t.Errorf("suppressed flat span = %q, want nested directive line", sp.Slice(a.Text))
+		}
+	}
+	if !strings.Contains(string(a.Text), "a=1#include other.lua\nb=2\n#include other.luab=2\nx=1") {
+		t.Fatalf("all-tabs flat text = %q", a.Text)
+	}
 }
 
 func TestMapSpanExtendsAcrossNormalizedLineEndings(t *testing.T) {
@@ -834,5 +849,49 @@ func TestDirectiveScannerHandlesZWhitespaceOnlyContinuationLines(t *testing.T) {
 	}
 	if !strings.Contains(string(a.Text), "#include nope.lua") || !strings.Contains(string(a.Text), "\ny=2\n\n") {
 		t.Fatalf("flat = %q", a.Text)
+	}
+}
+
+func TestFailedIncludeReplacementBytesAndAttribution(t *testing.T) {
+	fs := &mockFS{
+		files: map[string][]byte{
+			"/cart/empty.lua":     {},
+			"/cart/binary.p8.png": []byte("bin"),
+		},
+		dirs: map[string]bool{"/cart/dir": true},
+	}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8",
+		Data: cartBytes("#include missing.lua\n#include dir\n#include binary.p8.png\n#include empty.lua\na=1")}
+	a := Assemble(root, fs)
+	want := strings.Repeat("\n", 9) + "a=1"
+	if string(a.Text) != want {
+		t.Fatalf("flat = %q, want %q", a.Text, want)
+	}
+	if len(a.Contributors) != 2 || a.Contributors[1].URI != source.FileURI("/cart/empty.lua") {
+		t.Fatalf("contributors = %+v", a.Contributors)
+	}
+	codes := map[string]int{}
+	for _, d := range a.Diagnostics {
+		codes[d.Code]++
+	}
+	if codes["include-not-found"] != 1 || codes["include-unsupported"] != 2 {
+		t.Fatalf("diagnostics = %+v", a.Diagnostics)
+	}
+	spans := a.Contributors[1].Spans
+	if len(spans) != 1 || string(spans[0].Slice(a.Text)) != "\n\n\n" {
+		t.Fatalf("empty include synthetic spans = %+v", spans)
+	}
+	rootSpans := a.Contributors[0].Spans
+	if len(rootSpans) != 2 || string(rootSpans[0].Slice(a.Text)) != "\n\n\n\n\n\n" || string(rootSpans[1].Slice(a.Text)) != "a=1" {
+		t.Fatalf("root synthetic/own spans = %+v", rootSpans)
+	}
+}
+
+func TestIncludeRejectsP8RomTarget(t *testing.T) {
+	fs := &mockFS{files: map[string][]byte{"/cart/game.p8.rom": []byte("rom")}}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include game.p8.rom")}
+	a := Assemble(root, fs)
+	if len(a.Diagnostics) != 1 || a.Diagnostics[0].Code != "include-unsupported" {
+		t.Fatalf(".p8.rom diagnostics = %+v", a.Diagnostics)
 	}
 }

@@ -233,3 +233,24 @@ func TestCartSpansPartitionLosslessly(t *testing.T) {
 		t.Fatalf("marker anchor = %+v, want %d..%d", c.Tabs[1].AnchorSpan, markerOrigin, markerOrigin+4)
 	}
 }
+
+func TestTabsUseLoaderNormalizedMarkerLines(t *testing.T) {
+	// NUL truncates a marker line in the loader, so "-->8\0junk" is a marker.
+	src := []byte("pico-8 cartridge\nversion 43\n__lua__\na=1\n-->8\x00junk\nb=2\n")
+	c := Parse(src)
+	if len(c.Tabs) != 2 {
+		t.Fatalf("NUL-truncated marker tabs = %+v, want 2", c.Tabs)
+	}
+	if c.Tabs[1].AnchorSpan.Start != int(bytes.Index(src, []byte("-->8"))) {
+		t.Fatalf("marker anchor = %+v", c.Tabs[1].AnchorSpan)
+	}
+	if !bytes.Contains(c.RootCode(), []byte("b=2")) {
+		t.Fatal("second tab code missing")
+	}
+	// Bare-CR loader handling consumes the following byte in both root tabs
+	// and include assembly, so "-->8" after a bare CR is not a marker.
+	cr := Parse([]byte("pico-8 cartridge\nversion 43\n__lua__\na=1\r-->8\rb=2"))
+	if len(cr.Tabs) != 1 {
+		t.Fatalf("bare-CR marker should not split tabs: %+v", cr.Tabs)
+	}
+}

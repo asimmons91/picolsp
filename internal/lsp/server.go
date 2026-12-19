@@ -225,13 +225,17 @@ func (s *Server) pullSettings(ctx context.Context) {
 		return
 	}
 	for i := range folders {
+		layer := config.Layer{}
 		if i < len(resp) {
-			s.wm.SetFolderSettings(folders[i].URI, parseSettingLayer(resp[i]))
+			layer = parseSettingLayer(resp[i])
 		}
+		s.wm.SetFolderSettings(folders[i].URI, layer)
 	}
+	globalLayer := config.Layer{}
 	if len(resp) > len(folders) {
-		s.wm.SetGlobalSettings(parseSettingLayer(resp[len(folders)]))
+		globalLayer = parseSettingLayer(resp[len(folders)])
 	}
+	s.wm.SetGlobalSettings(globalLayer)
 }
 
 func (s *Server) registerConfigWatcher(ctx context.Context) {
@@ -499,7 +503,7 @@ func (s *Server) CodeLens(_ context.Context, params *protocol.CodeLensParams) ([
 			Range: rng, Command: protocol.Command{Title: root.BudgetLensTitle()},
 		})
 	}
-	if root == nil && len(parents) > 0 {
+	if len(parents) > 0 && (root == nil || root.Kind == analysis.UnitStandalone) {
 		text, _ := snap.OriginText(docURI)
 		codec := NewPositionCodec(text, s.encoding)
 		for _, parent := range parents {
@@ -551,6 +555,11 @@ func (s *Server) Hover(_ context.Context, params *protocol.HoverParams) (*protoc
 		anchorLine := codec.OffsetToPosition(root.AnchorSpan.Start).Line
 		if pos.Line == anchorLine {
 			markdown = root.HoverMarkdown()
+			if root.Kind == analysis.UnitStandalone && len(parents) > 0 {
+				if extra := analysis.CombinedHoverMarkdown(parents, docURI); extra != "" {
+					markdown += "\n---\n\n" + extra
+				}
+			}
 		}
 	} else if len(parents) > 0 && pos.Line == 0 {
 		markdown = analysis.CombinedHoverMarkdown(parents, docURI)

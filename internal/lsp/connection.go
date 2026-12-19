@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"sync"
+	"time"
 
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
@@ -314,9 +315,13 @@ func Run(ctx context.Context, conn io.ReadWriteCloser, logger *log.Logger, srv *
 		return code
 	}
 	awaitExit := func() int {
-		// Drain already-read messages (including a queued exit notification)
-		// before deciding; EOF itself still yields code 1 when no exit arrived.
-		order.waitIdle(context.Background())
+		// Close the stream first so a handler blocked writing diagnostics
+		// unblocks, then drain already-read messages (including a queued exit
+		// notification) with a bounded wait; EOF without exit yields code 1.
+		_ = stream.Close()
+		waitCtx, waitCancel := context.WithTimeout(ctx, time.Second)
+		order.waitIdle(waitCtx)
+		waitCancel()
 		select {
 		case code := <-srv.exitCh:
 			return code

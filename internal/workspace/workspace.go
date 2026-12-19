@@ -90,7 +90,11 @@ func canonicalFolderPath(path string) string {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	return filepath.Clean(path)
+	path = filepath.Clean(path)
+	if runtime.GOOS == "windows" && len(path) >= 2 && path[1] == ':' && path[0] >= 'a' && path[0] <= 'z' {
+		path = string(path[0]-('a'-'A')) + path[1:]
+	}
+	return path
 }
 
 func canonicalExistingPath(path string) string {
@@ -235,6 +239,8 @@ func (m *Manager) Snapshot() *Snapshot {
 
 type workspaceResolver struct {
 	overlays map[string]Document // canonical path -> document for open file docs
+	mu       sync.Mutex
+	reads    map[string][]byte
 }
 
 func (r *workspaceResolver) resolvePath(path string) string {
@@ -309,6 +315,12 @@ func (r *workspaceResolver) Stat(path string) (assembly.FileInfo, error) {
 	if _, ok := r.overlays[p]; ok {
 		return assembly.FileInfo{IsRegular: true}, nil
 	}
+	r.mu.Lock()
+	_, cached := r.reads[p]
+	r.mu.Unlock()
+	if cached {
+		return assembly.FileInfo{IsRegular: true}, nil
+	}
 	fi, err := os.Stat(p)
 	if err != nil {
 		return assembly.FileInfo{}, err
@@ -321,7 +333,23 @@ func (r *workspaceResolver) ReadFile(path string) ([]byte, error) {
 	if doc, ok := r.overlays[p]; ok {
 		return append([]byte(nil), doc.Text...), nil
 	}
-	return os.ReadFile(p)
+	r.mu.Lock()
+	if data, ok := r.reads[p]; ok {
+		r.mu.Unlock()
+		return append([]byte(nil), data...), nil
+	}
+	r.mu.Unlock()
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	if r.reads == nil {
+		r.reads = make(map[string][]byte)
+	}
+	r.reads[p] = append([]byte(nil), data...)
+	r.mu.Unlock()
+	return data, nil
 }
 
 func (r *workspaceResolver) URI(path string) string {
@@ -396,7 +424,7 @@ func buildSnapshot(st managerState) *Snapshot {
 		}
 		snap.Documents[uri] = doc
 	}
-	res := &workspaceResolver{overlays: overlaysByPath}
+	res := &workspaceResolver{overlays: overlaysByPath, reads: make(map[string][]byte)}
 
 	// Cart discovery from workspace folders; deepest folder owns a file in
 	// nested roots, so a parent folder's excludes do not affect child-owned files.
@@ -520,14 +548,20 @@ func dedupeWarnings(in []ConfigWarning) []ConfigWarning {
 
 func discoverCarts(folder FolderState, out map[string]bool) {
 	root := canonicalFolderPath(folder.Path)
-	filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	walkRoot := root
+	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if eval, err := filepath.EvalSymlinks(root); err == nil {
+			walkRoot = eval
+		}
+	}
+	filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if p == root {
+		if p == walkRoot {
 			return nil
 		}
-		rel, err := filepath.Rel(root, p)
+		rel, err := filepath.Rel(walkRoot, p)
 		if err != nil {
 			return nil
 		}
@@ -558,7 +592,7 @@ func discoverCarts(folder FolderState, out map[string]bool) {
 		if config.MatchAny(folder.Config.Workspace.Exclude, relSlash) {
 			return nil
 		}
-		out[canonicalFolderPath(p)] = true
+		out[canonicalFolderPath(filepath.Join(root, rel))] = true
 		return nil
 	})
 }

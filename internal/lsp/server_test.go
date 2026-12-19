@@ -30,6 +30,7 @@ type testClient struct {
 	regCh      chan *protocol.RegistrationParams
 	settings   []protocol.LSPAny
 	configReqs chan *protocol.ConfigurationParams
+	seenURIs   map[string]bool
 }
 
 func newTestClient() *testClient {
@@ -39,11 +40,20 @@ func newTestClient() *testClient {
 		refreshCh:  make(chan struct{}, 16),
 		regCh:      make(chan *protocol.RegistrationParams, 4),
 		configReqs: make(chan *protocol.ConfigurationParams, 8),
+		seenURIs:   make(map[string]bool),
 	}
 }
 func (c *testClient) PublishDiagnostics(_ context.Context, p *protocol.PublishDiagnosticsParams) error {
+	c.mu.Lock()
+	c.seenURIs[string(p.URI)] = true
+	c.mu.Unlock()
 	c.diagCh <- p
 	return nil
+}
+func (c *testClient) sawURI(uriStr string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.seenURIs[uriStr]
 }
 func (c *testClient) ShowMessage(_ context.Context, p *protocol.ShowMessageParams) error {
 	c.msgCh <- p
@@ -482,13 +492,12 @@ func TestConfigPrecedenceReloadWarningsAndExcludedDiscovers(t *testing.T) {
 	if len(lenses) != 1 {
 		t.Fatalf("LSP settings did not override file codeLens=false: %+v", lenses)
 	}
-	// Excluded discovered cart must not be published.
-	select {
-	case p := <-s.client.diagCh:
-		if strings.Contains(string(p.URI), "vendor") {
-			t.Fatalf("excluded cart published: %+v", p)
-		}
-	default:
+	// Excluded discovered cart must not be published. CodeLens above was
+	// processed after Initialized's refresh (ordered dispatch), so all initial
+	// publish targets have been observed by now.
+	vendorURI := source.FileURI(filepath.Join(root, "vendor", "bad.p8"))
+	if s.client.sawURI(vendorURI) {
+		t.Fatalf("excluded cart published diagnostics")
 	}
 	// Rewrite config invalid JSON and notify watched file; expect showMessage warning once.
 	cfgPath := filepath.Join(root, ".picolsp.json")
@@ -1156,6 +1165,39 @@ func TestStandalonePico8LuaOptInAndRootURIFallback(t *testing.T) {
 		}
 		_ = s.close()
 	})
+	t.Run("standalone parent lens and hover surfaces", func(t *testing.T) {
+		root := t.TempDir()
+		parentPath := filepath.Join(root, "parent.lua")
+		childPath := filepath.Join(root, "child.lua")
+		writeTestFile(t, parentPath, "#include child.lua\nx=1\n")
+		writeTestFile(t, childPath, "y=2\n")
+		parentURI := source.FileURI(parentPath)
+		childURI := source.FileURI(childPath)
+		s := startSession(t)
+		s.initialize(root, nil, false, false, false)
+		for _, tc := range []struct{ path, uri string }{{parentPath, parentURI}, {childPath, childURI}} {
+			data, _ := os.ReadFile(tc.path)
+			if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+				URI: uri.URI(tc.uri), LanguageID: "pico8-lua", Version: 1, Text: string(data),
+			}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = s.waitDiagVersion(childURI, 1)
+		lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(childURI)}})
+		if len(lenses) != 2 {
+			t.Fatalf("standalone child lenses = %+v, want own + parent", lenses)
+		}
+		hover, _ := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(childURI)}, Position: protocol.Position{Line: 0, Character: 0},
+		}})
+		mc, _ := hover.Contents.(*protocol.MarkupContent)
+		if mc == nil || !strings.Contains(mc.Value, "child.lua") || !strings.Contains(mc.Value, "parent.lua") {
+			t.Fatalf("standalone child hover = %#v", hover)
+		}
+		_ = s.close()
+	})
+
 }
 
 func TestGlobalSettingsAndOutsideRootDocuments(t *testing.T) {
@@ -1248,18 +1290,11 @@ func TestHiddenDirectorySkippedOverLSP(t *testing.T) {
 	s := startSession(t)
 	s.initialize(root, nil, false, false, false)
 	_ = s.waitDiag(visibleURI)
-	// Drain any queued frames and ensure the hidden cart was never published.
-	for {
-		select {
-		case p := <-s.client.diagCh:
-			if string(p.URI) == hiddenURI {
-				t.Fatalf("hidden-directory cart published diagnostics: %+v", p)
-			}
-		case <-time.After(150 * time.Millisecond):
-			goto checked
-		}
+	// CodeLens is ordered after Initialized's refresh completes.
+	_, _ = s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(visibleURI)}})
+	if s.client.sawURI(hiddenURI) {
+		t.Fatal("hidden-directory cart published diagnostics")
 	}
-checked:
 	lenses, _ := s.srv.CodeLens(s.ctx, &protocol.CodeLensParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(hiddenURI)}})
 	if len(lenses) != 0 {
 		t.Fatalf("hidden cart lenses = %+v", lenses)

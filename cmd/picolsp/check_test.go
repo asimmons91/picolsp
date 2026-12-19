@@ -169,6 +169,18 @@ func TestCheckBinaryAndStdin(t *testing.T) {
 	if !strings.Contains(stdout.String(), bin+":1:1: warning unsupported-cart-format:") {
 		t.Fatalf("binary human output = %q", stdout.String())
 	}
+	rom := filepath.Join(dir, "game.p8.rom")
+	if err := os.WriteFile(rom, []byte("rom"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runIO([]string{"check", "--json", rom}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("rom check exit = %d, stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"code":"unsupported-cart-format"`) {
+		t.Fatalf("rom check JSON = %s", stdout.String())
+	}
 
 	stdout.Reset()
 	stderr.Reset()

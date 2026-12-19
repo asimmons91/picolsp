@@ -80,6 +80,7 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	for _, path := range paths {
 		var data []byte
 		var err error
+		binaryPath := path != "-" && isBinCartPath(path)
 		switch {
 		case path == "-":
 			if stdinUsed {
@@ -88,6 +89,8 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				stdinUsed = true
 				data, err = io.ReadAll(stdin)
 			}
+		case binaryPath:
+			_, err = os.Stat(path)
 		default:
 			data, err = os.ReadFile(path)
 		}
@@ -102,7 +105,7 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		var unit *analysis.Unit
 		var rootURI string
 		switch {
-		case path != "-" && isBinCartPath(path):
+		case binaryPath:
 			abs := canonicalCLIPath(path)
 			rootURI = source.FileURI(abs)
 			unit = analysis.UnsupportedUnit(rootURI, abs)

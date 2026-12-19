@@ -405,11 +405,13 @@ configuration and workspace basics.
 - **Workspace discovery, excludes, and open buffers:** scan workspace folders
   recursively for `.p8` on initialize/folder changes (bounded, cancellable).
   Skip dot-prefixed/hidden directories and `workspace.exclude` globs; do not
-  traverse directory symlinks during discovery; canonicalize and dedupe paths
-  so nested roots scan once. Open documents overlay on-disk content for
-  analysis and opened `.p8` files are tracked even outside workspace roots or
-  matching excludes; `untitled:` documents are standalone text only (no
-  relative include resolution). Excludes control discovery only. Watch and
+  traverse directory symlinks inside the tree (an explicitly configured
+  workspace-root symlink is resolved); canonicalize and dedupe paths so nested
+  roots scan once. Open documents overlay on-disk content for analysis and
+  opened `.p8` files are tracked even outside workspace roots or matching
+  excludes; non-`file` documents (`untitled:`) are inert overlays in Phase 2
+  (no analysis/features or relative include resolution). Excludes control
+  discovery only. Watch and
   reload `.picolsp.json`; full disk-watcher invalidation and hardened
   multi-root precedence wait for Phase 5.
 - **Standalone `.lua` behavior:** explicit opt-in only (config globs or
@@ -417,7 +419,8 @@ configuration and workspace basics.
   cart-like unit with no `__lua__` header: own budget lens/diagnostics
   anchored at the top of the file, same fixed limits and thresholds; resolve
   `#include` relative to the file's directory under the same non-recursive
-  rules (probe Pico-8's `.lua`-as-cartridge include behavior). If a configured
+  rules (Phase 2 probe `INC-007` confirmed PICO-8 expands includes in
+  `.lua`-as-cartridge mode). If a configured
   `.lua` file is currently included by a discovered cart, analyze it only in
   those cart contexts for budget/diagnostics rather than also as an
   independent budget unit.

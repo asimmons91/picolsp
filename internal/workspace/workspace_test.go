@@ -476,3 +476,36 @@ func TestExplicitIncludesIgnoreWorkspaceExcludesAndAllowParentPaths(t *testing.T
 		t.Fatal("excluded vendor cart was discovered")
 	}
 }
+
+func TestWorkspaceResolverCachesReadsPerSnapshotAndSymlinkRootDiscovery(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lib.lua")
+	writeFile(t, path, "x=1\n")
+	res := &workspaceResolver{overlays: map[string]Document{}, reads: make(map[string][]byte)}
+	first, err := res.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "x=999\n")
+	second, err := res.ReadFile(path)
+	if err != nil || string(second) != string(first) {
+		t.Fatalf("snapshot resolver reread disk: %q vs %q", first, second)
+	}
+	if _, err := res.Stat(path); err != nil {
+		t.Fatalf("cached stat: %v", err)
+	}
+	// Explicitly configured workspace root symlink is traversed.
+	realRoot := t.TempDir()
+	writeFile(t, filepath.Join(realRoot, "game.p8"), cartContent("a=1"))
+	linkParent := t.TempDir()
+	linkRoot := filepath.Join(linkParent, "project")
+	if err := os.Symlink(realRoot, linkRoot); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: linkRoot}})
+	snap := m.Snapshot()
+	if snap.RootUnits[source.FileURI(filepath.Join(linkRoot, "game.p8"))] == nil {
+		t.Fatalf("symlinked workspace root discovered no carts: %+v", snap.RootUnits)
+	}
+}

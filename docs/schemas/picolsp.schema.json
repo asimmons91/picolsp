@@ -54,6 +54,7 @@
       "properties": {
         "severities": {
           "type": "object",
+          "default": {},
           "additionalProperties": false,
           "properties": {
             "token-threshold": { "$ref": "#/$defs/severity" },

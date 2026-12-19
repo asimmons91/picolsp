@@ -244,7 +244,47 @@ func (c *Cart) AnchorForCodeOffset(off int) source.Span {
 	return source.Span{Start: origin, End: origin}
 }
 
-type codeLine struct{ start, contentEnd, end int }
+type loaderLine struct {
+	rawStart int
+	content  []byte
+}
+
+// scanLoaderLines mirrors the .p8 loader's line splitting/normalization for
+// marker and tab-name recognition: CRLF and bare CR line endings (a bare CR
+// consumes the following byte), NUL truncates line content, and a trailing
+// bare CR at EOF drops the CR plus the preceding byte (CHAR-003/CHAR-008).
+func scanLoaderLines(code []byte) []loaderLine {
+	limit := len(code)
+	if limit > 0 && code[limit-1] == '\r' {
+		limit--
+		if limit > 0 {
+			limit--
+		}
+	}
+	var lines []loaderLine
+	for i := 0; i < limit; {
+		start := i
+		for i < limit && code[i] != '\n' && code[i] != '\r' {
+			i++
+		}
+		contentEnd := i
+		for j := start; j < contentEnd; j++ {
+			if code[j] == 0 {
+				contentEnd = j
+				break
+			}
+		}
+		lines = append(lines, loaderLine{rawStart: start, content: code[start:contentEnd]})
+		if i < limit {
+			if code[i] == '\r' {
+				i += 2 // CRLF or bare CR consuming the next byte
+			} else {
+				i++
+			}
+		}
+	}
+	return lines
+}
 
 func longCommentOpener(s string) bool {
 	if !strings.HasPrefix(s, "[") {
@@ -262,18 +302,14 @@ func buildTabs(c *Cart) []Tab {
 		return nil
 	}
 	code := c.RootCode()
-	rawLines := scanLines(code)
-	clines := make([]codeLine, len(rawLines))
-	for i, ln := range rawLines {
-		clines[i] = codeLine{ln.start, ln.contentEnd, ln.end}
-	}
+	clines := scanLoaderLines(code)
 	var markers []int
 	contentLines := 0
 	for i, ln := range clines {
 		// Probed CART-005: exact "-->8" line, only when the current tab has
 		// content and at least one line follows; otherwise ordinary comment.
 		if i > 0 && i < len(clines)-1 && contentLines > 0 &&
-			bytes.Equal(code[ln.start:ln.contentEnd], []byte("-->8")) {
+			bytes.Equal(ln.content, []byte("-->8")) {
 			markers = append(markers, i)
 			contentLines = 0
 			continue
@@ -284,8 +320,7 @@ func buildTabs(c *Cart) []Tab {
 		if lineIdx < 0 || lineIdx >= len(clines) {
 			return ""
 		}
-		ln := clines[lineIdx]
-		text := string(code[ln.start:ln.contentEnd])
+		text := string(clines[lineIdx].content)
 		if text == "-->8" {
 			return ""
 		}
@@ -311,19 +346,19 @@ func buildTabs(c *Cart) []Tab {
 	var tabs []Tab
 	first := markers[0]
 	tabs = append(tabs, Tab{
-		Ordinal: 0, CodeSpan: source.Span{Start: 0, End: clines[first].start},
+		Ordinal: 0, CodeSpan: source.Span{Start: 0, End: clines[first].rawStart},
 		AnchorSpan: c.CodeRegions[0].DelimiterSpan,
 	})
 	for i, markerLineIdx := range markers {
 		ml := clines[markerLineIdx]
 		end := len(code)
 		if i+1 < len(markers) {
-			end = clines[markers[i+1]].start
+			end = clines[markers[i+1]].rawStart
 		}
 		ord := i + 1
 		tabs = append(tabs, Tab{
-			Ordinal: ord, CodeSpan: source.Span{Start: ml.start, End: end},
-			AnchorSpan: c.AnchorForCodeOffset(ml.start), Name: nameFor(markerLineIdx + 1),
+			Ordinal: ord, CodeSpan: source.Span{Start: ml.rawStart, End: end},
+			AnchorSpan: c.AnchorForCodeOffset(ml.rawStart), Name: nameFor(markerLineIdx + 1),
 		})
 	}
 	return tabs

@@ -370,3 +370,15 @@ func TestBudgetDiagnosticsRealAnchorsAndTokenThresholdTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestHoverMarkdownEscapesTablePipes(t *testing.T) {
+	u := &Unit{
+		Name: "main.p8", Kind: UnitCart, HasBudget: true,
+		Config: config.Default(), Tokens: counting.TokenCount{Total: 3}, Chars: 5,
+		Breakdown: []BreakdownEntry{{Label: "Tab 2 (a | b)", Kind: "cart-tab", Tokens: 3, Chars: 5}},
+	}
+	hover := u.HoverMarkdown()
+	if !strings.Contains(hover, `| Tab 2 (a \| b) | cart-tab | 3 | 5 |`) {
+		t.Fatalf("hover table not escaped: %q", hover)
+	}
+}

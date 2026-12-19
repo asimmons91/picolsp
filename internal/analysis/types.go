@@ -3,6 +3,8 @@
 package analysis
 
 import (
+	"strings"
+
 	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/cart"
 	"github.com/asimmons91/picolsp/internal/config"
@@ -104,6 +106,12 @@ func (u *Unit) BudgetLensTitle() string {
 		"   Characters: " + itoa(u.Chars) + " / " + itoa(counting.CharLimit) + " " + left(u.Chars, counting.CharLimit)
 }
 
+func markdownCell(s string) string {
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return strings.ReplaceAll(s, "|", "\\|")
+}
+
 // HoverMarkdown formats the budget anchor hover breakdown.
 func (u *Unit) HoverMarkdown() string {
 	if u == nil || !u.HasBudget {
@@ -121,7 +129,7 @@ func (u *Unit) HoverMarkdown() string {
 	out += "| Contributor | Kind | Tokens | Characters |\n"
 	out += "| --- | --- | ---: | ---: |\n"
 	for _, e := range u.Breakdown {
-		out += "| " + e.Label + " | " + e.Kind + " | " + itoa(e.Tokens) + " | " + itoa(e.Chars) + " |\n"
+		out += "| " + markdownCell(e.Label) + " | " + markdownCell(e.Kind) + " | " + itoa(e.Tokens) + " | " + itoa(e.Chars) + " |\n"
 	}
 	out += "| Total |  | " + itoa(u.Tokens.Total) + " | " + itoa(u.Chars) + " |\n\n"
 	out += "Warning threshold: " + itoa(u.Config.Budget.WarningThreshold) + "%\n"
