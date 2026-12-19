@@ -27,9 +27,10 @@
 
 ## Pull requests and code review
 - After opening a new PR, automatically run the `code-review` skill (`@code-review`) in PR mode against that PR's head before reporting the PR as ready; do not wait for the user to ask.
-- Fix every reported finding, commit the fix, and push it to the same PR. Re-run `@code-review` after each push until a round finishes with complete coverage, zero unresolved candidates, and zero findings (`No issues found. Checked for bugs, edge cases, concurrency, and project-convention compliance.`).
-- A PR is mergeable only after it has passed **at least two** complete, clean `@code-review` rounds on the current PR head. Any new push resets the count; incomplete or blocked reviews do not count as passing rounds.
-- Make merge readiness visible in the PR summary/comments (e.g., review round count and result). Only post review comments to GitHub when the user explicitly requests it; otherwise run the review and apply/report fixes in the working session.
+- Code review is capped at a maximum of **5 rounds** per PR. Fix every reported finding, commit the fix, and push it to the same PR. Re-run `@code-review` after each push until a round finishes with complete coverage, zero unresolved candidates, and zero findings (`No issues found. Checked for bugs, edge cases, concurrency, and project-convention compliance.`) or the 5-round cap is reached.
+- If the 5-round cap is reached with remaining findings, post them as a PR comment with severity `critical`, `high`, `medium`, or `low` for manual review instead of running another automated round.
+- A PR is mergeable only after it has passed **at least two** complete, clean `@code-review` rounds on the current PR head, or, if the 5-round cap is reached with remaining findings, after those findings are posted with severity and manually reviewed/accepted. Any new push resets the clean-round count; incomplete or blocked reviews do not count as passing rounds.
+- Make merge readiness visible in the PR summary/comments (e.g., review round count and result). Only post review comments to GitHub when the user explicitly requests it; otherwise run the review and apply/report fixes in the working session. The cap-reached remaining-findings comment above is the only automatic exception.
 
 ## Spec conventions and gotchas
 - Rules marked `[PROBE: PREFIX-nnn]` (prefixes include `CHAR-`, `TOK-`, `ID-`, `NUM-`, `SYN-`, `INC-`, `CART-`, `API-`, `META-`) are unverified PICO-8 behavior. Keep probe-dependent rules data/fixture-driven; do not silently replace them with guesses. When a probe resolves, update the quirk checklist, relevant domain spec, fixtures, rule tables, and tests together.
