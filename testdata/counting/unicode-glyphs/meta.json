@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "unicode-glyphs",
+  "description": "Flat PICO-8 code containing all 157 multibyte P8SCII glyph UTF-8 sequences from PICO-8 chr(0..255) inside a long comment.",
+  "tags": [
+    "counting",
+    "phase1",
+    "probe",
+    "unicode",
+    "p8scii"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 0,
+    "chars": 163,
+    "compressed": 163,
+    "rawInfo": "file: capture.p8\ntokens:         0 /  8192\nchars:        163 / 65535\ncompressed:   163 / 15616"
+  },
+  "notes": "Glyph sequences extracted from official PICO-8 0.2.7 printh(chr(0..255)) output; captured from official desktop PICO-8 0.2.7 on linux-amd64 via capture.p8 INFO. Every multibyte P8SCII glyph sequence counts as one character (CHAR-007); main.lua has no trailing newline."
+}

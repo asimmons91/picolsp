@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "operators",
+  "description": "Flat PICO-8 code covering comments, whitespace, literals, unary/binary sign folding contexts, free punctuation, compound assignments, shorthands, tables, and functions.",
+  "tags": [
+    "counting",
+    "phase1",
+    "probe",
+    "operators",
+    "sign-folding"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 413,
+    "chars": 1161,
+    "compressed": 758,
+    "rawInfo": "file: capture.p8\ntokens:       413 /  8192\nchars:       1161 / 65535\ncompressed:   758 / 15616"
+  },
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 by loading capture.p8 in the console and running INFO (SDL_VIDEODRIVER=x11, software_blit). main.lua has no trailing newline; capture.p8 contains identical text in __lua__ plus a final newline, which PICO-8's loader does not count. Includes explicit coverage for signed binary folding, binary minus/tilde after identifiers, strings, literals, closers, varargs, and function-expression end, free dot/colon punctuation, and compound assignments."
+}

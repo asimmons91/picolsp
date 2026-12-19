@@ -37,18 +37,16 @@ func TestRunNoArgs(t *testing.T) {
 	}
 }
 
-func TestRunReservedCommands(t *testing.T) {
-	for _, cmd := range []string{"tokens", "check"} {
-		var stdout, stderr bytes.Buffer
-		if code := run([]string{cmd}, &stdout, &stderr); code == 0 {
-			t.Fatalf("run(%q) exit code = 0, want non-zero", cmd)
-		}
-		if stdout.Len() != 0 {
-			t.Fatalf("run(%q) stdout = %q, want empty", cmd, stdout.String())
-		}
-		if !strings.Contains(stderr.String(), "not yet implemented") {
-			t.Fatalf("run(%q) stderr = %q, want not-yet-implemented message", cmd, stderr.String())
-		}
+func TestRunCheckReserved(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"check"}, &stdout, &stderr); code == 0 {
+		t.Fatal("run(check) exit code = 0, want non-zero")
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("run(check) stdout = %q, want empty", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "not yet implemented") {
+		t.Fatalf("run(check) stderr = %q, want not-yet-implemented message", stderr.String())
 	}
 }
 

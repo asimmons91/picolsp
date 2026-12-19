@@ -1,0 +1,20 @@
+[
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 6,
+    "spanEnd": 7
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 20,
+    "spanEnd": 23
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 33,
+    "spanEnd": 33
+  }
+]

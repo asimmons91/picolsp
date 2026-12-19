@@ -47,6 +47,11 @@ if [ "$version_line" != "picolsp dev (PICO-8 0.2.7)" ]; then
   exit 1
 fi
 [ "$(./picolsp --version)" = "$version_line" ]
+tokens_line="$(printf 'a=1' | ./picolsp tokens -)"
+if [ "$tokens_line" != "-: 3 tokens, 3 chars" ]; then
+  echo "unexpected tokens output: $tokens_line" >&2
+  exit 1
+fi
 if ./picolsp >/dev/null 2>&1; then
   echo "expected no-argument picolsp to exit non-zero" >&2
   exit 1
@@ -54,7 +59,7 @@ fi
 """
 
 [tasks.cross]
-description = "Cross-compile smoke check for all six release targets"
+description = "Cross-compile binary and internal packages for all six release targets"
 run = """
 set -eu
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
@@ -62,5 +67,6 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 wi
   arch="${target#*/}"
   echo "cross-build ${os}/${arch}" >&2
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -o /dev/null ./cmd/picolsp
+  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build ./internal/...
 done
 """

@@ -173,8 +173,11 @@ are not built on guesses.
 
 ## Phase 1 — Pico-8 language front end
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-empirical probe results pending.
+**Status:** Implemented — front end, counters, token CLI, probe results, and
+flat/raw probe fixtures complete (full cart acceptance corpus and cart-aware
+benchmarks belong to Phase 2 assembly); see
+[`docs/specs/PHASE_1.md`](specs/PHASE_1.md) §11 for implementation record and
+probe/benchmark results.
 
 **Goal:** A reliable pure-Go Pico-8 lexer, lossless CST, error-tolerant parser,
 and exact token/character counters.
@@ -193,15 +196,16 @@ and exact token/character counters.
 - **CLI counting utility:** count code text (cart-aware output arrives with the
   cart model in Phase 2).
 - **Conformance and robustness assets:** golden counting fixtures with expected
-  counts recorded from real Pico-8 `INFO`, a parser-acceptance corpus of valid
-  carts, unit tests, Go fuzz targets for lexer/parser, and max-size-cart
-  benchmarks.
+  counts recorded from real Pico-8 `INFO`, parser-acceptance fixtures of valid
+  flat code plus minimal raw quirk probe carts, unit tests, Go fuzz targets
+  for lexer/parser, and max-size synthetic flat-input benchmarks.
 
 ### Exit criteria
 - Counts match all golden fixtures, including the tricky cases captured in the
   spec.
-- Valid corpus carts parse with zero syntax errors; malformed/partial inputs
-  never panic and still produce defined counts and useful errors.
+- Valid parser corpus fixtures parse with zero syntax errors (full cart
+  acceptance corpus is Phase 2 work); malformed/partial inputs never panic
+  and still produce defined counts and useful errors.
 - Fuzz targets run clean; lexer/parser/benchmarks are tracked.
 - Counting and parse APIs are documented and usable without LSP concerns.
 
@@ -268,18 +272,20 @@ and exact token/character counters.
   included files.
 
 ### Remaining open items
-- Empirical probe results to record in the quirk checklist/dialect/counting
-  specs: identifier case/glyph rules; remaining counting edge cases (effective
-  character limit 65,535 verified by `CHAR-001`); disputed token weights and
-  literal rules (compound assignments, exponent literals, sign/literal
-  spacing, incomplete tokens); number parsing edges (e.g. number-adjacent
-  identifiers); grammar acceptance of shorthand variants.
-- Finalized dialect grammar/construct list and the accept/reject fixture
-  matrix derived from those probes.
-- Concrete fixture selection (synthetic set + any permissively licensed real
-  carts) and oracle count captures.
-- CST/parser API shape, precedence table verification, and diagnostic message
-  details, settled in the Phase 1 spec/implementation.
+- All Phase 1 probe rows (`CHAR-002`..`CHAR-008`, `TOK-001`..`TOK-010`,
+  `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`) are
+  recorded in `quirks.md`; `CHAR-006` is deferred to Phase 2 include assembly.
+  Remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes.
+- Synthetic counting/parser acceptance, rejection/recovery golden fixtures, and
+  raw loader/identifier probe fixtures under `testdata/quirks/` are committed
+  and byte/slug-validated; a small curated set of permissively licensed real
+  flat `.lua` sources remains optional (external corpus runner is env-gated and
+  not in CI).
+- CST/parser APIs and invariants are implemented and documented in
+  `docs/specs/PHASE_1.md` §4/§11; the precedence table and diagnostic rules
+  are documented in `dialect.md`/§4.1 and §4.3 (message wording is finalized
+  in parser tests); external corpus/benchmark comparison continues as Phase 8
+  hardening.
 
 ---
 
@@ -588,9 +594,10 @@ signatures, and symbol navigation across a cart and its includes.
   displays.
 
 ### Remaining open items
-- Probe/fixture results needed by Phase 3 behavior: identifier case matching
-  rules (from Phase 1), API optional-arg defaults/return arity/accepted
-  argument shapes, callback names, string-method availability.
+- Probe/fixture results needed by Phase 3 behavior: API optional-arg
+  defaults/return arity/accepted argument shapes, callback names,
+  string-method availability (identifier case matching rules were resolved in
+  Phase 1: `ID-001`..`ID-004`).
 - Concrete catalog content and coverage: full list of 0.2.7 entries, category
   names, manifest schema, manual URL/anchor mapping, golden coverage
   checklist, original doc summaries, and optional example snippets.

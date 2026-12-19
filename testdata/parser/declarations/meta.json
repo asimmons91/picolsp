@@ -1,0 +1,25 @@
+{
+  "description": "Flat PICO-8 code exercising locals, functions/methods, tables, loops, repeat/do, calls, labels/goto (including inside functions), top-level varargs, and returns inside functions/blocks.",
+  "expected": {
+    "syntaxErrors": 0
+  },
+  "name": "declarations",
+  "notes": "Valid PICO-8 0.2.7 syntax; direct chunk-level return is rejected by PICO-8 so returns are inside functions/blocks; top-level chunk varargs, function-scoped goto/labels, and non-prefix assignment followed by parenthesized call statement (`a = 1\\n(f)()`) are accepted. Expected zero syntax-error diagnostics.",
+  "pico8": {
+    "build": "0.2.7",
+    "platform": "linux-amd64",
+    "version": "0.2.7"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "author": "PicoLSP contributors",
+    "license": "MIT",
+    "origin": "original",
+    "url": ""
+  },
+  "tags": [
+    "parser",
+    "phase1",
+    "acceptance"
+  ]
+}

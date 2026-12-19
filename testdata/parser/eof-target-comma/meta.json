@@ -1,0 +1,27 @@
+{
+  "description": "Assignment target list ending in a trailing comma at EOF, accepted by PICO-8 0.2.7.",
+  "expected": {
+    "syntaxErrors": 0
+  },
+  "name": "eof-target-comma",
+  "notes": "PICO-8 0.2.7 headless probes accept a,b, at EOF (also a, / a.b,c, / a[1],b,; table-driven tests cover all forms). Parser emits no syntax diagnostic.",
+  "pico8": {
+    "build": "0.2.7",
+    "platform": "linux-amd64",
+    "version": "0.2.7"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "author": "PicoLSP contributors",
+    "license": "MIT",
+    "origin": "original",
+    "url": ""
+  },
+  "tags": [
+    "parser",
+    "phase1",
+    "acceptance",
+    "probe",
+    "incomplete"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "description": "PICO-8 0.2.7 rejected syntax constructs: keyword case, exponent/malformed numeric literals, unary-only operators, assignment/postfix targets, return/break placement, duplicate labels, invalid/multiline ? placement and trailing comma, shorthand condition/elseif/line-boundary/empty-delimiter edge cases, vararg misuse outside vararg functions, repeat-body goto scope, malformed labels/goto names, and local trailing comma before =.",
+  "expected": {
+    "syntaxErrors": 96
+  },
+  "name": "rejected",
+  "notes": "Each construct was probed against PICO-8 0.2.7 headless execution and rejected; diagnostics.golden.json records stable code/severity/spans (messages not golden).",
+  "pico8": {
+    "build": "0.2.7",
+    "platform": "linux-amd64",
+    "version": "0.2.7"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "author": "PicoLSP contributors",
+    "license": "MIT",
+    "origin": "original",
+    "url": ""
+  },
+  "tags": [
+    "parser",
+    "phase1",
+    "rejection",
+    "probe"
+  ]
+}

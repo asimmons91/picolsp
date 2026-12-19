@@ -1,0 +1,2 @@
+# Raw fixture bytes (including CR/CRLF/NUL/trailing newline/high bytes) must be preserved and may contain intentional trailing whitespace.
+testdata/** -text -whitespace
