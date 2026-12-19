@@ -1,0 +1,356 @@
+package luacats
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+// DocLine is one `---` documentation comment line.
+type DocLine struct {
+	Raw       string // full comment token text, e.g. "--- text"
+	Text      string // text after `---` (one optional leading space removed)
+	RawStart  int    // flat offset of Raw
+	RawEnd    int
+	TextStart int // flat offset of Text
+}
+
+// DocTag is one parsed `---@name args` annotation line.
+type DocTag struct {
+	Name       string // without '@'
+	Args       string
+	Raw        string // original line text (after ---)
+	Line       int    // index in DocBlock.Lines, or -1 when parsed standalone
+	Offset     int    // flat offset of '@'
+	ArgsOffset int    // flat offset of Args
+}
+
+// DocBlock is a contiguous block of `---` doc comments.
+type DocBlock struct {
+	Lines []DocLine
+	Tags  []DocTag
+	Prose []string
+	Raw   string
+	Span  source.Span
+}
+
+// NewDocLine builds a DocLine from a raw lexer line-comment token.
+func NewDocLine(raw string, start int) DocLine {
+	text := raw
+	offset := 0
+	if strings.HasPrefix(text, "---") {
+		text = text[3:]
+		offset = 3
+	} else if strings.HasPrefix(text, "--") {
+		text = text[2:]
+		offset = 2
+	}
+	if strings.HasPrefix(text, " ") {
+		text = text[1:]
+		offset++
+	}
+	return DocLine{
+		Raw: raw, Text: text,
+		RawStart: start, RawEnd: start + len(raw),
+		TextStart: start + offset,
+	}
+}
+
+// ParseDocText parses one standalone doc-comment line block from raw lines.
+func ParseDocText(lines []string, span source.Span) *DocBlock {
+	dl := make([]DocLine, 0, len(lines))
+	for _, line := range lines {
+		dl = append(dl, NewDocLine(line, 0))
+	}
+	return ParseDocLines(dl, span)
+}
+
+// ParseDocLines parses a contiguous block of doc-comment lines.
+func ParseDocLines(lines []DocLine, span source.Span) *DocBlock {
+	b := &DocBlock{Lines: append([]DocLine(nil), lines...), Span: span}
+	rawLines := make([]string, 0, len(lines))
+	for i, line := range lines {
+		rawLines = append(rawLines, line.Raw)
+		text := line.Text
+		trimmedLeft := strings.TrimLeft(text, " \t")
+		if strings.HasPrefix(trimmedLeft, "@") {
+			atIdx := len(text) - len(trimmedLeft)
+			nameStart := atIdx + 1
+			for nameStart < len(text) && (text[nameStart] == ' ' || text[nameStart] == '\t') {
+				nameStart++
+			}
+			nameEnd := nameStart
+			for nameEnd < len(text) && text[nameEnd] != ' ' && text[nameEnd] != '\t' {
+				nameEnd++
+			}
+			name := text[nameStart:nameEnd]
+			argsStart := nameEnd
+			for argsStart < len(text) && (text[argsStart] == ' ' || text[argsStart] == '\t') {
+				argsStart++
+			}
+			args := strings.TrimRight(text[argsStart:], " \t")
+			b.Tags = append(b.Tags, DocTag{
+				Name: name, Args: args, Raw: text, Line: i,
+				Offset:     line.TextStart + atIdx,
+				ArgsOffset: line.TextStart + argsStart,
+			})
+			continue
+		}
+		b.Prose = append(b.Prose, strings.TrimSpace(text))
+	}
+	b.Raw = strings.Join(rawLines, "\n")
+	return b
+}
+
+// Summary returns the prose text joined into a single paragraph.
+func (b *DocBlock) Summary() string {
+	if b == nil {
+		return ""
+	}
+	var parts []string
+	for _, p := range b.Prose {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// Tag returns the first tag with the given name.
+func (b *DocBlock) Tag(name string) (DocTag, bool) {
+	if b == nil {
+		return DocTag{}, false
+	}
+	for _, tag := range b.Tags {
+		if tag.Name == name {
+			return tag, true
+		}
+	}
+	return DocTag{}, false
+}
+
+// TagsNamed returns all tags with the given name in order.
+func (b *DocBlock) TagsNamed(name string) []DocTag {
+	if b == nil {
+		return nil
+	}
+	var out []DocTag
+	for _, tag := range b.Tags {
+		if tag.Name == name {
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
+// ParamAnnotation is a parsed @param tag.
+type ParamAnnotation struct {
+	Name        string
+	Optional    bool
+	Vararg      bool
+	Type        *TypeExpr
+	TypeText    string
+	Description string
+}
+
+// ReturnAnnotation is a parsed @return tag.
+type ReturnAnnotation struct {
+	Type        *TypeExpr
+	TypeText    string
+	Description string
+	Variadic    bool
+}
+
+// FieldAnnotation is a parsed @field tag.
+type FieldAnnotation struct {
+	Name        string
+	Optional    bool
+	Type        *TypeExpr
+	TypeText    string
+	Description string
+}
+
+// ClassAnnotation is a parsed @class tag.
+type ClassAnnotation struct {
+	Name   string
+	Parent string
+}
+
+// AliasAnnotation is a parsed @alias tag.
+type AliasAnnotation struct {
+	Name     string
+	Type     *TypeExpr
+	TypeText string
+}
+
+// EnumAnnotation is a parsed @enum tag.
+type EnumAnnotation struct {
+	Name string
+}
+
+// ParseParamTag parses `name[?] type [description]` (also accepts `[name]`).
+func ParseParamTag(tag DocTag) (ParamAnnotation, error) {
+	name, optional, rest, err := parseNameAndRest(tag.Args)
+	if err != nil {
+		return ParamAnnotation{}, fmt.Errorf("@param: %w", err)
+	}
+	typ, desc, err := ParseTypePrefix(rest)
+	if err != nil {
+		return ParamAnnotation{}, fmt.Errorf("@param %s: %w", name, err)
+	}
+	return ParamAnnotation{
+		Name: name, Optional: optional, Vararg: name == "...",
+		Type: typ, TypeText: typ.Raw, Description: desc,
+	}, nil
+}
+
+// ParseReturnTag parses `type [description]` (a leading `...` marks variadic).
+func ParseReturnTag(tag DocTag) (ReturnAnnotation, error) {
+	args := strings.TrimSpace(tag.Args)
+	variadic := false
+	if strings.HasPrefix(args, "...") {
+		variadic = true
+		args = strings.TrimSpace(strings.TrimPrefix(args, "..."))
+	}
+	typ, desc, err := ParseTypePrefix(args)
+	if err != nil {
+		return ReturnAnnotation{}, fmt.Errorf("@return: %w", err)
+	}
+	return ReturnAnnotation{Type: typ, TypeText: typ.Raw, Description: desc, Variadic: variadic}, nil
+}
+
+// ParseFieldTag parses `[visibility] name[?] type [description]`.
+func ParseFieldTag(tag DocTag) (FieldAnnotation, error) {
+	args := strings.TrimSpace(tag.Args)
+	// Visibility tags are deferred in Phase 3/4, but tolerate the common
+	// LuaLS prefixes when present.
+	if sp := strings.IndexAny(args, " \t"); sp > 0 {
+		first := args[:sp]
+		switch first {
+		case "public", "private", "protected", "package":
+			args = strings.TrimSpace(args[sp:])
+		}
+	}
+	name, optional, rest, err := parseNameAndRest(args)
+	if err != nil {
+		return FieldAnnotation{}, fmt.Errorf("@field: %w", err)
+	}
+	typ, desc, err := ParseTypePrefix(rest)
+	if err != nil {
+		return FieldAnnotation{}, fmt.Errorf("@field %s: %w", name, err)
+	}
+	return FieldAnnotation{Name: name, Optional: optional, Type: typ, TypeText: typ.Raw, Description: desc}, nil
+}
+
+// ParseClassTag parses `Name[: Parent]`.
+func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
+	args := strings.TrimSpace(tag.Args)
+	if args == "" {
+		return ClassAnnotation{}, fmt.Errorf("@class: missing class name")
+	}
+	// Drop generic parameters if present; they are parsed by Phase 4.
+	head := args
+	if idx := strings.IndexAny(head, " \t<"); idx >= 0 {
+		head = head[:idx]
+	}
+	name, parent := head, ""
+	if idx := strings.Index(head, ":"); idx >= 0 {
+		name = head[:idx]
+		parent = head[idx+1:]
+	}
+	name = strings.TrimSpace(name)
+	parent = strings.TrimSpace(parent)
+	if name == "" {
+		return ClassAnnotation{}, fmt.Errorf("@class: missing class name")
+	}
+	return ClassAnnotation{Name: name, Parent: parent}, nil
+}
+
+// ParseAliasTag parses `Name Type`.
+func ParseAliasTag(tag DocTag) (AliasAnnotation, error) {
+	args := strings.TrimSpace(tag.Args)
+	if args == "" {
+		return AliasAnnotation{}, fmt.Errorf("@alias: missing alias name")
+	}
+	sp := strings.IndexAny(args, " \t")
+	if sp < 0 {
+		return AliasAnnotation{}, fmt.Errorf("@alias %s: missing type", args)
+	}
+	name := args[:sp]
+	rest := strings.TrimSpace(args[sp:])
+	typ, err := ParseType(rest)
+	if err != nil {
+		return AliasAnnotation{}, fmt.Errorf("@alias %s: %w", name, err)
+	}
+	return AliasAnnotation{Name: name, Type: typ, TypeText: typ.Raw}, nil
+}
+
+// ParseEnumTag parses `Name[ Type]`.
+func ParseEnumTag(tag DocTag) (EnumAnnotation, error) {
+	args := strings.TrimSpace(tag.Args)
+	if args == "" {
+		return EnumAnnotation{}, fmt.Errorf("@enum: missing enum name")
+	}
+	name := args
+	if sp := strings.IndexAny(args, " \t"); sp >= 0 {
+		name = args[:sp]
+	}
+	return EnumAnnotation{Name: name}, nil
+}
+
+// ParseOverloadTag parses a `fun(...): ...` function type.
+func ParseOverloadTag(tag DocTag) (*TypeExpr, error) {
+	typ, err := ParseType(tag.Args)
+	if err != nil {
+		return nil, fmt.Errorf("@overload: %w", err)
+	}
+	if typ.Kind != TypeFunction {
+		return nil, fmt.Errorf("@overload: expected function type, got %s", typ.Kind)
+	}
+	return typ, nil
+}
+
+// ParseTypeTag parses a @type expression.
+func ParseTypeTag(tag DocTag) (*TypeExpr, error) {
+	typ, rest, err := ParseTypePrefix(tag.Args)
+	if err != nil {
+		return nil, fmt.Errorf("@type: %w", err)
+	}
+	if rest != "" {
+		return nil, fmt.Errorf("@type: unexpected trailing text %q", rest)
+	}
+	return typ, nil
+}
+
+func parseNameAndRest(args string) (name string, optional bool, rest string, err error) {
+	s := strings.TrimSpace(args)
+	if s == "" {
+		return "", false, "", fmt.Errorf("missing name")
+	}
+	if s[0] == '[' {
+		close := strings.IndexByte(s, ']')
+		if close < 0 {
+			return "", false, "", fmt.Errorf("unterminated optional parameter name")
+		}
+		name = strings.TrimSpace(s[1:close])
+		optional = true
+		rest = strings.TrimSpace(s[close+1:])
+	} else {
+		sp := strings.IndexAny(s, " \t")
+		if sp < 0 {
+			return "", false, "", fmt.Errorf("missing type after name %q", s)
+		}
+		name = s[:sp]
+		rest = strings.TrimSpace(s[sp:])
+	}
+	if strings.HasSuffix(name, "?") {
+		optional = true
+		name = strings.TrimSuffix(name, "?")
+	}
+	if name == "" {
+		return "", false, "", fmt.Errorf("missing name")
+	}
+	return name, optional, rest, nil
+}

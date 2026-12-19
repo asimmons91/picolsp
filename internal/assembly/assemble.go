@@ -20,6 +20,7 @@ type builder struct {
 	diagnostics  []OriginDiagnostic
 	sources      map[string][]byte
 	suppressed   []source.Span
+	includes     []IncludeInfo
 	rootDir      string
 }
 
@@ -74,6 +75,7 @@ func Assemble(root Root, resolver Resolver) *Assembled {
 		Text: append([]byte(nil), b.flat...), Map: m,
 		Contributors:          append([]Contributor(nil), b.contributors...),
 		Diagnostics:           append([]OriginDiagnostic(nil), b.diagnostics...),
+		Includes:              append([]IncludeInfo(nil), b.includes...),
 		Sources:               b.sources,
 		SuppressedSyntaxSpans: append([]source.Span(nil), b.suppressed...),
 	}
@@ -311,8 +313,9 @@ func (b *builder) assembleRootText(nt normText, originURI string, keyOverride Co
 	for _, site := range sites {
 		appendRootRange(cursor, site.LineStart)
 		lineSpan := originSpanForNormRange(nt.origins, site.LineStart, site.ContentEnd)
+		filenameSpan := originSpanForNormRange(nt.origins, site.FilenameStart, site.FilenameEnd)
 		key := rootKeyAt(site.LineStart)
-		b.processDirective(site, lineSpan, key)
+		b.processDirective(site, lineSpan, filenameSpan, key)
 		cursor = site.LineEnd
 	}
 	appendRootRange(cursor, len(nt.data))
@@ -394,7 +397,7 @@ func parseIncludeTarget(filename string) includeTarget {
 	return t
 }
 
-func (b *builder) processDirective(site DirectiveSite, lineSpan source.Span, rootKey ContributorKey) {
+func (b *builder) processDirective(site DirectiveSite, lineSpan, filenameSpan source.Span, rootKey ContributorKey) {
 	target := parseIncludeTarget(site.Filename)
 	failedReplacement := func(p8Style bool) {
 		if !p8Style {
@@ -451,9 +454,34 @@ func (b *builder) processDirective(site DirectiveSite, lineSpan source.Span, roo
 		}
 	}
 	if target.isP8 {
+		before := len(b.includes)
 		b.includeP8(site, lineSpan, target, targetPath, uri, label, data)
+		if len(b.includes) == before {
+			model := cart.Parse(data)
+			info := IncludeInfo{DirectiveSpan: lineSpan, FilenameSpan: filenameSpan, TargetURI: uri}
+			if model.HasLua() {
+				idx := 0
+				if target.hasTab {
+					if n, err := strconv.Atoi(target.tabSuffix); err == nil {
+						idx = n
+					}
+				}
+				if idx >= 0 && idx < len(model.Tabs) {
+					info.TargetSpan = model.Tabs[idx].AnchorSpan
+					info.HasTarget = true
+				} else if len(model.CodeRegions) > 0 {
+					info.TargetSpan = model.CodeRegions[0].DelimiterSpan
+					info.HasTarget = true
+				}
+			}
+			b.includes = append(b.includes, info)
+		}
 		return
 	}
+	b.includes = append(b.includes, IncludeInfo{
+		DirectiveSpan: lineSpan, FilenameSpan: filenameSpan,
+		TargetURI: uri, TargetSpan: source.Span{}, HasTarget: true,
+	})
 	b.includePlain(site, lineSpan, targetPath, uri, label, data)
 }
 

@@ -93,6 +93,9 @@ func Analyze(root assembly.Root, resolver assembly.Resolver, cfg config.Config) 
 			u.addBudgetDiagnostics()
 		}
 	}
+	if u.Tree != nil {
+		u.Symbols = buildSymbolIndex(u)
+	}
 	// Sort diagnostics deterministically by URI, span, code, message.
 	sort.SliceStable(u.Diagnostics, func(i, j int) bool {
 		a, b := u.Diagnostics[i], u.Diagnostics[j]

@@ -1,0 +1,396 @@
+package analysis
+
+import (
+	"github.com/asimmons91/picolsp/internal/catalog"
+	"github.com/asimmons91/picolsp/internal/luacats"
+	"github.com/asimmons91/picolsp/internal/parser"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+// BindingKind classifies a symbol binding.
+type BindingKind string
+
+const (
+	BindLocal           BindingKind = "local"
+	BindParameter       BindingKind = "parameter"
+	BindLoopVariable    BindingKind = "loop-variable"
+	BindGlobal          BindingKind = "global"
+	BindFunction        BindingKind = "function"
+	BindTableMember     BindingKind = "table-member"
+	BindMethod          BindingKind = "method"
+	BindTypeName        BindingKind = "type-name"
+	BindAnnotationParam BindingKind = "annotation-param"
+)
+
+// SourceLocation is an origin-mapped location in a source document.
+type SourceLocation struct {
+	URI  string
+	Span source.Span
+}
+
+// MemberSet is the statically collected member table for a table-like binding.
+type MemberSet struct {
+	Known   bool
+	Members map[string]*Binding
+}
+
+// Scope is a lexical scope over the assembled flat program.
+type Scope struct {
+	ID       int
+	Parent   *Scope
+	Span     source.Span
+	Depth    int
+	Bindings []*Binding
+	Children []*Scope
+}
+
+// OutlineDecl records outline metadata for a binding.
+type OutlineDecl struct {
+	Kind          string // optional override: class,type,enum,enum-member,field,function,method,variable
+	FullSpan      source.Span
+	SelectionSpan source.Span
+	ParentFunc    *Binding
+	ParentOwner   *Binding
+	AllowTopLevel bool
+}
+
+// Binding is one lexical/global/member/type symbol binding.
+type Binding struct {
+	ID              int
+	Kind            BindingKind
+	Name            string
+	QualifiedName   string
+	NameSpan        source.Span // flat
+	FullSpan        source.Span // flat
+	Scope           *Scope
+	DefinitionSites []SourceLocation
+	MemberSet       *MemberSet
+	Doc             *luacats.DocBlock
+	Builtin         *catalog.Entry
+	Owner           *Binding
+	Outline         *OutlineDecl
+	VisibleFrom     int
+	IsLocal         bool
+	IsGlobal        bool
+	IsFunction      bool
+	IsMethod        bool
+	IsType          bool
+	TypeTag         string // class, alias, enum
+	Params          []string
+	Vararg          bool
+	TypeAnnotation  string
+	StringAnnotated bool
+	StringValue     bool
+	ImplicitSelf    bool
+	DeclSnippet     string
+	Order           int
+}
+
+// RefKind classifies a reference occurrence.
+type RefKind int
+
+const (
+	RefName RefKind = iota
+	RefField
+	RefMethod
+	RefType
+)
+
+// Ref is a resolved reference occurrence in the assembled flat buffer.
+type Ref struct {
+	FlatSpan source.Span
+	Name     string
+	Kind     RefKind
+	Binding  *Binding
+	Builtin  *catalog.Entry
+	InDoc    bool
+}
+
+// OutlineSymbol is one document-summary node in flat/origin coordinates.
+type OutlineSymbol struct {
+	Name      string
+	Detail    string
+	Kind      string // function, method, variable, field, class, type, enum, enum-member
+	URI       string
+	FullSpan  source.Span // origin
+	Selection source.Span // origin
+	FlatStart int
+	Children  []*OutlineSymbol
+	Binding   *Binding
+	Order     int
+}
+
+// SymbolIndex is the immutable symbol analysis over one Unit.
+type SymbolIndex struct {
+	Unit      *Unit
+	RootScope *Scope
+	Scopes    []*Scope
+	Globals   map[string]*Binding
+	Types     map[string]*Binding
+	Bindings  []*Binding
+	Refs      []Ref
+	Outline   []*OutlineSymbol
+}
+
+// CompletionItem is an LSP-neutral completion candidate.
+type CompletionItem struct {
+	Label            string
+	Kind             string // function, method, variable, field, keyword, snippet, constant
+	Detail           string
+	Documentation    string
+	SortText         string
+	FilterText       string
+	InsertText       string
+	InsertTextFormat string // "plaintext" or "snippet"
+	Deprecated       bool
+	ReplaceURI       string
+	ReplaceSpan      source.Span
+}
+
+// CompletionResult is the result of a completion query.
+type CompletionResult struct {
+	IsIncomplete bool
+	Items        []CompletionItem
+}
+
+// HoverResult is a symbol hover result in origin coordinates.
+type HoverResult struct {
+	Markdown string
+	URI      string
+	Span     source.Span
+	HasRange bool
+}
+
+// SignatureParam is one signature-help parameter.
+type SignatureParam struct {
+	Label         string
+	Documentation string
+}
+
+// SignatureInfo is one signature-help signature.
+type SignatureInfo struct {
+	Label         string
+	Documentation string
+	Parameters    []SignatureParam
+}
+
+// SignatureHelpResult is a signature-help response.
+type SignatureHelpResult struct {
+	Signatures      []SignatureInfo
+	ActiveSignature int
+	ActiveParameter int
+}
+
+// DocumentSymbol is an LSP-neutral hierarchical document symbol.
+type DocumentSymbol struct {
+	Name           string
+	Detail         string
+	Kind           string
+	URI            string
+	Range          source.Span
+	SelectionRange source.Span
+	Children       []DocumentSymbol
+}
+
+// pendingRef is a reference awaiting final resolution after all bindings are
+// known.
+type pendingRefKind int
+
+const (
+	pName pendingRefKind = iota
+	pField
+	pMethod
+	pType
+	pDirect
+)
+
+type pendingRef struct {
+	kind     pendingRefKind
+	flatSpan source.Span
+	name     string
+	scope    *Scope
+	baseNode *parser.Node
+	atOffset int
+	binding  *Binding
+	builtin  *catalog.Entry
+	inDoc    bool
+}
+
+type builder struct {
+	u           *Unit
+	idx         *SymbolIndex
+	catalog     *catalog.Catalog
+	flat        []byte
+	tree        *parser.Tree
+	attachedDoc map[int]*luacats.DocBlock
+	pending     []pendingRef
+	nextScopeID int
+	nextBindID  int
+	nextOrder   int
+}
+
+func (b *builder) addScope(parent *Scope, span source.Span) *Scope {
+	s := &Scope{ID: b.nextScopeID, Parent: parent, Span: span}
+	b.nextScopeID++
+	if parent != nil {
+		s.Depth = parent.Depth + 1
+		parent.Children = append(parent.Children, s)
+	}
+	if s.Span.End < s.Span.Start {
+		s.Span.End = s.Span.Start
+	}
+	b.idx.Scopes = append(b.idx.Scopes, s)
+	return s
+}
+
+func (b *builder) locForFlatSpan(span source.Span) (SourceLocation, bool) {
+	if b.u.Assembled == nil || b.u.Assembled.Map == nil {
+		return SourceLocation{}, false
+	}
+	uri, sp, ok := b.u.Assembled.Map.MapSpan(span)
+	if !ok || uri == "" {
+		return SourceLocation{}, false
+	}
+	return SourceLocation{URI: uri, Span: sp}, true
+}
+
+func (b *builder) addDefinitionSite(bind *Binding, flatSpan source.Span) {
+	if bind == nil || flatSpan.Start == flatSpan.End {
+		return
+	}
+	loc, ok := b.locForFlatSpan(flatSpan)
+	if !ok {
+		return
+	}
+	// Duplicate expansion sites (for example repeated #includes) and repeated
+	// global assignments are deduplicated by definition queries; appending
+	// keeps analysis linear for carts with many assignment statements.
+	bind.DefinitionSites = append(bind.DefinitionSites, loc)
+}
+
+func (b *builder) newBinding(scope *Scope, kind BindingKind, name string, nameSpan, fullSpan source.Span) *Binding {
+	bind := &Binding{
+		ID: b.nextBindID, Kind: kind, Name: name, NameSpan: nameSpan,
+		FullSpan: fullSpan, Scope: scope, VisibleFrom: -1, Order: b.nextOrder,
+	}
+	b.nextBindID++
+	b.nextOrder++
+	b.idx.Bindings = append(b.idx.Bindings, bind)
+	if scope != nil {
+		scope.Bindings = append(scope.Bindings, bind)
+		if bind.VisibleFrom < 0 {
+			bind.VisibleFrom = bind.NameSpan.End
+		}
+	}
+	if nameSpan.Start != nameSpan.End {
+		b.addDefinitionSite(bind, nameSpan)
+	}
+	return bind
+}
+
+func (b *builder) memberSetFor(bind *Binding) *MemberSet {
+	if bind.MemberSet == nil {
+		bind.MemberSet = &MemberSet{Known: true, Members: map[string]*Binding{}}
+	}
+	if bind.MemberSet.Members == nil {
+		bind.MemberSet.Members = map[string]*Binding{}
+	}
+	bind.MemberSet.Known = true
+	return bind.MemberSet
+}
+
+func (b *builder) ensureGlobal(name string) *Binding {
+	if bind, ok := b.idx.Globals[name]; ok {
+		return bind
+	}
+	bind := &Binding{Kind: BindGlobal, Name: name, IsGlobal: true, VisibleFrom: -1, ID: b.nextBindID, Order: b.nextOrder}
+	b.nextBindID++
+	b.nextOrder++
+	b.idx.Bindings = append(b.idx.Bindings, bind)
+	b.idx.Globals[name] = bind
+	return bind
+}
+
+func (b *builder) ensureGlobalForMemberBase(name string, baseSpan source.Span) *Binding {
+	if bind, ok := b.idx.Globals[name]; ok {
+		return bind
+	}
+	// Do not fabricate a user global that shadows a catalog built-in.
+	if e := b.catalog.Lookup(name); e != nil && (e.Kind == catalog.KindFunction || e.Kind == catalog.KindCallback) {
+		return nil
+	}
+	bind := b.ensureGlobal(name)
+	if baseSpan.Start != baseSpan.End {
+		b.addDefinitionSite(bind, baseSpan)
+	}
+	return bind
+}
+
+func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan source.Span, kind BindingKind, doc *luacats.DocBlock, allowTop bool) *Binding {
+	if owner == nil {
+		return nil
+	}
+	ms := b.memberSetFor(owner)
+	if existing, ok := ms.Members[name]; ok {
+		if nameSpan.Start != nameSpan.End {
+			b.addDefinitionSite(existing, nameSpan)
+		}
+		if kindPriority(kind) > kindPriority(existing.Kind) {
+			existing.Kind = kind
+		}
+		if existing.Doc == nil && doc != nil {
+			existing.Doc = doc
+		}
+		if existing.FullSpan.Start == existing.FullSpan.End && fullSpan.Start != fullSpan.End {
+			existing.FullSpan = fullSpan
+		}
+		if existing.Outline == nil && allowTop {
+			existing.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: allowTop}
+		}
+		if existing.QualifiedName == "" {
+			existing.QualifiedName = qualifiedMemberName(owner, name)
+		}
+		return existing
+	}
+	member := &Binding{
+		Kind: kind, Name: name, QualifiedName: qualifiedMemberName(owner, name),
+		NameSpan: nameSpan, FullSpan: fullSpan, Owner: owner, Doc: doc,
+		VisibleFrom: -1, ID: b.nextBindID, Order: b.nextOrder,
+	}
+	b.nextBindID++
+	b.nextOrder++
+	b.idx.Bindings = append(b.idx.Bindings, member)
+	ms.Members[name] = member
+	if nameSpan.Start != nameSpan.End {
+		b.addDefinitionSite(member, nameSpan)
+	}
+	if owner.IsType {
+		member.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: true}
+	} else if allowTop || owner.Outline != nil {
+		member.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: allowTop}
+	}
+	return member
+}
+
+func qualifiedMemberName(owner *Binding, name string) string {
+	if owner == nil {
+		return name
+	}
+	if owner.QualifiedName != "" {
+		return owner.QualifiedName + "." + name
+	}
+	return owner.Name + "." + name
+}
+
+func kindPriority(k BindingKind) int {
+	switch k {
+	case BindMethod:
+		return 4
+	case BindFunction:
+		return 3
+	case BindTableMember:
+		return 2
+	default:
+		return 1
+	}
+}

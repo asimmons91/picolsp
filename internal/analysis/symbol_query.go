@@ -1,0 +1,1391 @@
+package analysis
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/asimmons91/picolsp/internal/cart"
+	"github.com/asimmons91/picolsp/internal/catalog"
+	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/luacats"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+func (u *Unit) flatOffsetsForOrigin(uri string, offset int) []int {
+	if u == nil || u.Assembled == nil || u.Assembled.Map == nil {
+		return nil
+	}
+	m := u.Assembled.Map
+	if pts := m.OriginToFlat(uri, offset); len(pts) > 0 {
+		out := make([]int, 0, len(pts))
+		for _, p := range pts {
+			out = append(out, p.Offset)
+		}
+		return out
+	}
+	segs := m.SegmentsForOrigin(uri)
+	if len(segs) == 0 {
+		return nil
+	}
+	// CRLF/NUL normalization and final-newline stripping can leave small gaps
+	// in origin coverage. Map a cursor at EOF or a dropped byte to the nearest
+	// segment boundary.
+	var nearest *int
+	for i := range segs {
+		seg := &segs[i]
+		if offset >= seg.OriginStart && offset <= seg.OriginEnd {
+			off := seg.FlatStart + (offset - seg.OriginStart)
+			return []int{off}
+		}
+		if offset > seg.OriginEnd && offset <= seg.OriginEnd+2 {
+			off := seg.FlatEnd
+			nearest = &off
+		}
+	}
+	if nearest != nil {
+		return []int{*nearest}
+	}
+	return nil
+}
+
+func (u *Unit) originSpanForFlat(flat source.Span) (string, source.Span, bool) {
+	if u == nil || u.Assembled == nil || u.Assembled.Map == nil {
+		return "", source.Span{}, false
+	}
+	return u.Assembled.Map.MapSpan(flat)
+}
+
+// CompleteAt computes Phase 3 completions for an origin document position.
+func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
+	empty := &CompletionResult{IsIncomplete: false, Items: []CompletionItem{}}
+	if u == nil || u.Symbols == nil {
+		return empty
+	}
+	flatOffsets := u.flatOffsetsForOrigin(uri, offset)
+	if len(flatOffsets) == 0 {
+		return empty
+	}
+	for _, flatOff := range flatOffsets {
+		res := u.Symbols.completeAt(flatOff, uri, offset)
+		if len(res.Items) > 0 {
+			return res
+		}
+		empty = res
+	}
+	return empty
+}
+
+func (idx *SymbolIndex) completeAt(flatOffset int, uri string, originOffset int) *CompletionResult {
+	res := &CompletionResult{IsIncomplete: false, Items: []CompletionItem{}}
+	if idx == nil || idx.Unit == nil {
+		return res
+	}
+	flat := idx.Unit.Assembled.Text
+	if flatOffset < 0 || flatOffset > len(flat) {
+		return res
+	}
+	if codeSuppressedAt(flat, idx.Unit.Tree.Tokens, flatOffset) {
+		return res
+	}
+	prefixStart := flatOffset
+	for prefixStart > 0 && isIdentifierByte(flat[prefixStart-1]) {
+		prefixStart--
+	}
+	prefix := string(flat[prefixStart:flatOffset])
+	triggerPos := prefixStart - 1
+	isMember := false
+	triggerChar := byte(0)
+	if triggerPos >= 0 {
+		c := flat[triggerPos]
+		if c == '.' || c == ':' {
+			if !(triggerPos > 0 && flat[triggerPos-1] == c) {
+				isMember = true
+				triggerChar = c
+			}
+		}
+	}
+	replaceURI, replaceSpan, ok := idx.Unit.originSpanForFlat(source.Span{Start: prefixStart, End: flatOffset})
+	if !ok || replaceURI == "" {
+		replaceURI = uri
+		replaceSpan = source.Span{Start: originOffset, End: originOffset}
+	}
+	if isMember {
+		items := idx.memberCompletions(flat, triggerPos, triggerChar, prefix, replaceURI, replaceSpan)
+		sortCompletionItems(items)
+		res.Items = items
+		return res
+	}
+	items := idx.nameCompletions(flatOffset, prefix, replaceURI, replaceSpan)
+	sortCompletionItems(items)
+	res.Items = items
+	return res
+}
+
+func codeSuppressedAt(flat []byte, tokens []lexer.Token, offset int) bool {
+	if offset < 0 || offset > len(flat) {
+		return true
+	}
+	tok := tokenContaining(tokens, offset)
+	if tok != nil {
+		switch tok.Kind {
+		case lexer.TokenLineComment, lexer.TokenLongComment, lexer.TokenString, lexer.TokenLongString, lexer.TokenNumber:
+			return true
+		}
+	}
+	if offset > 0 {
+		prev := tokenContaining(tokens, offset-1)
+		if prev != nil && prev.Kind == lexer.TokenLineComment && offset == prev.Span.End {
+			return true
+		}
+	}
+	return false
+}
+
+func tokenContaining(tokens []lexer.Token, offset int) *lexer.Token {
+	if offset < 0 || len(tokens) == 0 {
+		return nil
+	}
+	i := sort.Search(len(tokens), func(i int) bool { return tokens[i].Span.End > offset })
+	if i >= len(tokens) {
+		return nil
+	}
+	if tokens[i].Span.Start <= offset && offset < tokens[i].Span.End {
+		return &tokens[i]
+	}
+	return nil
+}
+
+func isIdentifierByte(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		(c >= '0' && c <= '9') || c >= 0x80
+}
+
+func (idx *SymbolIndex) nameCompletions(flatOffset int, prefix, replaceURI string, replaceSpan source.Span) []CompletionItem {
+	cat := catalog.Default()
+	scope := idx.scopeAtOffset(flatOffset)
+	visibleLocals := idx.visibleLocals(scope, flatOffset)
+	nameTaken := map[string]bool{}
+	var items []CompletionItem
+	for name, bind := range visibleLocals {
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		nameTaken[name] = true
+		items = append(items, idx.userCompletionItem(bind, name, 1, replaceURI, replaceSpan))
+	}
+	// Cart globals (including forward declarations), excluding local shadows.
+	for name, bind := range idx.Globals {
+		if nameTaken[name] || !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		nameTaken[name] = true
+		items = append(items, idx.userCompletionItem(bind, name, 3, replaceURI, replaceSpan))
+	}
+	// Built-in API functions and callbacks, excluding user shadows.
+	for _, e := range cat.RuntimeEntries() {
+		if nameTaken[e.Name] || !strings.HasPrefix(e.Name, prefix) {
+			continue
+		}
+		nameTaken[e.Name] = true
+		items = append(items, apiCompletionItem(e, 4, replaceURI, replaceSpan))
+	}
+	for _, kw := range lexer.Keywords() {
+		if !strings.HasPrefix(kw, prefix) {
+			continue
+		}
+		items = append(items, CompletionItem{
+			Label: kw, Kind: "keyword", SortText: "5:" + kw, FilterText: kw,
+			InsertText: kw, InsertTextFormat: "plaintext",
+			ReplaceURI: replaceURI, ReplaceSpan: replaceSpan,
+		})
+	}
+	for _, sn := range curatedSnippets() {
+		match := strings.HasPrefix(sn.Label, prefix) ||
+			(sn.FilterText != "" && strings.HasPrefix(sn.FilterText, prefix))
+		if !match {
+			continue
+		}
+		items = append(items, CompletionItem{
+			Label: sn.Label, Kind: "snippet", Detail: sn.Detail, Documentation: sn.Documentation,
+			SortText: "6:" + strings.ToLower(sn.Label) + ":" + sn.Label,
+			FilterText: func() string {
+				if sn.FilterText != "" {
+					return sn.FilterText
+				}
+				return sn.Label
+			}(),
+			InsertText: sn.InsertText, InsertTextFormat: "snippet",
+			ReplaceURI: replaceURI, ReplaceSpan: replaceSpan,
+		})
+	}
+	return items
+}
+
+func (idx *SymbolIndex) visibleLocals(scope *Scope, offset int) map[string]*Binding {
+	out := map[string]*Binding{}
+	if scope == nil {
+		return out
+	}
+	for s := scope; s != nil; s = s.Parent {
+		// Latest visible binding in the same scope wins.
+		localBest := map[string]*Binding{}
+		for _, bind := range s.Bindings {
+			if !bind.IsLocal || bind.ImplicitSelf || bind.VisibleFrom < 0 || bind.VisibleFrom > offset {
+				continue
+			}
+			if prev := localBest[bind.Name]; prev == nil || bind.Order > prev.Order {
+				localBest[bind.Name] = bind
+			}
+		}
+		for name, bind := range localBest {
+			if _, exists := out[name]; !exists {
+				out[name] = bind
+			}
+		}
+	}
+	return out
+}
+
+func (idx *SymbolIndex) userCompletionItem(bind *Binding, name string, group int, replaceURI string, replaceSpan source.Span) CompletionItem {
+	kind := "variable"
+	if bind.IsMethod {
+		kind = "method"
+	} else if bind.IsFunction {
+		kind = "function"
+	} else if bind.Kind == BindTableMember {
+		kind = "field"
+	}
+	sortText := fmt.Sprintf("%d:%s:%s", group, strings.ToLower(name), name)
+	return CompletionItem{
+		Label: name, Kind: kind, Detail: idx.bindingDetail(bind),
+		Documentation: idx.userCompletionMarkdown(bind),
+		SortText:      sortText, FilterText: name, InsertText: name,
+		InsertTextFormat: "plaintext", ReplaceURI: replaceURI, ReplaceSpan: replaceSpan,
+	}
+}
+
+func apiCompletionItem(e *catalog.Entry, group int, replaceURI string, replaceSpan source.Span) CompletionItem {
+	kind := "function"
+	if e.Kind == catalog.KindMethod {
+		kind = "method"
+	}
+	return CompletionItem{
+		Label: e.Name, Kind: kind, Detail: e.PrimaryDetail(),
+		Documentation: e.SummaryMarkdown(), Deprecated: e.Deprecated,
+		SortText:   fmt.Sprintf("%d:%s:%s", group, strings.ToLower(e.Name), e.Name),
+		FilterText: e.Name, InsertText: e.Name, InsertTextFormat: "plaintext",
+		ReplaceURI: replaceURI, ReplaceSpan: replaceSpan,
+	}
+}
+
+type snippetDef struct {
+	Label, Detail, Documentation, FilterText, InsertText string
+}
+
+func curatedSnippets() []snippetDef {
+	return []snippetDef{
+		{Label: "if", InsertText: "if $1 then\n\t$0\nend"},
+		{Label: "if-else", InsertText: "if $1 then\n\t$2\nelse\n\t$0\nend"},
+		{Label: "for", InsertText: "for $1 = $2, $3 do\n\t$0\nend"},
+		{Label: "while", InsertText: "while $1 do\n\t$0\nend"},
+		{Label: "repeat", InsertText: "repeat\n\t$1\nuntil $0"},
+		{Label: "function", InsertText: "function $1($2)\n\t$0\nend"},
+		{Label: "local function", InsertText: "local function $1($2)\n\t$0\nend"},
+		{Label: "? print", FilterText: "?", Detail: "print shorthand", InsertText: "?$1"},
+	}
+}
+
+func sortCompletionItems(items []CompletionItem) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.SortText != b.SortText {
+			return a.SortText < b.SortText
+		}
+		if a.Label != b.Label {
+			return a.Label < b.Label
+		}
+		return a.Kind < b.Kind
+	})
+}
+
+func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerChar byte, prefix, replaceURI string, replaceSpan source.Span) []CompletionItem {
+	tokens := idx.Unit.Tree.Tokens
+	receiver, isString, ok := idx.resolveReceiverBefore(tokens, triggerPos)
+	if !ok {
+		return nil
+	}
+	var items []CompletionItem
+	if isString {
+		if triggerChar != ':' {
+			return items
+		}
+		cat := catalog.Default()
+		names := make([]string, 0, len(cat.StringMethods))
+		for name := range cat.StringMethods {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if !strings.HasPrefix(name, prefix) {
+				continue
+			}
+			e := cat.StringMethods[name]
+			items = append(items, apiCompletionItem(e, 4, replaceURI, replaceSpan))
+		}
+		return items
+	}
+	if receiver == nil || receiver.MemberSet == nil {
+		return nil
+	}
+	for name, member := range receiver.MemberSet.Members {
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		item := idx.userCompletionItem(member, name, 2, replaceURI, replaceSpan)
+		items = append(items, item)
+	}
+	return items
+}
+
+// resolveReceiverBefore parses the static receiver expression immediately
+// before receiverEnd (a trigger position) using tokens.
+func (idx *SymbolIndex) resolveReceiverBefore(tokens []lexer.Token, receiverEnd int) (*Binding, bool, bool) {
+	tokIdx := prevSigTokenIdx(tokens, receiverEnd)
+	if tokIdx < 0 {
+		return nil, false, false
+	}
+	tok := tokens[tokIdx]
+	if tok.Kind == lexer.TokenString || tok.Kind == lexer.TokenLongString {
+		return nil, true, true
+	}
+	if tok.Kind == lexer.TokenOperator && tok.Text == ")" {
+		openIdx := matchOpenParen(tokens, tokIdx)
+		if openIdx < 0 {
+			return nil, false, false
+		}
+		inner := sigTokenIndices(tokens, openIdx+1, tokIdx)
+		if len(inner) == 1 {
+			return idx.resolveReceiverBefore(tokens, tokens[inner[0]].Span.End)
+		}
+		if len(inner) == 0 {
+			return nil, false, false
+		}
+		baseIdx, keys, ok := parseChainEndingAt(tokens, inner[len(inner)-1])
+		if !ok || baseIdx != inner[0] {
+			return nil, false, false
+		}
+		return idx.resolveChainBase(tokens, baseIdx, keys)
+	}
+	baseIdx, keys, ok := parseChainEndingAt(tokens, tokIdx)
+	if !ok {
+		return nil, false, false
+	}
+	return idx.resolveChainBase(tokens, baseIdx, keys)
+}
+
+func (idx *SymbolIndex) resolveChainBase(tokens []lexer.Token, baseIdx int, keys []string) (*Binding, bool, bool) {
+	if baseIdx < 0 || baseIdx >= len(tokens) || tokens[baseIdx].Kind != lexer.TokenIdentifier {
+		return nil, false, false
+	}
+	scope := idx.scopeAtOffset(tokens[baseIdx].Span.Start)
+	base := idx.resolveValueName(scope, tokens[baseIdx].Text, tokens[baseIdx].Span.Start)
+	if base == nil {
+		return nil, false, false
+	}
+	bind := base
+	for _, key := range keys {
+		if bind == nil || bind.MemberSet == nil {
+			return nil, false, false
+		}
+		bind = bind.MemberSet.Members[key]
+		if bind == nil {
+			return nil, false, false
+		}
+	}
+	if bind == nil {
+		return nil, false, false
+	}
+	if bind.StringValue || bind.StringAnnotated {
+		return bind, true, true
+	}
+	if bind.MemberSet != nil {
+		return bind, false, true
+	}
+	return nil, false, false
+}
+
+func parseChainEndingAt(tokens []lexer.Token, idx int) (int, []string, bool) {
+	if idx < 0 || idx >= len(tokens) {
+		return -1, nil, false
+	}
+	var revKeys []string
+	cur := idx
+	for {
+		t := tokens[cur]
+		if t.Kind == lexer.TokenOperator && t.Text == "]" {
+			openIdx := matchOpenBracket(tokens, cur)
+			if openIdx < 0 {
+				return -1, nil, false
+			}
+			inner := sigTokenIndices(tokens, openIdx+1, cur)
+			if len(inner) != 1 {
+				return -1, nil, false
+			}
+			key, _, ok := stringTokenContent(tokens[inner[0]])
+			if !ok {
+				return -1, nil, false
+			}
+			revKeys = append(revKeys, key)
+			prev := prevSigTokenIdx(tokens, tokens[openIdx].Span.Start)
+			if prev < 0 {
+				return -1, nil, false
+			}
+			if tokens[prev].Kind == lexer.TokenIdentifier {
+				cur = prev
+				continue
+			}
+			if tokens[prev].Kind == lexer.TokenOperator && tokens[prev].Text == "]" {
+				cur = prev
+				continue
+			}
+			return -1, nil, false
+		}
+		if t.Kind != lexer.TokenIdentifier {
+			return -1, nil, false
+		}
+		prev := prevSigTokenIdx(tokens, t.Span.Start)
+		if prev >= 0 && tokens[prev].Kind == lexer.TokenOperator && tokens[prev].Text == "." &&
+			tokensJoinedBySpaces(tokens, prev, cur) {
+			prev2 := prevSigTokenIdx(tokens, tokens[prev].Span.Start)
+			if prev2 < 0 || !tokensJoinedBySpaces(tokens, prev2, prev) {
+				return -1, nil, false
+			}
+			if tokens[prev2].Kind == lexer.TokenIdentifier ||
+				(tokens[prev2].Kind == lexer.TokenOperator && tokens[prev2].Text == "]") {
+				revKeys = append(revKeys, t.Text)
+				cur = prev2
+				continue
+			}
+			return -1, nil, false
+		}
+		keys := make([]string, len(revKeys))
+		for i := range revKeys {
+			keys[i] = revKeys[len(revKeys)-1-i]
+		}
+		return cur, keys, true
+	}
+}
+
+func matchOpenBracket(tokens []lexer.Token, closeIdx int) int {
+	depth := 0
+	for i := closeIdx; i >= 0; i-- {
+		tok := tokens[i]
+		if tok.Kind.IsTrivia() {
+			continue
+		}
+		if tok.Kind == lexer.TokenOperator && tok.Text == "]" {
+			depth++
+		} else if tok.Kind == lexer.TokenOperator && tok.Text == "[" {
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func prevSigTokenIdx(tokens []lexer.Token, beforeOffset int) int {
+	for i := len(tokens) - 1; i >= 0; i-- {
+		tok := tokens[i]
+		if tok.Span.Start >= beforeOffset {
+			continue
+		}
+		if tok.Kind.IsTrivia() {
+			continue
+		}
+		return i
+	}
+	return -1
+}
+
+func tokensJoinedBySpaces(tokens []lexer.Token, leftIdx, rightIdx int) bool {
+	if leftIdx < 0 || rightIdx < 0 || leftIdx >= rightIdx || rightIdx >= len(tokens) {
+		return false
+	}
+	for i := leftIdx + 1; i < rightIdx; i++ {
+		if tokens[i].Kind != lexer.TokenWhitespace {
+			return false
+		}
+	}
+	return true
+}
+
+func sigTokenIndices(tokens []lexer.Token, from, to int) []int {
+	var out []int
+	for i := from; i < to && i < len(tokens); i++ {
+		if tokens[i].Kind.IsTrivia() {
+			continue
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
+func matchOpenParen(tokens []lexer.Token, closeIdx int) int {
+	depth := 0
+	for i := closeIdx; i >= 0; i-- {
+		tok := tokens[i]
+		if tok.Kind.IsTrivia() {
+			continue
+		}
+		if tok.Kind == lexer.TokenOperator && tok.Text == ")" {
+			depth++
+		} else if tok.Kind == lexer.TokenOperator && tok.Text == "(" {
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func (idx *SymbolIndex) resolveValueName(scope *Scope, name string, offset int) *Binding {
+	if bind := idx.resolveLocalAt(scope, name, offset); bind != nil {
+		return bind
+	}
+	if g, ok := idx.Globals[name]; ok {
+		return g
+	}
+	return nil
+}
+
+func (idx *SymbolIndex) resolveLocalAt(scope *Scope, name string, offset int) *Binding {
+	for s := scope; s != nil; s = s.Parent {
+		var best *Binding
+		for _, bind := range s.Bindings {
+			if bind.Name != name || !bind.IsLocal {
+				continue
+			}
+			if bind.VisibleFrom >= 0 && bind.VisibleFrom > offset {
+				continue
+			}
+			if best == nil || bind.Order > best.Order {
+				best = bind
+			}
+		}
+		if best != nil {
+			return best
+		}
+	}
+	return nil
+}
+
+// --- hover ---
+
+// HoverAt returns the Phase 3 symbol hover for an origin document position.
+func (u *Unit) HoverAt(uri string, offset int) *HoverResult {
+	if u == nil || u.Symbols == nil {
+		return nil
+	}
+	flatOffsets := u.flatOffsetsForOrigin(uri, offset)
+	for _, flatOff := range flatOffsets {
+		if h := u.Symbols.hoverAt(flatOff); h != nil {
+			return h
+		}
+	}
+	return nil
+}
+
+func (idx *SymbolIndex) hoverAt(flatOffset int) *HoverResult {
+	ref := idx.refAt(flatOffset)
+	if ref == nil {
+		return nil
+	}
+	if ref.InDoc {
+		return nil
+	}
+	uri, span, ok := idx.Unit.originSpanForFlat(ref.FlatSpan)
+	result := &HoverResult{URI: uri, Span: span, HasRange: ok && uri != ""}
+	if ref.Binding != nil {
+		result.Markdown = idx.userHoverMarkdown(ref.Binding)
+		if result.Markdown == "" {
+			return nil
+		}
+		return result
+	}
+	if ref.Builtin != nil {
+		result.Markdown = catalog.Default().HoverMarkdown(ref.Builtin)
+		if result.Markdown == "" {
+			return nil
+		}
+		return result
+	}
+	return nil
+}
+
+func (idx *SymbolIndex) refAt(flatOffset int) *Ref {
+	refs := idx.Refs
+	i := sort.Search(len(refs), func(i int) bool { return refs[i].FlatSpan.End > flatOffset })
+	if i < len(refs) && refs[i].FlatSpan.Start <= flatOffset && flatOffset < refs[i].FlatSpan.End {
+		return &refs[i]
+	}
+	return nil
+}
+
+func (idx *SymbolIndex) userHoverMarkdown(bind *Binding) string {
+	if bind == nil {
+		return ""
+	}
+	header := bind.DeclSnippet
+	if header == "" && bind.IsType {
+		switch bind.TypeTag {
+		case "class":
+			header = "---@class " + bind.Name
+		case "enum":
+			header = "---@enum " + bind.Name
+		case "alias":
+			header = "---@alias " + bind.Name
+		default:
+			header = bind.Name
+		}
+	}
+	if header == "" {
+		header = idx.declarationSnippet(bind)
+	}
+	var b strings.Builder
+	if header != "" {
+		b.WriteString("```lua\n")
+		b.WriteString(header)
+		b.WriteString("\n```\n\n")
+	}
+	b.WriteString("**" + userKindLabel(bind) + "**")
+	if loc := idx.primaryDefinitionLabel(bind); loc != "" {
+		b.WriteString(" — defined at `" + loc + "`")
+	}
+	if doc := idx.docBlockMarkdown(bind.Doc); doc != "" {
+		b.WriteString("\n\n")
+		b.WriteString(doc)
+	}
+	return b.String()
+}
+
+func userKindLabel(bind *Binding) string {
+	if bind == nil {
+		return ""
+	}
+	if bind.IsType {
+		switch bind.TypeTag {
+		case "class":
+			return "Class"
+		case "enum":
+			return "Enum"
+		default:
+			return "Type alias"
+		}
+	}
+	if bind.IsMethod {
+		return "Method"
+	}
+	if bind.IsFunction {
+		return "Function"
+	}
+	switch bind.Kind {
+	case BindLocal:
+		return "Local variable"
+	case BindParameter:
+		return "Parameter"
+	case BindLoopVariable:
+		return "Loop variable"
+	case BindGlobal:
+		return "Global variable"
+	case BindTableMember:
+		return "Table field"
+	default:
+		return string(bind.Kind)
+	}
+}
+
+func (idx *SymbolIndex) declarationSnippet(bind *Binding) string {
+	if bind == nil {
+		return ""
+	}
+	if bind.DeclSnippet != "" {
+		return bind.DeclSnippet
+	}
+	if bind.IsFunction || bind.IsMethod {
+		return bind.Name + "(" + paramDisplay(bind.Params, bind.Vararg) + ")"
+	}
+	if bind.IsType {
+		switch bind.TypeTag {
+		case "class":
+			return "---@class " + bind.Name
+		case "enum":
+			return "---@enum " + bind.Name
+		case "alias":
+			return "---@alias " + bind.Name
+		}
+	}
+	if bind.Kind == BindTableMember || bind.Kind == BindLocal || bind.Kind == BindGlobal {
+		if idx != nil && idx.Unit != nil && idx.Unit.Assembled != nil {
+			span := bind.FullSpan
+			if span.Start >= 0 && span.End <= len(idx.Unit.Assembled.Text) && span.End > span.Start {
+				text := strings.TrimSpace(string(idx.Unit.Assembled.Text[span.Start:span.End]))
+				if nl := strings.IndexAny(text, "\r\n"); nl >= 0 {
+					text = strings.TrimSpace(text[:nl])
+				}
+				if len(text) > 120 {
+					text = text[:117] + "..."
+				}
+				if text != "" {
+					return text
+				}
+			}
+		}
+	}
+	if bind.Kind == BindParameter || bind.Kind == BindLoopVariable {
+		return bind.Name
+	}
+	return bind.Name
+}
+
+func (idx *SymbolIndex) primaryDefinitionLabel(bind *Binding) string {
+	if bind == nil || len(bind.DefinitionSites) == 0 {
+		return ""
+	}
+	loc := bind.DefinitionSites[0]
+	path := loc.URI
+	if p, ok := source.URIToPath(loc.URI); ok && p != "" {
+		path = p
+	}
+	line := 1
+	if idx != nil && idx.Unit != nil {
+		if raw, ok := idx.Unit.OriginSources[loc.URI]; ok {
+			line = source.NewLineIndex(raw).Line(loc.Span.Start) + 1
+		}
+	}
+	return fmt.Sprintf("%s:%d", path, line)
+}
+
+func (idx *SymbolIndex) userCompletionMarkdown(bind *Binding) string {
+	var parts []string
+	if doc := idx.docBlockMarkdown(bind.Doc); doc != "" {
+		parts = append(parts, doc)
+	}
+	if loc := idx.primaryDefinitionLabel(bind); loc != "" {
+		parts = append(parts, "Defined at `"+loc+"`")
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func (idx *SymbolIndex) docBlockMarkdown(doc *luacats.DocBlock) string {
+	if doc == nil {
+		return ""
+	}
+	var b strings.Builder
+	// Prose paragraphs.
+	var para []string
+	flush := func() {
+		if len(para) == 0 {
+			return
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(strings.Join(para, " "))
+		para = nil
+	}
+	for _, line := range doc.Prose {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			flush()
+			continue
+		}
+		para = append(para, line)
+	}
+	flush()
+	var tagLines []string
+	for _, tag := range doc.Tags {
+		rendered := formatDocTag(tag)
+		if rendered != "" {
+			tagLines = append(tagLines, rendered)
+		}
+	}
+	if len(tagLines) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		for i, line := range tagLines {
+			if i > 0 {
+				b.WriteString("\n")
+			}
+			b.WriteString(line)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func formatDocTag(tag luacats.DocTag) string {
+	rawCode := "`" + strings.ReplaceAll(strings.TrimSpace(tag.Raw), "`", "'") + "`"
+	switch tag.Name {
+	case "param":
+		if ann, err := luacats.ParseParamTag(tag); err == nil {
+			opt := ""
+			if ann.Optional {
+				opt = "?"
+			}
+			line := fmt.Sprintf("- **@param** `%s%s` (`%s`)", ann.Name, opt, ann.TypeText)
+			if ann.Description != "" {
+				line += ": " + ann.Description
+			}
+			return line
+		}
+	case "return":
+		if ann, err := luacats.ParseReturnTag(tag); err == nil {
+			line := fmt.Sprintf("- **@return** `%s`", ann.TypeText)
+			if ann.Description != "" {
+				line += ": " + ann.Description
+			}
+			return line
+		}
+	case "type":
+		if expr, err := luacats.ParseTypeTag(tag); err == nil {
+			return fmt.Sprintf("- **@type** `%s`", expr.Raw)
+		}
+	case "deprecated":
+		line := "- **@deprecated**"
+		if strings.TrimSpace(tag.Args) != "" {
+			line += " " + strings.TrimSpace(tag.Args)
+		}
+		return line
+	case "class":
+		if ann, err := luacats.ParseClassTag(tag); err == nil {
+			line := fmt.Sprintf("- **@class** `%s`", ann.Name)
+			if ann.Parent != "" {
+				line += " : `" + ann.Parent + "`"
+			}
+			return line
+		}
+	case "field":
+		if ann, err := luacats.ParseFieldTag(tag); err == nil {
+			line := fmt.Sprintf("- **@field** `%s` (`%s`)", ann.Name, ann.TypeText)
+			if ann.Description != "" {
+				line += ": " + ann.Description
+			}
+			return line
+		}
+	case "alias":
+		if ann, err := luacats.ParseAliasTag(tag); err == nil {
+			return fmt.Sprintf("- **@alias** `%s` `%s`", ann.Name, ann.TypeText)
+		}
+	case "enum":
+		if ann, err := luacats.ParseEnumTag(tag); err == nil {
+			return fmt.Sprintf("- **@enum** `%s`", ann.Name)
+		}
+	}
+	return "- " + rawCode
+}
+
+// --- signature help ---
+
+// SignatureHelpAt computes API signature help for an origin document position.
+func (u *Unit) SignatureHelpAt(uri string, offset int) *SignatureHelpResult {
+	if u == nil || u.Symbols == nil {
+		return nil
+	}
+	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
+		if res := u.Symbols.signatureHelpAt(flatOff); res != nil {
+			return res
+		}
+	}
+	return nil
+}
+
+type delimFrame struct {
+	openIdx int
+	kind    byte
+	isCall  bool
+}
+
+func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
+	if idx == nil || idx.Unit == nil || idx.Unit.Tree == nil {
+		return nil
+	}
+	tokens := idx.Unit.Tree.Tokens
+	flat := idx.Unit.Assembled.Text
+	if flatOffset < 0 || flatOffset > len(flat) {
+		return nil
+	}
+	// Suppress inside comments and literals? Signature help is useful inside a
+	// string argument, so only suppress inside comments (which are trivia and
+	// would not affect token scanning anyway). Allow inside strings.
+	tokAt := tokenContaining(tokens, flatOffset)
+	if tokAt != nil && tokAt.Kind == lexer.TokenLineComment {
+		return nil
+	}
+	var stack []delimFrame
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		if tok.Kind.IsTrivia() {
+			continue
+		}
+		if tok.Span.Start >= flatOffset {
+			break
+		}
+		if tok.Kind != lexer.TokenOperator {
+			continue
+		}
+		switch tok.Text {
+		case "(":
+			isCall := isCallParen(tokens, i)
+			stack = append(stack, delimFrame{openIdx: i, kind: '(', isCall: isCall})
+		case "[":
+			stack = append(stack, delimFrame{openIdx: i, kind: '[', isCall: false})
+		case "{":
+			stack = append(stack, delimFrame{openIdx: i, kind: '{', isCall: false})
+		case ")", "]", "}":
+			want := byte('(')
+			if tok.Text == "]" {
+				want = '['
+			} else if tok.Text == "}" {
+				want = '{'
+			}
+			for j := len(stack) - 1; j >= 0; j-- {
+				if stack[j].kind == want {
+					stack = stack[:j]
+					break
+				}
+			}
+		}
+	}
+	var frame *delimFrame
+	for i := len(stack) - 1; i >= 0; i-- {
+		if stack[i].kind == '(' && stack[i].isCall {
+			frame = &stack[i]
+			break
+		}
+	}
+	if frame == nil {
+		return nil
+	}
+	openTok := tokens[frame.openIdx]
+	if openTok.Span.End > flatOffset {
+		return nil
+	}
+	entry, methodName := idx.resolveCallTarget(tokens, frame.openIdx)
+	if entry == nil || len(entry.Signatures) == 0 {
+		return nil
+	}
+	_ = methodName
+	// Count top-level commas in this call's active argument list.
+	depth := 0
+	commas := 0
+	anyArgToken := false
+	lastWasComma := false
+	for i := frame.openIdx + 1; i < len(tokens); i++ {
+		tok := tokens[i]
+		if tok.Kind.IsTrivia() {
+			continue
+		}
+		if tok.Span.Start >= flatOffset {
+			break
+		}
+		if tok.Span.Start == openTok.Span.Start {
+			continue
+		}
+		anyArgToken = true
+		lastWasComma = false
+		if tok.Kind == lexer.TokenOperator {
+			switch tok.Text {
+			case "(", "[", "{":
+				depth++
+			case ")", "]", "}":
+				if depth > 0 {
+					depth--
+				}
+			case ",":
+				if depth == 0 {
+					commas++
+					lastWasComma = true
+				}
+			}
+		}
+	}
+	activeParam := commas
+	argCount := 0
+	if anyArgToken {
+		if lastWasComma {
+			argCount = activeParam + 1
+		} else {
+			argCount = activeParam + 1
+		}
+	}
+	activeSig := 0
+	for i, sig := range entry.Signatures {
+		if signatureMatchesArity(sig, argCount) {
+			activeSig = i
+			break
+		}
+	}
+	selected := entry.Signatures[activeSig]
+	activeParamClamped := activeParam
+	if len(selected.Params) == 0 {
+		activeParamClamped = 0
+	} else if activeParamClamped >= len(selected.Params) {
+		activeParamClamped = len(selected.Params) - 1
+	}
+	res := &SignatureHelpResult{ActiveSignature: activeSig, ActiveParameter: activeParamClamped}
+	for _, sig := range entry.Signatures {
+		info := SignatureInfo{
+			Label:         catalog.SignatureLabel(entry.Name, sig, entry.VariadicReturns),
+			Documentation: entry.SummaryMarkdown(),
+		}
+		labels := catalog.ParamLabels(sig)
+		for i, p := range sig.Params {
+			label := ""
+			if i < len(labels) {
+				label = labels[i]
+			}
+			info.Parameters = append(info.Parameters, SignatureParam{
+				Label: label, Documentation: p.Description,
+			})
+		}
+		res.Signatures = append(res.Signatures, info)
+	}
+	return res
+}
+
+func signatureMatchesArity(sig catalog.Signature, argCount int) bool {
+	minArgs := 0
+	hasVararg := false
+	for _, p := range sig.Params {
+		if p.Vararg || p.Name == "..." {
+			hasVararg = true
+			continue
+		}
+		if !p.Optional {
+			minArgs++
+		}
+	}
+	if argCount < minArgs {
+		return false
+	}
+	if hasVararg {
+		return true
+	}
+	return argCount <= len(sig.Params)
+}
+
+func isCallParen(tokens []lexer.Token, openIdx int) bool {
+	prev := prevSigTokenIdx(tokens, tokens[openIdx].Span.Start)
+	if prev < 0 {
+		return false
+	}
+	pt := tokens[prev]
+	if pt.Kind == lexer.TokenIdentifier {
+		// Exclude function declaration/definition parameter lists.
+		beforeName := prevSigTokenIdx(tokens, pt.Span.Start)
+		if beforeName >= 0 && tokens[beforeName].Kind == lexer.TokenKeyword && tokens[beforeName].Text == "function" &&
+			tokensJoinedBySpaces(tokens, beforeName, prev) {
+			return false
+		}
+		return true
+	}
+	if pt.Kind == lexer.TokenOperator && (pt.Text == ")" || pt.Text == "]" || pt.Text == "}") {
+		return true
+	}
+	return false
+}
+
+func (idx *SymbolIndex) resolveCallTarget(tokens []lexer.Token, openIdx int) (*catalog.Entry, string) {
+	prev := prevSigTokenIdx(tokens, tokens[openIdx].Span.Start)
+	if prev < 0 {
+		return nil, ""
+	}
+	pt := tokens[prev]
+	if pt.Kind != lexer.TokenIdentifier {
+		return nil, ""
+	}
+	beforeName := prevSigTokenIdx(tokens, pt.Span.Start)
+	joined := beforeName >= 0 && tokensJoinedBySpaces(tokens, beforeName, prev)
+	// Method call form: receiver : name (...)
+	if joined && tokens[beforeName].Kind == lexer.TokenOperator && tokens[beforeName].Text == ":" {
+		colonPos := tokens[beforeName].Span.Start
+		receiver, isString, ok := idx.resolveReceiverBefore(tokens, colonPos)
+		if !ok {
+			return nil, ""
+		}
+		if isString || receiver == nil {
+			if isString {
+				return catalog.Default().LookupStringMethod(pt.Text), pt.Text
+			}
+			return nil, ""
+		}
+		// User table methods are not API calls (user functions return null).
+		_ = receiver
+		return nil, ""
+	}
+	// Field calls t.name(...) are user/unknown and not API catalog entries.
+	if joined && tokens[beforeName].Kind == lexer.TokenOperator && tokens[beforeName].Text == "." {
+		return nil, ""
+	}
+	if joined && tokens[beforeName].Kind == lexer.TokenKeyword && tokens[beforeName].Text == "function" {
+		return nil, ""
+	}
+	scope := idx.scopeAtOffset(pt.Span.Start)
+	if idx.resolveLocalAt(scope, pt.Text, pt.Span.Start) != nil {
+		return nil, ""
+	}
+	if _, ok := idx.Globals[pt.Text]; ok {
+		return nil, ""
+	}
+	e := catalog.Default().Lookup(pt.Text)
+	if e != nil && (e.Kind == catalog.KindFunction || e.Kind == catalog.KindCallback) {
+		return e, pt.Text
+	}
+	return nil, ""
+}
+
+// --- go-to-definition ---
+
+// DefinitionsAt returns user-symbol definition locations for an origin
+// document position.
+func (u *Unit) DefinitionsAt(uri string, offset int) []SourceLocation {
+	if u == nil {
+		return nil
+	}
+	// Optional include-filename go-to-definition.
+	if u.Assembled != nil && uri == u.RootURI {
+		for _, inc := range u.Assembled.Includes {
+			if !inc.HasTarget {
+				continue
+			}
+			if offset >= inc.FilenameSpan.Start && offset < inc.FilenameSpan.End {
+				return []SourceLocation{{URI: inc.TargetURI, Span: inc.TargetSpan}}
+			}
+		}
+	}
+	if u.Symbols == nil {
+		return nil
+	}
+	var out []SourceLocation
+	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
+		ref := u.Symbols.refAt(flatOff)
+		if ref == nil || ref.Binding == nil {
+			continue
+		}
+		out = append(out, ref.Binding.DefinitionSites...)
+	}
+	return sortDedupeLocations(out)
+}
+
+func sortDedupeLocations(in []SourceLocation) []SourceLocation {
+	if len(in) == 0 {
+		return nil
+	}
+	sort.SliceStable(in, func(i, j int) bool {
+		if in[i].URI != in[j].URI {
+			return in[i].URI < in[j].URI
+		}
+		if in[i].Span.Start != in[j].Span.Start {
+			return in[i].Span.Start < in[j].Span.Start
+		}
+		return in[i].Span.End < in[j].Span.End
+	})
+	out := in[:1]
+	for _, loc := range in[1:] {
+		if loc == out[len(out)-1] {
+			continue
+		}
+		out = append(out, loc)
+	}
+	return out
+}
+
+// --- document symbols ---
+
+// DocumentSymbolsFor returns hierarchical document symbols physically in uri.
+func (u *Unit) DocumentSymbolsFor(uri string) []DocumentSymbol {
+	if u == nil || u.Symbols == nil {
+		return nil
+	}
+	if u.Kind == UnitCart && uri == u.RootURI && u.Cart != nil {
+		return u.cartDocumentSymbols(uri)
+	}
+	var out []DocumentSymbol
+	for _, root := range u.Symbols.Outline {
+		out = append(out, u.filterOutlineForURI(root, uri)...)
+	}
+	sortDocumentSymbols(out)
+	return out
+}
+
+func (u *Unit) cartDocumentSymbols(uri string) []DocumentSymbol {
+	if u.Cart == nil || len(u.Cart.CodeRegions) == 0 {
+		return nil
+	}
+	var out []DocumentSymbol
+	for _, tab := range u.Cart.Tabs {
+		rangeStart := 0
+		rangeEnd := len(u.Cart.Source)
+		rangeStart = cartOriginAtCodeBoundary(u.Cart, tab.CodeSpan.Start, false)
+		rangeEnd = cartOriginAtCodeBoundary(u.Cart, tab.CodeSpan.End, true)
+		sel := tab.AnchorSpan
+		if tab.Ordinal == 0 {
+			sel = firstLineSpanIn(u.Cart.Source, rangeStart)
+		}
+		var children []DocumentSymbol
+		for _, root := range u.Symbols.Outline {
+			if root.URI != uri {
+				continue
+			}
+			if root.Selection.Start >= rangeStart && root.Selection.Start <= rangeEnd {
+				for _, sym := range u.filterOutlineForURI(root, uri) {
+					children = append(children, sym)
+				}
+			}
+		}
+		if len(children) == 0 {
+			continue
+		}
+		sortDocumentSymbols(children)
+		name := tab.Name
+		if name == "" {
+			name = fmt.Sprintf("Tab %d", tab.Ordinal+1)
+		}
+		out = append(out, DocumentSymbol{
+			Name: name, Kind: "namespace", URI: uri,
+			Range: source.Span{Start: rangeStart, End: rangeEnd}, SelectionRange: sel,
+			Children: children,
+		})
+	}
+	return out
+}
+
+func cartOriginAtCodeBoundary(c *cart.Cart, off int, isEnd bool) int {
+	if c == nil || len(c.CodeRegions) == 0 {
+		return 0
+	}
+	base := 0
+	for _, r := range c.CodeRegions {
+		n := r.PayloadSpan.Len()
+		if off >= base && off < base+n {
+			return r.PayloadSpan.Start + (off - base)
+		}
+		if isEnd && off == base+n {
+			return r.PayloadSpan.End
+		}
+		base += n
+	}
+	return c.CodeRegions[len(c.CodeRegions)-1].PayloadSpan.End
+}
+
+func firstLineSpanIn(src []byte, start int) source.Span {
+	if start < 0 {
+		start = 0
+	}
+	if start > len(src) {
+		start = len(src)
+	}
+	end := start
+	for end < len(src) && src[end] != '\n' && src[end] != '\r' {
+		end++
+	}
+	return source.Span{Start: start, End: end}
+}
+
+func (u *Unit) filterOutlineForURI(sym *OutlineSymbol, uri string) []DocumentSymbol {
+	if sym == nil {
+		return nil
+	}
+	if sym.URI != uri {
+		var out []DocumentSymbol
+		for _, child := range sym.Children {
+			out = append(out, u.filterOutlineForURI(child, uri)...)
+		}
+		return out
+	}
+	ds := DocumentSymbol{
+		Name: sym.Name, Detail: sym.Detail, Kind: sym.Kind, URI: sym.URI,
+		Range: sym.FullSpan, SelectionRange: sym.Selection,
+	}
+	if ds.SelectionRange.End < ds.SelectionRange.Start {
+		ds.SelectionRange = source.Span{Start: ds.SelectionRange.Start, End: ds.SelectionRange.Start}
+	}
+	if ds.Range.Start > ds.SelectionRange.Start || ds.Range.End < ds.SelectionRange.End {
+		ds.Range = ds.SelectionRange
+	}
+	for _, child := range sym.Children {
+		ds.Children = append(ds.Children, u.filterOutlineForURI(child, uri)...)
+	}
+	sortDocumentSymbols(ds.Children)
+	return []DocumentSymbol{ds}
+}
+
+func sortDocumentSymbols(syms []DocumentSymbol) {
+	sort.SliceStable(syms, func(i, j int) bool {
+		a, b := syms[i], syms[j]
+		if a.SelectionRange.Start != b.SelectionRange.Start {
+			return a.SelectionRange.Start < b.SelectionRange.Start
+		}
+		if a.SelectionRange.End != b.SelectionRange.End {
+			return a.SelectionRange.End < b.SelectionRange.End
+		}
+		return a.Name < b.Name
+	})
+}
+
+func (idx *SymbolIndex) scopeAtOffset(offset int) *Scope {
+	if idx == nil || idx.RootScope == nil {
+		return nil
+	}
+	scope := idx.RootScope
+	for {
+		var next *Scope
+		for _, child := range scope.Children {
+			if offset >= child.Span.Start && offset <= child.Span.End {
+				if next == nil || child.Depth > next.Depth ||
+					(child.Depth == next.Depth && child.Span.Len() < next.Span.Len()) {
+					next = child
+				}
+			}
+		}
+		if next == nil {
+			return scope
+		}
+		scope = next
+	}
+}
+
+func (idx *SymbolIndex) bindingDetail(bind *Binding) string {
+	if bind == nil {
+		return ""
+	}
+	if bind.IsFunction || bind.IsMethod {
+		return bind.Name + "(" + paramDisplay(bind.Params, bind.Vararg) + ")"
+	}
+	if bind.TypeAnnotation != "" {
+		return bind.TypeAnnotation
+	}
+	switch bind.Kind {
+	case BindLocal:
+		return "local"
+	case BindParameter:
+		return "parameter"
+	case BindLoopVariable:
+		return "loop variable"
+	case BindGlobal:
+		return "global"
+	case BindTableMember:
+		return "field"
+	case BindMethod:
+		return "method"
+	case BindFunction:
+		return "function"
+	case BindTypeName:
+		return bind.TypeTag
+	}
+	return ""
+}

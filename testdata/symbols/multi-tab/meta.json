@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "multi-tab",
+  "description": "Multi-tab cart with an included Lua file, completion contexts, a documented function, table members, and cross-file definitions.",
+  "tags": ["symbols", "phase3", "tabs", "includes", "completion", "hover", "definition"],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "notes": "Synthetic Phase 3 symbol-analysis fixture; positional queries are interpreted in origin files with 0-based line/character positions (ASCII test content)."
+}

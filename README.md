@@ -3,14 +3,16 @@
 A Language Server Protocol (LSP) server tailored for PICO-8 development that
 understands PICO-8 Lua's differences from standard Lua.
 
-**Status:** Early development — Phases 0–2 implemented. The repository
+**Status:** Early development — Phases 0–3 implemented. The repository
 currently contains specifications, bootstrap tooling, the pure-Go PICO-8
 lexer/lossless CST/error-tolerant parser and token/character counters, the
 lossless `.p8` cart model, include assembly/source maps, budget analysis,
-configuration/workspace snapshots, a stdio LSP server (cart diagnostics, code
-lens, hover breakdown, config pull/watch), the cart-aware `picolsp tokens` CLI
-and minimal `picolsp check`, oracle/probe fixtures, and the Phase 0 LSP
-spike. Editor plugins, API intelligence, type checking, and workspace-wide
+configuration/workspace snapshots, a shared LuaCATS parser foundation, the
+embedded PICO-8 0.2.7 API catalog, symbol analysis, a stdio LSP server (cart
+diagnostics, code lens, budget and API/user symbol hover, completion, signature
+help, go-to-definition, document symbols, config pull/watch), the cart-aware
+`picolsp tokens` CLI and minimal `picolsp check`, oracle/probe fixtures, and
+the Phase 0 LSP spike. Editor plugins, type checking, and workspace-wide
 refactoring are later phases.
 
 - **Target PICO-8 version:** 0.2.7 (latest stable only)
@@ -24,6 +26,7 @@ refactoring are later phases.
 - [`docs/specs/`](docs/specs/) — detailed phase specs and living domain specs
 - [`docs/schemas/picolsp.schema.json`](docs/schemas/picolsp.schema.json) — `.picolsp.json` / LSP settings schema
 - [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — optional budget protocol outline
+- [`docs/specs/catalog-workflow.md`](docs/specs/catalog-workflow.md) — API catalog authoring, pinned LuaCATS subset, validation/update workflow
 
 ## Development
 
@@ -64,6 +67,11 @@ cart paths), exiting non-zero on error-severity diagnostics or I/O/usage
 errors. For a quick editor dogfood setup, point an LSP client at `picolsp`
 (stdio) with workspace root containing `.p8` carts and optional
 `.picolsp.json` configuration.
+
+The server advertises completion (`.`/`:`), signature help (`(`/`,`), hover,
+go-to-definition, and document symbols alongside the Phase 2 budget surfaces;
+API documentation/signatures come from the embedded PICO-8 0.2.7 catalog and
+user symbols resolve across cart tabs and `#include`d files.
 
 Neovim 0.11+ built-in LSP example:
 

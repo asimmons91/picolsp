@@ -1,6 +1,6 @@
 # Phase 3 — API Catalog and Core Language Intelligence
 
-**Status:** Draft (probe-gated rules marked with quirk IDs)
+**Status:** Stable (Phase 3 implemented; API-* probe gates verified)
 **Phase:** 3
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -416,3 +416,59 @@ Documentation comments (shared scanner):
 - Member/type inference through dynamic tables, metatables, calls, or aliases
   beyond direct static constructs listed in §3.1; completion/go-to-definition
   inside type annotations beyond simple type-name references.
+
+## 11. Implementation record (2026-12-20)
+
+- **Packages:** `internal/luacats` (shared LuaCATS doc-comment/tag and
+  type-expression parser, pinned subset, definition-file parser);
+  `internal/catalog` (embedded `data/*.lua` + `manifest.json`, loader,
+  validation, coverage checklist test, lookup and canonical signature/hover
+  formatting); `internal/analysis` (symbol scopes/bindings/static member sets/
+  type-name comments, references, doc-comment scanner, completion/hover/
+  signature-help/definition/document-symbol queries); `internal/lsp`
+  (completion, symbol hover with Phase 2 budget precedence, signature help,
+  definition, document symbols and capability additions); `internal/assembly`
+  include-directive target metadata for include-filename definition.
+- **Open decisions resolved:**
+  - Catalog content/coverage: full documented PICO-8 0.2.7 manual API
+    (121 manifest entries: 112 functions/callbacks including documented
+    `select`, 4 fixed callbacks, 4 `pico8.*` pseudo-enum aliases, and the
+    non-runtime `string` type class); `testdata/catalog-coverage.txt` is the
+    golden manual checklist (symbols plus stat codes/extcmd commands/buttons/
+    colors); manifest schema v1 fields and absolute manual URL anchors
+    recorded in [catalog-workflow.md](catalog-workflow.md).
+  - Pinned LuaCATS/LuaLS syntax subset and reference snapshot
+    (`lua-language-server` commit `1d3993ba`, 2026-12-13; retrieved
+    2026-12-20) recorded in [catalog-workflow.md](catalog-workflow.md) §3 and
+    [types.md](types.md). Manifest fields: `category`, `manualURL`,
+    `callback`, `variadicReturns`, `stringMethod`, `deprecated`, `notes`,
+    `examples`.
+  - Probe gates: `API-001`..`API-005` verified with real PICO-8 0.2.7
+    (`testdata/probes/api-0-2-7/`) and recorded in [quirks.md](quirks.md):
+    strings have no metatable/methods/no `string` global; callbacks fixed to
+    `_init`/`_update`/`_update60`/`_draw`; optional forms/defaults and return
+    arity observed (including `print`'s two numeric returns noted in manifest);
+    stock Lua library globals absent.
+  - Implementation details: completion is case-sensitive prefix matching with
+    replacement `TextEdit` ranges, full items returned directly
+    (`isIncomplete:false`), fixed ranking groups 1–6, curated eight-snippet set
+    (`if`, `if-else`, `for`, `while`, `repeat`, `function`, `local function`,
+    `? print`); hover Markdown format with signature code block, kind/location,
+    doc prose/tags; optional `#include` filename go-to-definition implemented.
+- **Fixtures/tests:** catalog loader/validation/coverage/example-parse tests;
+  `testdata/symbols/multi-tab/` and `testdata/symbols/signature-string/` golden
+  fixtures for completion ranks/kinds/replacement, hover Markdown snapshots,
+  signature help active signature/parameter, cross-file definitions
+  (`{file,start,end}`) and document-symbol trees; analysis unit tests for
+  scopes/shadowing/forward globals/table members/string receivers/suppression/
+  UTF-8 replacement; LSP integration tests for capabilities, multi-tab cart
+  includes, hover precedence, unopened definition targets, `.p8:N` tab
+  mapping, include-filename definition, and tab-grouped outlines.
+- **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U;
+  max synthetic cart ~54k chars):**
+  - `BenchmarkCompleteMaxCart-16` ~13 µs/op, 2.6 KB/op, 35 allocs
+  - `BenchmarkHoverMaxCart-16` ~73 µs/op, 129 KB/op, 28 allocs
+  - `BenchmarkDefinitionMaxCart-16` ~0.26 µs/op, 96 B/op, 5 allocs
+  - `BenchmarkCatalogLoad-16` ~1.13 ms/op, 1.5 MB/op, 10,158 allocs (cached at
+    startup via `sync.Once`)
+  - `BenchmarkCatalogLookup-16` ~70 ns/op, 0 allocs

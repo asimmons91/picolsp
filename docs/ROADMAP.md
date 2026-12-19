@@ -469,8 +469,10 @@ configuration and workspace basics.
 
 ## Phase 3 — API catalog and core language intelligence
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-probe results, catalog content, and spec details pending.
+**Status:** Implemented — embedded PICO-8 0.2.7 catalog, shared LuaCATS
+foundation, symbol analysis, completion/hover/signature help/definition/
+document symbols, API-* probe results, golden fixtures, and tests/benchmarks
+complete (see [PHASE_3.md](specs/PHASE_3.md) §11).
 
 **Goal:** Everyday editing intelligence: Pico-8 API-aware completion, docs,
 signatures, and symbol navigation across a cart and its includes.
@@ -596,19 +598,18 @@ signatures, and symbol navigation across a cart and its includes.
   displays.
 
 ### Remaining open items
-- Probe/fixture results needed by Phase 3 behavior: API optional-arg
-  defaults/return arity/accepted argument shapes, callback names,
-  string-method availability (identifier case matching rules were resolved in
-  Phase 1: `ID-001`..`ID-004`).
-- Concrete catalog content and coverage: full list of 0.2.7 entries, category
-  names, manifest schema, manual URL/anchor mapping, golden coverage
-  checklist, original doc summaries, and optional example snippets.
-- Pinned LuaCATS/LuaLS syntax subset shared with Phase 4 (optional/vararg/
-  multiple-return/overload forms) and the exact manifest fields for
-  variable-return and string-method metadata.
-- Implementation details settled during the phase: exact completion
-  filter/range behavior and case handling, final curated snippet set, hover
-  Markdown formatting, and optional `#include` go-to-definition.
+- Resolved during Phase 3 implementation (see [PHASE_3.md](specs/PHASE_3.md)
+  §11): `API-001`..`API-005` probe results recorded in `quirks.md`; full
+  manual coverage/catalog manifest/coverage checklist and original summaries
+  committed under `internal/catalog/data/` and `testdata/catalog-coverage.txt`;
+  pinned LuaCATS/LuaLS subset and manifest fields recorded in
+  `catalog-workflow.md`/`types.md`; completion filtering/replacement ranges,
+  snippet set, hover formatting, and `#include` filename definition decided
+  and tested.
+- Deferred to later phases: full LuaCATS type checking/inference/user meta
+  files (Phase 4), workspace-wide references/rename/workspace symbols
+  (Phase 5), semantic tokens/formatting/code actions (Phase 6), plugins
+  (Phase 7), release/update workflow automation (Phase 8).
 
 ---
 
