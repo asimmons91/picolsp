@@ -107,10 +107,12 @@ Count characters of the flat source independently of tokens:
   multibyte glyph sequences in a long comment, INFO = 163 chars: 6 comment
   delimiter chars + 157 glyphs).
 - **Invalid/NUL bytes (`CHAR-008`):** Phase 1 counts every byte of invalid
-  UTF-8 (for example `0xFF`) as one character and preserves NUL bytes without
-  panic (`testdata/counting/invalid-bytes/`). PICO-8's `.p8` loader has a
-  separate quirk: it truncates each code line at the first NUL byte (dropping
-  NUL and the rest of that line); Phase 2 assembly owns loader compatibility.
+  UTF-8 (for example `0xFF`) as one character (`testdata/counting/invalid-bytes/`)
+  and preserves/counts raw NUL bytes without panic (covered by counting unit
+  tests; the raw loader probe `testdata/quirks/loader-nul/` records the separate
+  loader quirk). PICO-8's `.p8` loader truncates each code line at the first NUL
+  byte (dropping NUL and the rest of that line); Phase 2 assembly owns loader
+  compatibility.
 - **Line endings/trailing newline (`CHAR-003`/`CHAR-004`):** PICO-8's `.p8`
   loader normalizes CRLF to LF and excludes one final line terminator from
   `INFO`/editor character counts (saved copies are LF; `a=1\r\nb=2\r\n` gives

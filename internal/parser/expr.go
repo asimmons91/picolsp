@@ -151,6 +151,9 @@ func (p *parser) expressionErrorNode() *Node {
 }
 
 func (p *parser) parseExpression(minPrec int) *Node {
+	prevAllowEOFDot := p.allowEOFDot
+	p.allowEOFDot = false
+	defer func() { p.allowEOFDot = prevAllowEOFDot }()
 	if p.beyondLineLimit() {
 		return p.lineBoundaryErrorNode()
 	}
@@ -242,7 +245,7 @@ func (p *parser) parsePostfixExpression() *Node {
 			if p.isOperatorHere("]") {
 				parts = append(parts, Part{Token: p.take()})
 			} else {
-				parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected ']' near '%s'", p.foundText()))})
+				parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ']' near '%s'", p.foundText()))})
 			}
 			base = p.buildNode(NodeIndexExpr, parts, base.Span.Start)
 		case t.Kind == lexer.TokenOperator && t.Text == ".":
@@ -251,11 +254,13 @@ func (p *parser) parsePostfixExpression() *Node {
 			parts = append(parts, Part{Node: base}, Part{Token: dot})
 			if p.tokenKindHere(lexer.TokenIdentifier) {
 				parts = append(parts, Part{Token: p.take()})
-			} else if p.cur() == nil && p.lineLimit == 0 {
-				// PICO-8 0.2.7 accepts truncated field access at EOF.
+			} else if p.cur() == nil && p.lineLimit == 0 && p.allowEOFDot {
+				// PICO-8 0.2.7 accepts truncated field access at EOF in
+				// standalone statement expressions, not inside larger
+				// expressions.
 				parts = append(parts, Part{Node: p.missingNode()})
 			} else {
-				parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected field name near '%s'", p.foundText()))})
+				parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected field name near '%s'", p.foundText()))})
 			}
 			base = p.buildNode(NodeFieldExpr, parts, base.Span.Start)
 		case t.Kind == lexer.TokenOperator && t.Text == ":":
@@ -265,7 +270,7 @@ func (p *parser) parsePostfixExpression() *Node {
 			if p.tokenKindHere(lexer.TokenIdentifier) {
 				parts = append(parts, Part{Token: p.take()})
 			} else {
-				parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected method name near '%s'", p.foundText()))})
+				parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected method name near '%s'", p.foundText()))})
 			}
 			base = p.parseCallArgsWithParts(NodeMethodCallExpr, parts, base.Span.Start)
 		case t.Kind == lexer.TokenString || t.Kind == lexer.TokenLongString:
@@ -295,7 +300,7 @@ func (p *parser) parseCallArgsWithParts(kind NodeKind, parts []Part, fallback in
 		}
 	}
 	if !p.isOperatorHere("(") {
-		parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected '(' near '%s'", p.foundText()))})
+		parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected '(' near '%s'", p.foundText()))})
 		return p.buildNode(kind, parts, fallback)
 	}
 	open := p.take()
@@ -314,12 +319,13 @@ func (p *parser) parseCallArgsWithParts(kind NodeKind, parts []Part, fallback in
 	if p.isOperatorHere(")") {
 		parts = append(parts, Part{Token: p.take()})
 	} else if p.cur() == nil || p.beyondLineLimit() || p.tokenLine(p.curIndex()) != p.lastConsumedLine() {
-		parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
+		parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
 	} else {
 		p.reportAtCurrent("expected ')' near '%s'", p.foundText())
 		line := p.lastConsumedLine()
 		var errParts []Part
-		for p.cur() != nil && !p.isOperatorHere(")") && !p.beyondLineLimit() && p.curLine() == line {
+		for p.cur() != nil && !p.isOperatorHere(")") && !p.beyondLineLimit() && p.curLine() == line &&
+			!p.isBlockTerminator() && !p.isOperator(";") {
 			errParts = append(errParts, Part{Token: p.take()})
 		}
 		if len(errParts) > 0 {
@@ -328,7 +334,7 @@ func (p *parser) parseCallArgsWithParts(kind NodeKind, parts []Part, fallback in
 		if p.isOperatorHere(")") {
 			parts = append(parts, Part{Token: p.take()})
 		} else {
-			parts = append(parts, Part{Node: p.missingNode()})
+			parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
 		}
 	}
 	return p.buildNode(kind, parts, fallback)
@@ -385,7 +391,7 @@ func (p *parser) parsePrimaryExpression() *Node {
 			if p.isOperatorHere(")") {
 				parts = append(parts, Part{Token: p.take()})
 			} else {
-				parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
+				parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
 			}
 			return p.buildNode(NodeParenExpr, parts, p.tokens[open].Span.Start)
 		case "{":
@@ -411,7 +417,8 @@ func (p *parser) parseTableExpression() *Node {
 			p.reportAtCurrent("expected ',' or '}' near '%s'", p.foundText())
 			line := p.lastConsumedLine()
 			var errParts []Part
-			for p.cur() != nil && !p.isOperatorHere("}") && !p.beyondLineLimit() && p.curLine() == line {
+			for p.cur() != nil && !p.isOperatorHere("}") && !p.beyondLineLimit() && p.curLine() == line &&
+				!p.isBlockTerminator() && !p.isOperator(";") {
 				errParts = append(errParts, Part{Token: p.take()})
 			}
 			if len(errParts) > 0 {
@@ -444,7 +451,7 @@ func (p *parser) parseTableField() *Node {
 		if p.isOperatorHere("]") {
 			parts = append(parts, Part{Token: p.take()})
 		} else {
-			parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected ']' near '%s'", p.foundText()))})
+			parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ']' near '%s'", p.foundText()))})
 		}
 		if p.isOperatorHere("=") {
 			parts = append(parts, Part{Token: p.take()})
@@ -498,7 +505,7 @@ func (p *parser) parseFunctionParams() (*Node, bool) {
 		fallback = p.tokens[open].Span.Start
 		parts = append(parts, Part{Token: open})
 	} else {
-		parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected '(' near '%s'", p.foundText()))})
+		parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected '(' near '%s'", p.foundText()))})
 	}
 	if p.tokenOnLine() && !p.isOperatorHere(")") {
 		for {
@@ -529,7 +536,7 @@ func (p *parser) parseFunctionParams() (*Node, bool) {
 	if p.isOperatorHere(")") {
 		parts = append(parts, Part{Token: p.take()})
 	} else {
-		parts = append(parts, Part{Node: p.missingExpected(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
+		parts = append(parts, Part{Node: p.missingExpectedRecover(parts, fmt.Sprintf("expected ')' near '%s'", p.foundText()))})
 	}
 	return p.buildNode(NodeFunctionParams, parts, fallback), hasVararg
 }

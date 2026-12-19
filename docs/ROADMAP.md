@@ -174,7 +174,8 @@ are not built on guesses.
 ## Phase 1 — Pico-8 language front end
 
 **Status:** Implemented — front end, counters, token CLI, probe results, and
-fixtures complete; see
+flat/raw probe fixtures complete (full cart acceptance corpus and cart-aware
+benchmarks belong to Phase 2 assembly); see
 [`docs/specs/PHASE_1.md`](specs/PHASE_1.md) §11 for implementation record and
 probe/benchmark results.
 
@@ -195,15 +196,16 @@ and exact token/character counters.
 - **CLI counting utility:** count code text (cart-aware output arrives with the
   cart model in Phase 2).
 - **Conformance and robustness assets:** golden counting fixtures with expected
-  counts recorded from real Pico-8 `INFO`, a parser-acceptance corpus of valid
-  carts, unit tests, Go fuzz targets for lexer/parser, and max-size-cart
-  benchmarks.
+  counts recorded from real Pico-8 `INFO`, parser-acceptance fixtures of valid
+  flat code plus minimal raw quirk probe carts, unit tests, Go fuzz targets
+  for lexer/parser, and max-size synthetic flat-input benchmarks.
 
 ### Exit criteria
 - Counts match all golden fixtures, including the tricky cases captured in the
   spec.
-- Valid corpus carts parse with zero syntax errors; malformed/partial inputs
-  never panic and still produce defined counts and useful errors.
+- Valid parser corpus fixtures parse with zero syntax errors (full cart
+  acceptance corpus is Phase 2 work); malformed/partial inputs never panic
+  and still produce defined counts and useful errors.
 - Fuzz targets run clean; lexer/parser/benchmarks are tracked.
 - Counting and parse APIs are documented and usable without LSP concerns.
 

@@ -24,6 +24,7 @@ type parser struct {
 	varargAllowed bool
 	depth         int
 	nestingError  bool
+	allowEOFDot   bool
 }
 
 func newParser(src []byte, tokens []lexer.Token, lexical []source.Diagnostic) *parser {
@@ -393,22 +394,36 @@ func (p *parser) missingNode() *Node {
 // previous consumed line so the next line's statement is left untouched.
 func (p *parser) missingExpected(parts []Part, message string) *Node {
 	line := p.lastConsumedLine()
-	if p.cur() == nil {
-		pos := len(p.src)
-		if p.lineLimit > 0 {
-			pos = p.boundaryAfterParts(line, parts)
-		}
-		span := source.Span{Start: pos, End: pos}
-		p.report(span, message)
-		return &Node{Kind: NodeMissingToken, Span: span, Missing: true}
-	}
-	if p.beyondLineLimit() || p.tokenLine(p.curIndex()) != line {
+	if p.cur() == nil || p.beyondLineLimit() || p.tokenLine(p.curIndex()) != line {
 		pos := p.boundaryAfterParts(line, parts)
 		span := source.Span{Start: pos, End: pos}
 		p.report(span, message)
 		return &Node{Kind: NodeMissingToken, Span: span, Missing: true}
 	}
 	p.report(p.currentSpan(), message)
+	return p.missingNode()
+}
+
+// missingExpectedRecover reports a missing expression token/name and consumes
+// stray same-line tokens up to a recovery boundary (`;`, block terminator, or
+// end of logical line). It is used by delimiter/name positions where leaving a
+// stray token unconsumed would turn it into a duplicate same-span statement
+// diagnostic.
+func (p *parser) missingExpectedRecover(parts []Part, message string) *Node {
+	line := p.lastConsumedLine()
+	if p.cur() == nil || p.beyondLineLimit() || p.tokenLine(p.curIndex()) != line {
+		return p.missingExpected(parts, message)
+	}
+	start := p.curPos()
+	p.report(p.currentSpan(), message)
+	var errParts []Part
+	for p.cur() != nil && p.tokenOnLine() && p.curLine() == line &&
+		!p.isBlockTerminator() && !p.isOperator(";") {
+		errParts = append(errParts, Part{Token: p.take()})
+	}
+	if len(errParts) > 0 {
+		return p.buildNode(NodeError, errParts, start)
+	}
 	return p.missingNode()
 }
 
@@ -503,6 +518,7 @@ func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 	p.atChunkTop = top
 	blockHadError := false
 	firstStatement := true
+	lastDiagStart := -1
 	for !p.atEOF() {
 		if p.beyondLineLimit() {
 			break
@@ -517,8 +533,9 @@ func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 			continue
 		}
 		before := p.pos
+		diagStart := len(p.diagnostics)
 		savedSuppress := p.suppress
-		if firstStatement && entrySuppress {
+		if (firstStatement && entrySuppress) || (p.cur() != nil && p.curPos() == lastDiagStart) {
 			p.suppress = true
 		} else {
 			p.suppress = false
@@ -536,6 +553,14 @@ func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 			}
 			hadError = true
 			stmt = &Node{Kind: NodeError, Span: p.tokens[tok].Span, Parts: []Part{{Token: tok}}}
+		}
+		lastDiagStart = -1
+		if p.cur() != nil && len(p.diagnostics) > diagStart {
+			for _, d := range p.diagnostics[diagStart:] {
+				if d.Span.Start == p.curPos() {
+					lastDiagStart = d.Span.Start
+				}
+			}
 		}
 		if hadError {
 			blockHadError = true

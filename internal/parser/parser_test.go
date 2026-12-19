@@ -373,6 +373,37 @@ func TestParseRejectsPICO8Errors(t *testing.T) {
 		"if (true) a=1 while false do a=2\nend",
 		"if (true) a=function()\nend",
 		"if (true) ::L\n::",
+		"if (false) a=1 elseif true a=2",
+		"if false then a=1 elseif true a=2 end",
+		"if (true) a,\nb=2",
+		"if (true) a,b\nc=2",
+		"do ?1, end",
+		"x=a.",
+		"local x=a.",
+		"a+=b.",
+		"x=1+a.",
+		"a,b=c.",
+		"local a,b=a.",
+		"repeat a=1 until a.",
+		"if (true) repeat a=1 until\nb=2",
+		"while (false) repeat a=1 until\nb=2",
+		"x=a[1 2]",
+		"x=(1 2)",
+		"x=a. 2",
+		"x=a: 2",
+		"x=a:m 2",
+		"a= =1",
+		"a=)",
+		"a=,",
+		"local a = =1",
+		"a+=)",
+		"goto 1 foo",
+		"::1 a:: ::a::",
+		"for i=1 do end",
+		"for k,v pairs(t) do a=k end",
+		"for k in do end",
+		"function f(a,) end",
+		"t={[1 2}",
 	}
 	for _, src := range cases {
 		tree := Parse([]byte(src))
@@ -629,6 +660,8 @@ func TestParseRecoveryPreservesNextLine(t *testing.T) {
 		{"function f() return 1\na=2 end", "a=2"},
 		{"1\na=2", "a=2"},
 		{"f(1\nb=2", "b=2"},
+		{"f(1 x\nb=2", "b=2"},
+		{"f(1, x y\nb=2", "b=2"},
 	}
 	for _, tc := range cases {
 		tree := Parse([]byte(tc.src))
@@ -645,11 +678,8 @@ func TestParseRecoveryPreservesNextLine(t *testing.T) {
 		if !found {
 			t.Errorf("Parse(%q): next-line AssignStmt %q was not preserved", tc.src, tc.nextText)
 		}
-		if tc.src == "if (true) a=\nb=2" {
-			off := strings.Index(tc.src, "b=2")
-			if off >= 0 && tree.InErrorRegion(off) {
-				t.Errorf("Parse(%q): next-line statement start is in error region", tc.src)
-			}
+		if off := strings.Index(tc.src, tc.nextText); off >= 0 && tree.InErrorRegion(off) {
+			t.Errorf("Parse(%q): next-line statement start %d is in error region", tc.src, off)
 		}
 	}
 	// A missing closing delimiter must not swallow the next line either.
@@ -874,13 +904,149 @@ func TestNodeKindStrings(t *testing.T) {
 }
 
 func TestParseDeepNestingDoesNotPanic(t *testing.T) {
-	src := []byte(strings.Repeat("(", 100000))
-	tree := Parse(src)
-	if tree.Root == nil || tree.Root.Span.End != len(src) {
-		t.Fatalf("root span = %+v, want end %d", tree.Root, len(src))
+	for _, src := range [][]byte{
+		[]byte(strings.Repeat("(", 100000)),
+		[]byte(strings.Repeat("do ", 600) + strings.Repeat("end ", 600)),
+	} {
+		tree := Parse(src)
+		if tree.Root == nil || tree.Root.Span.End != len(src) {
+			t.Fatalf("root span = %+v, want end %d", tree.Root, len(src))
+		}
+		if len(tree.Diagnostics) == 0 {
+			t.Fatalf("Parse(%d bytes): expected nesting diagnostic", len(src))
+		}
 	}
-	if len(tree.Diagnostics) == 0 {
-		t.Fatal("expected nesting diagnostic")
+}
+
+func topLevelAssignTexts(tree *Tree, want string) bool {
+	if tree == nil || tree.Root == nil || len(tree.Root.Parts) == 0 || tree.Root.Parts[0].Node == nil {
+		return false
+	}
+	block := tree.Root.Parts[0].Node
+	for _, part := range block.Parts {
+		if part.Node != nil && part.Node.Kind == NodeAssignStmt && tree.NodeText(part.Node) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestParseSiblingBranchDiagnostics(t *testing.T) {
+	cases := []struct {
+		src  string
+		want int
+	}{
+		{"if true then\n a = ;\nelse\n b = ;\nend", 2},
+		{"if true then\n break\nelse\n b = ;\nend", 2},
+		{"if (true) a= elseif false then b= else c=", 3},
+		{"if (true) a= elseif false then b= elseif true then c=", 3},
+	}
+	for _, tc := range cases {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != tc.want {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want %d", tc.src, len(tree.Diagnostics), tree.Diagnostics, tc.want)
+		}
+	}
+}
+
+func TestParseSameLineRecoveryConsumesStrayTokens(t *testing.T) {
+	for _, src := range []string{
+		"x=a[1 2]", "x=(1 2)", "x=a. 2", "x=a: 2", "x=a:m 2",
+		"a= =1", "a=)", "a=,", "local a = =1", "a+=)",
+	} {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func TestParseSemicolonAndBlockRecovery(t *testing.T) {
+	for _, tc := range []struct{ src, next string }{
+		{"); a=1", "a=1"},
+		{"f(1 2; a=1", "a=1"},
+		{"goto 1; a=1", "a=1"},
+	} {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", tc.src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		if !topLevelAssignTexts(tree, tc.next) {
+			t.Errorf("Parse(%q): next semicolon statement %q not preserved at top level", tc.src, tc.next)
+		}
+		checkTokenMembership(t, tree)
+	}
+	for _, src := range []string{
+		"do ?1 end\nb=2",
+		"do f(1 2 end\nb=2",
+		"do t={1 2 end\nb=2",
+		"do for end\nb=2",
+	} {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		if !topLevelAssignTexts(tree, "b=2") {
+			t.Errorf("Parse(%q): b=2 was not recovered at top level", src)
+		}
+		checkTokenMembership(t, tree)
+	}
+}
+
+func TestParseGotoRecoveryAndTrailingSemicolons(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want int
+	}{
+		{"goto 1 foo", 1},
+		{"::1 a:: ::a::", 1},
+		{"goto foo\n::1 foo::", 2},
+	} {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != tc.want {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want %d", tc.src, len(tree.Diagnostics), tree.Diagnostics, tc.want)
+		}
+		for _, d := range tree.Diagnostics {
+			if strings.Contains(d.Message, "already defined") || strings.Contains(d.Message, "jumps into") {
+				t.Errorf("Parse(%q): spurious goto/scope diagnostic %+v", tc.src, d)
+			}
+		}
+	}
+	parseOK(t, "do goto skip; local x=1; ::skip::; end")
+	if tree := Parse([]byte("repeat goto skip; local x=1; ::skip::; until true")); len(tree.Diagnostics) == 0 {
+		t.Fatal("expected repeat-body goto scope diagnostic")
+	}
+}
+
+func TestParseMalformedHeadersAndRecovery(t *testing.T) {
+	for _, src := range []string{
+		"for i=1 do end", "for k,v pairs(t) do a=k end", "for k in do end",
+		"for k in pairs(t), do end", "function f(a,) end", "t={[1 2}", "t={[1]=}",
+	} {
+		if tree := Parse([]byte(src)); len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+	}
+	for _, src := range []string{"if (false) a=1 elseif true a=2", "if false then a=1 elseif true a=2 end"} {
+		if tree := Parse([]byte(src)); len(tree.Diagnostics) == 0 {
+			t.Errorf("Parse(%q): expected missing then/do diagnostic", src)
+		}
+	}
+	for _, tc := range []struct{ src, next string }{
+		{"if (true) a,\nb=2", "b=2"},
+		{"if (true) a,b\nc=2", "c=2"},
+	} {
+		tree := Parse([]byte(tc.src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", tc.src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+		if !topLevelAssignTexts(tree, tc.next) {
+			t.Errorf("Parse(%q): next-line assignment %q not preserved", tc.src, tc.next)
+		}
+	}
+	if tree := Parse([]byte("do ?1, end")); len(tree.Diagnostics) != 1 {
+		t.Errorf("Parse(do ?1, end) diagnostics = %d (%+v), want 1", len(tree.Diagnostics), tree.Diagnostics)
 	}
 }
 

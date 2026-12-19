@@ -396,8 +396,10 @@ this section defines the Phase 1 API and contract.
   real PICO-8 0.2.7 `INFO` by placing the identical `main.lua` text into a
   capture cart (e.g. a `.p8` whose `__lua__` contains the exact text, or
   `#include main.lua` if newline semantics are verified) and capturing `INFO`
-  verbatim. Document the capture method in `notes`; optionally store the
-  capture cart as `capture.p8` in the fixture directory (not used by tests).
+  verbatim. Document the capture method in `notes`; store the capture cart as
+  `capture.p8` in the fixture directory. `TestCountingFixtures` requires
+  `capture.p8` and verifies its bytes match the fixed header plus the exact
+  `main.lua` text and one final newline.
 - **Parser acceptance fixtures:** `expected.syntaxErrors: 0` in `meta.json`
   (new optional integer field added to the Phase 0 manifest schema, alongside
   other category-specific expectations). Invalid/recovery cases live in
@@ -524,7 +526,7 @@ Phase 1 is complete when:
   `testdata/parser/` (`shorthand`, `operators`, `declarations`, `lexical`,
   `local-eof`, `eof-field-dot`, `eof-target-comma` with
   `expected.syntaxErrors: 0`); rejection/recovery golden fixtures
-  `testdata/parser/recovery/`, `testdata/parser/rejected/` (66 diagnostics),
+  `testdata/parser/recovery/`, `testdata/parser/rejected/` (81 diagnostics),
   and `testdata/parser/rejected-colon/` with `diagnostics.golden.json`; raw
   loader/identifier probe fixtures under `testdata/quirks/` (`loader-crlf`,
   `loader-bare-cr`, `loader-trailing-newline`, `loader-nul`, `id-case`) with
@@ -540,8 +542,8 @@ Phase 1 is complete when:
   fails on an empty corpus).
 - **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U;
   max-size synthetic input ~69.6k chars, 8000 tokens):**
-  - lexer: `BenchmarkLexMaxSize-16` ~0.97 ms/op, ~71 MB/s
-  - counting: `BenchmarkCountMaxSize/Tokens-16` ~50 µs/op, ~1404 MB/s (source
-    bytes); `Chars-16` ~32 µs/op, ~2204 MB/s
-  - parser: `BenchmarkParseMaxSize-16` ~1.87 ms/op, ~37 MB/s
+  - lexer: `BenchmarkLexMaxSize-16` ~0.97 ms/op, ~72 MB/s
+  - counting: `BenchmarkCountMaxSize/Tokens-16` ~52 µs/op, ~1337 MB/s (source
+    bytes); `Chars-16` ~30 µs/op, ~2292 MB/s
+  - parser: `BenchmarkParseMaxSize-16` ~1.89 ms/op, ~37 MB/s
   - Compare manually or in Phase 8 CI; no CI benchmark gate in Phase 1.

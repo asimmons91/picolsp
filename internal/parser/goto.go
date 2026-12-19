@@ -56,7 +56,7 @@ func (p *parser) validateGotos(root *Node) {
 }
 
 func (p *parser) firstIdentifierToken(n *Node) (string, bool) {
-	if n == nil {
+	if n == nil || n.Kind == NodeError {
 		return "", false
 	}
 	for _, part := range n.Parts {

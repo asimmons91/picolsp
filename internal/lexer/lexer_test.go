@@ -160,6 +160,28 @@ func TestLexInvalidEscapeMarksTokenInvalid(t *testing.T) {
 	}
 }
 
+func TestLexMalformedBasedNumbers(t *testing.T) {
+	for _, text := range []string{"0x1.2.3", "0b1.0.1"} {
+		src := []byte("x=" + text)
+		res := Lex(src)
+		if len(res.Diagnostics) != 1 {
+			t.Fatalf("Lex(%q) diagnostics = %+v, want 1", src, res.Diagnostics)
+		}
+		found := false
+		for _, tok := range res.Tokens {
+			if tok.Kind == TokenNumber {
+				found = true
+				if !tok.Invalid || tok.Text != text || tok.Span != (source.Span{Start: 2, End: len(src)}) {
+					t.Fatalf("Lex(%q) number token = %+v", src, tok)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("Lex(%q): no number token", src)
+		}
+	}
+}
+
 func TestLexShortStringEdges(t *testing.T) {
 	t.Run("newline terminates", func(t *testing.T) {
 		src := []byte("a=\"abc\nb=2")
@@ -245,6 +267,47 @@ func TestLexShortStringEdges(t *testing.T) {
 			if !found {
 				t.Fatalf("Lex(%q): no string token", src)
 			}
+		}
+	})
+	t.Run("z escape skips whitespace", func(t *testing.T) {
+		for _, src := range [][]byte{
+			[]byte("a=\"x\\z \t\n\r\n  y\""),
+			[]byte("a=\"x\\z\ry\""),
+			[]byte("a=\"x\\z\vy\""),
+		} {
+			res := Lex(src)
+			if len(res.Diagnostics) != 0 {
+				t.Fatalf("Lex(%q) diagnostics = %+v, want none", src, res.Diagnostics)
+			}
+			found := false
+			for _, tok := range res.Tokens {
+				if tok.Kind == TokenString {
+					found = true
+					if tok.Invalid || tok.Span != (source.Span{Start: 2, End: len(src)}) || tok.Text != string(src[2:]) {
+						t.Fatalf("Lex(%q) string token = %+v", src, tok)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("Lex(%q): no string token", src)
+			}
+		}
+		src := []byte("a=\"x\\z")
+		res := Lex(src)
+		if len(res.Diagnostics) != 1 {
+			t.Fatalf("Lex(%q) diagnostics = %+v, want 1", src, res.Diagnostics)
+		}
+		found := false
+		for _, tok := range res.Tokens {
+			if tok.Kind == TokenString {
+				found = true
+				if !tok.Invalid || tok.Span != (source.Span{Start: 2, End: len(src)}) {
+					t.Fatalf("Lex(%q) string token = %+v", src, tok)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("Lex(%q): no string token", src)
 		}
 	})
 	t.Run("malformed hex escape", func(t *testing.T) {

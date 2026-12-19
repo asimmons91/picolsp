@@ -74,3 +74,21 @@ goto 1
 function f() return 1,
 b=2 end
 if (true) local a,
+if (false) a=1 elseif true a=2
+if false then a=1 elseif true a=2 end
+if (true) a,
+b=2
+if (true) a,b
+c=2
+do ?1, end
+for i=1 do end
+for k,v pairs(t) do a=k end
+for k in do end
+function f(a,) end
+t={[1 2}
+x=a[1 2]
+x=(1 2)
+x=a. 2
+a= =1
+for k in pairs(t), do end
+t={[1]=}
