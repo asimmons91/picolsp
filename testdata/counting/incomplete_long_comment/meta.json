@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "incomplete_long_comment",
+  "description": "Flat PICO-8 code containing only an unterminated long comment.",
+  "tags": [
+    "counting",
+    "phase1",
+    "probe",
+    "incomplete"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 0,
+    "chars": 7,
+    "compressed": 7,
+    "rawInfo": "file: capture.p8\ntokens:         0 /  8192\nchars:          7 / 65535\ncompressed:     7 / 15616"
+  },
+  "notes": "Captured from official desktop PICO-8 0.2.7 on linux-amd64 via capture.p8 INFO. An unterminated long comment costs 0 tokens and all its bytes count as characters (TOK-010)."
+}

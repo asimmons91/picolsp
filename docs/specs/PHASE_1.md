@@ -32,7 +32,7 @@ unit is just code tokens `#` + `include`).
 
 **Probe status:** Phase 1 rules are probe-verified against PICO-8 0.2.7 and
 recorded in [quirks.md](quirks.md) (`CHAR-002`..`CHAR-008`, `TOK-001`..
-`TOK-010`, `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-007`)
+`TOK-010`, `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`)
 with fixture data in `testdata/counting/` and `testdata/parser/` (see §11).
 `CHAR-006` include-line replacement accounting is deferred to Phase 2, and
 remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes; neither blocks
@@ -181,7 +181,8 @@ desugaring):
   operators, binary/hex fractional literals, `//` comments, single-line
   `if (cond) ...` and `while (cond) ...` shorthands (line-bounded, optional
   `do` in place of `then` since 0.2.6), `?` print shorthand statement
-  (placement/line rules per probes), assignment operators on one line, etc.
+  (placement/line rules per probes), compound assignments (newline placement
+  per `SYN-008`), etc.
 - **Shorthand AST/CST nodes preserve original syntax**:
   - `ShorthandIfStmt` / `ShorthandWhileStmt`: parenthesized condition, body
     statements on the same line, line boundary ends the construct; same-line
@@ -439,26 +440,32 @@ Phase 1 is complete when:
   suffix detection; per-file errors in JSON mode; totals line for >1 path;
   exit codes 0/1).
 - **Probe results:** Phase 1 rows `CHAR-002`..`CHAR-008`, `TOK-001`..
-  `TOK-010`, `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-007`
+  `TOK-010`, `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`
   recorded in [quirks.md](quirks.md) and reflected in
   [dialect.md](dialect.md)/[counting.md](counting.md). `CHAR-006` remains
   deferred to Phase 2 include assembly; remaining `INC-*`/`CART-*` rows are
   Phase 2 boundary probes and do not block Phase 1.
 - **Fixtures:** counting oracle captures under `testdata/counting/`
-  (`operators` 161 tokens/580 chars, `unicode` 5/82, `whitespace` 8/116,
-  `invalid_bytes` 3/21, `incomplete` 3/6); parser acceptance fixtures under
-  `testdata/parser/` (`shorthand`, `operators`, `declarations`, `lexical`
-  with `expected.syntaxErrors: 0`); recovery golden fixture
-  `testdata/parser/recovery/` with `diagnostics.golden.json`.
-- **Verification:** `mise run check` and `mise run cross` pass; fuzz smoke
-  runs for `FuzzLexer`, `FuzzParser`, `FuzzCountTokens`, and `FuzzCountChars`
-  completed cleanly (3s each, no saved failures); optional external corpus
-  runner is `PICOLSP_EXTERNAL_CORPUS=/path go test ./internal/parser -run
-  TestExternalCorpus`.
+  (`operators` 208 tokens/696 chars, `unicode` 5/82, `whitespace` 8/116,
+  `invalid_bytes` 3/21, `incomplete` 3/6, `incomplete_long_comment` 0/7);
+  parser acceptance fixtures under `testdata/parser/` (`shorthand`,
+  `operators`, `declarations`, `lexical` with `expected.syntaxErrors: 0`);
+  rejection/recovery golden fixtures `testdata/parser/recovery/`,
+  `testdata/parser/rejected/`, and `testdata/parser/rejected_colon/` with
+  `diagnostics.golden.json`; raw loader probe fixtures under
+  `testdata/quirks/` (`loader_crlf`, `loader_bare_cr`,
+  `loader_trailing_newline`, `loader_nul`).
+- **Verification:** `mise run check` and `mise run cross` pass; fuzz targets
+  (seeded from committed fixtures plus snippets) completed 3s local smoke runs
+  cleanly for `FuzzLexer`, `FuzzParser`, `FuzzCountTokens`, and
+  `FuzzCountChars`; optional external corpus runner is
+  `PICOLSP_EXTERNAL_CORPUS=/path go test ./internal/parser -run
+  TestExternalCorpus` (runs lexer/parser/counters with panic reporting and
+  fails on an empty corpus).
 - **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U;
   max-size synthetic input ~69.6k chars, 8000 tokens):**
-  - lexer: `BenchmarkLexMaxSize-16` ~0.92 ms/op, ~75 MB/s
-  - counting: `BenchmarkCountMaxSize/Tokens-16` ~51 µs/op, ~189 MB/s;
-    `Chars-16` ~43 µs/op, ~1604 MB/s
-  - parser: `BenchmarkParseMaxSize-16` ~2.4 ms/op, ~29 MB/s
+  - lexer: `BenchmarkLexMaxSize-16` ~1.0 ms/op, ~69 MB/s
+  - counting: `BenchmarkCountMaxSize/Tokens-16` ~52 µs/op, ~1350 MB/s (source
+    bytes); `Chars-16` ~30 µs/op, ~2340 MB/s
+  - parser: `BenchmarkParseMaxSize-16` ~1.8 ms/op, ~39 MB/s
   - Compare manually or in Phase 8 CI; no CI benchmark gate in Phase 1.

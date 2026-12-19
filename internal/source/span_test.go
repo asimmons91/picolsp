@@ -14,6 +14,11 @@ func TestSpanHelpers(t *testing.T) {
 	if got := string((Span{Start: -4, End: 99}).Slice(src)); got != string(src) {
 		t.Fatalf("clamped Slice = %q", got)
 	}
+	for _, sp := range []Span{{Start: 0, End: -1}, {Start: -5, End: -1}, {Start: 4, End: 2}} {
+		if got := sp.Slice(src); len(got) != 0 {
+			t.Fatalf("Slice(%+v) = %q, want empty", sp, got)
+		}
+	}
 	idx := NewLineIndex(src)
 	wantLines := []int{0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3}
 	for off, want := range wantLines {

@@ -271,11 +271,11 @@ and exact token/character counters.
 
 ### Remaining open items
 - All Phase 1 probe rows (`CHAR-002`..`CHAR-008`, `TOK-001`..`TOK-010`,
-  `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-007`) are
+  `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`) are
   recorded in `quirks.md`; `CHAR-006` is deferred to Phase 2 include assembly.
   Remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes.
-- Synthetic counting/parser fixtures and recovery golden diagnostics are
-  committed; a small curated set of permissively licensed real flat `.lua`
+- Synthetic counting/parser acceptance, rejection/recovery golden fixtures, and
+  raw loader probe fixtures under `testdata/quirks/` are committed; a small curated set of permissively licensed real flat `.lua`
   sources remains optional (external corpus runner is env-gated and not in
   CI).
 - CST/parser API, precedence table, and diagnostic messages are implemented

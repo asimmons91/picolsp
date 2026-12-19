@@ -98,10 +98,11 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
   `@`/`$` are unary-only (`1@2`, `1$2` fail; `SYN-007`).
 - Bitwise/rotation: `&`, `|`, `^^`, `~`, `<<`, `>>`, `>>>`, `<<>`, `>><`.
 - Comparison: `== ~= != < <= > >=`.
-- Assignment: `=` and single-token compound assignments `+= -= *= /= %= \=
-  ^= ..= &= |= ^^= <<= >>= >>>= <<>= >><=`; compound operators may span
-  newlines like ordinary Lua whitespace (`a\n+=2` accepted). There is no `~=`
-  compound assignment (that spelling is inequality).
+- Assignment: `=` (validated variable targets) and single-token compound
+  assignments `+= -= *= /= %= \= ^= ..= &= |= ^^= <<= >>= >>>= <<>= >><=`;
+  compound operators may span newlines like ordinary Lua whitespace (literal
+  sequences `a += \n2` and `a\n+=2` both set `a=3`, `SYN-008`). There is no
+  `~=` compound assignment (that spelling is inequality).
 - Punctuation: `( ) [ ] { } , ; : :: . ...`.
 - Print shorthand: `?` (dedicated `Question` token; see below).
 - Precedence (lowest to highest, verified by probes for power/right-assoc
@@ -125,12 +126,14 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
   and colon `:` separators are rejected (`SYN-004`).
 - **Compound assignments:** statement shorthand `a op= expr` with a single
   operator token; whitespace/newlines around the operator are accepted.
-- **`?` print shorthand:** at statement position, `?` consumes the remainder
-  of its line as an optional expression (`?` alone is accepted) and must be
-  the last construct on the line (`SYN-003`). It may follow statements or a
-  shorthand `if` on the same line (`if (true) a=1 ?2`); a second `?` on the
-  same line, `?` before `;`, or `?` before `end`/another statement is a syntax
-  error. `?` inside a call expression is not a value operator.
+- **`?` print shorthand:** at statement or expression position, `?` consumes
+  the remainder of its line as an optional comma-separated expression list
+  (`?` alone is accepted) and must be the last construct on the line
+  (`SYN-003`). It may follow statements or a shorthand `if` on the same line
+  (`if (true) a=1 ?2`), and may appear after `=` at line end (`x=?1`,
+  `x=?1,2`, `local x=?1`); `f(?1)`, `t={?1}`, `return ?1 end` with a same-line
+  terminator, a second `?` on the same line, or `?` before `;`/another
+  statement is a syntax error.
 - **Labels and `goto`:** `::name::` and `goto name` are accepted (forward and
   backward jumps); undefined labels and jumps into the scope of a local
   declaration are syntax errors (`SYN-005`).
@@ -139,13 +142,20 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
 
 ### Standard Lua 5.2 constructs
 
-Chunks/blocks; local/global assignments (multiple targets/values); function
-declarations/expressions, `local function`, methods (`function t:m()`),
-varargs and parameters; calls including method calls and string/table call
-sugar; table constructors (list/record/mixed and trailing separators);
+Chunks/blocks; local/global assignments with validated lvalue targets
+(multiple targets/values); function declarations/expressions, `local function`,
+methods (`function t:m()`), varargs and parameters; calls including method
+calls and string/table call sugar on prefix expressions only (`(1)[1]` and
+`(function() end)()` are valid via parentheses; `1(2)`, `{}.x`, etc. are
+rejected); table constructors (list/record/mixed and trailing separators);
 indexing/dot access; standard `if`/`elseif`/`else`/`end`; `while`/`do`/`end`;
-numeric and generic `for`; `repeat`/`until`; `do` blocks; `return`; `break`;
-`goto`/labels; parenthesized expressions; literals; unary/binary expressions.
+numeric and generic `for`; `repeat`/`until`; `do` blocks; `return` (must be
+last statement of its block with optional single `;`; direct chunk-level
+`return` is rejected by PICO-8 0.2.7); `break` (only inside loops; loop context
+does not cross nested functions); `goto`/labels (undefined/duplicate labels
+and jumps into local scope rejected; trailing label in a non-chunk block is
+outside earlier local scopes, allowing `goto continue`); parenthesized
+expressions; literals; unary/binary expressions.
 The CST preserves original tokens and syntax with no desugaring; shorthand
 nodes (`ShorthandIfStmt`, `ShorthandWhileStmt`, `PrintShorthandStmt`,
 `CompoundAssignStmt`) record their original tokens.
@@ -170,8 +180,9 @@ while (false);               -- empty shorthand body
   [quirks.md](quirks.md)).
 - Numeric literal forms/exponents/adjacent identifiers: `NUM-001`..`NUM-004`
   (verified).
-- Shorthand line boundaries, `do`/`then`, `?` placement, empty bodies,
-  labels/goto, call sugar, operator roles: `SYN-001`..`SYN-007` (verified).
+- Shorthand line boundaries, `do`/`then`, `?` placement/arguments, empty
+  bodies, labels/goto, call sugar, operator roles, compound newlines:
+  `SYN-001`..`SYN-008` (verified).
 - P8SCII escapes and string termination are verified by lexer/parser tests and
   `testdata/parser/operators/`. `#include` and `-->8` semantics remain Phase 2
   concerns ([cart-format.md](cart-format.md), `INC-*`, `CART-*`).
@@ -191,9 +202,16 @@ while (false);               -- empty shorthand body
   [`testdata/parser/declarations/`](../../testdata/parser/declarations/), and
   [`testdata/parser/lexical/`](../../testdata/parser/lexical/)
   (`expected.syntaxErrors: 0`).
-- Recovery golden fixture:
-  [`testdata/parser/recovery/`](../../testdata/parser/recovery/)
+- Recovery/rejection golden fixtures:
+  [`testdata/parser/recovery/`](../../testdata/parser/recovery/),
+  [`testdata/parser/rejected/`](../../testdata/parser/rejected/), and
+  [`testdata/parser/rejected_colon/`](../../testdata/parser/rejected_colon/)
   (`diagnostics.golden.json`).
+- Raw loader probe fixtures:
+  [`testdata/quirks/loader_crlf/`](../../testdata/quirks/loader_crlf/),
+  [`testdata/quirks/loader_bare_cr/`](../../testdata/quirks/loader_bare_cr/),
+  [`testdata/quirks/loader_trailing_newline/`](../../testdata/quirks/loader_trailing_newline/),
+  [`testdata/quirks/loader_nul/`](../../testdata/quirks/loader_nul/).
 - Counting fixtures with real PICO-8 `INFO` captures:
   [`testdata/counting/operators/`](../../testdata/counting/operators/),
   [`testdata/counting/unicode/`](../../testdata/counting/unicode/),
@@ -204,7 +222,7 @@ while (false);               -- empty shorthand body
 ## Open unknowns / probe tasks
 
 Phase 1 rows `CHAR-002`..`CHAR-008`, `TOK-001`..`TOK-010`, `ID-001`..`ID-004`,
-`NUM-001`..`NUM-004`, `SYN-001`..`SYN-007` are verified except `CHAR-006`
+`NUM-001`..`NUM-004`, `SYN-001`..`SYN-008` are verified except `CHAR-006`
 (deferred to Phase 2 `#include` assembly). Remaining `INC-*`/`CART-*` rows
 are Phase 2 boundary probes and do not block Phase 1 exit.
 

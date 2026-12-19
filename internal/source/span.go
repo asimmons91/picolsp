@@ -30,6 +30,9 @@ func (s Span) Slice(src []byte) []byte {
 	if start < 0 {
 		start = 0
 	}
+	if end < 0 {
+		end = 0
+	}
 	if end > len(src) {
 		end = len(src)
 	}

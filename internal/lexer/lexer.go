@@ -153,6 +153,8 @@ func (l *lexer) run() {
 		case c == '[':
 			if level, openEnd, ok := longBracketOpen(l.src, l.i); ok {
 				l.scanLongString(level, openEnd)
+			} else if l.peek(1) == '=' {
+				l.scanInvalidLongBracket()
 			} else {
 				l.scanOperator()
 			}
@@ -258,14 +260,26 @@ func (l *lexer) scanDashComment() {
 	}
 }
 
+func (l *lexer) scanInvalidLongBracket() {
+	start := l.i
+	l.i++
+	for l.i < len(l.src) && l.src[l.i] == '=' {
+		l.i++
+	}
+	text := string(l.src[start:l.i])
+	l.emit(TokenError, start, l.i, true)
+	l.diag(start, l.i, fmt.Sprintf("invalid long string delimiter near '%s'", text))
+}
+
 func (l *lexer) scanShortString(quote byte) {
 	start := l.i
+	invalid := false
 	l.i++
 	for l.i < len(l.src) {
 		c := l.src[l.i]
 		if c == quote {
 			l.i++
-			l.emit(TokenString, start, l.i, false)
+			l.emit(TokenString, start, l.i, invalid)
 			return
 		}
 		if c == '\n' || c == '\r' {
@@ -314,16 +328,21 @@ func (l *lexer) scanShortString(quote byte) {
 					l.i += 3
 					continue
 				}
+				invalid = true
 				l.diag(escStart, escStart+2, fmt.Sprintf("invalid escape sequence near '\\%c'", e))
 				l.i++
 				continue
 			}
 			if isDigit(e) {
-				n := 1
+				value := int(e - '0')
 				l.i++
-				for n < 3 && l.i < len(l.src) && isDigit(l.src[l.i]) {
+				for n := 1; n < 3 && l.i < len(l.src) && isDigit(l.src[l.i]); n++ {
+					value = value*10 + int(l.src[l.i]-'0')
 					l.i++
-					n++
+				}
+				if value > 255 {
+					invalid = true
+					l.diag(escStart, l.i, fmt.Sprintf("decimal escape too large near '%s'", l.src[escStart:l.i]))
 				}
 				continue
 			}
@@ -331,6 +350,7 @@ func (l *lexer) scanShortString(quote byte) {
 				l.i++
 				continue
 			}
+			invalid = true
 			l.diag(escStart, l.i+1, fmt.Sprintf("invalid escape sequence near '\\%c'", e))
 			l.i++
 			continue

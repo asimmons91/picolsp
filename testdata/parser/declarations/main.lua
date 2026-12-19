@@ -26,4 +26,3 @@ do
 end
 goto done
 ::done::
-return a

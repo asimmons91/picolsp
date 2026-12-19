@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "lexical",
-  "description": "Flat PICO-8 code exercising identifier case/Unicode rules, numeric forms/adjacency, and unary sign forms.",
+  "description": "Flat PICO-8 code exercising identifier case/Unicode rules, numeric forms/adjacency including uppercase hex/binary prefixes, and unary sign forms.",
   "tags": [
     "parser",
     "phase1",
@@ -22,5 +22,5 @@
   "expected": {
     "syntaxErrors": 0
   },
-  "notes": "Identifiers are case-sensitive and bytes >= 0x80 are accepted in identifiers; numeric forms include leading/trailing dot, hex/binary fractions, uppercase prefixes, adjacency after decimal/hex prefixes, and unary signs. Verified with PICO-8 0.2.7 headless probes."
+  "notes": "Identifiers are case-sensitive and bytes >= 0x80 are accepted in identifiers; numeric forms include leading/trailing dot, uppercase/lowercase hex/binary prefixes/fractions, adjacency after decimal/hex prefixes, and unary signs. Verified with PICO-8 0.2.7 headless probes."
 }

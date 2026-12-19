@@ -1,10 +1,13 @@
 package counting
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/source"
 )
 
 func countTokens(src string) int {
@@ -64,6 +67,7 @@ func TestCountTokensProbedRules(t *testing.T) {
 		{"? 1", 2},
 		{"? -1", 2},
 		{"?1+2", 4},
+		{"?1,2", 3},
 		{"a=\"hello world\"", 3},
 		{"a=[[hello world]]", 3},
 		{"if (true) a=1", 6},
@@ -127,9 +131,85 @@ func TestCountCharsProbedRules(t *testing.T) {
 	}
 }
 
-func FuzzCountTokens(f *testing.F) {
+func TestP8SCIIGlyphTableCountsOne(t *testing.T) {
+	if len(p8sciiGlyphUTF8) == 0 {
+		t.Fatal("empty glyph table")
+	}
+	seen := make(map[string]bool)
+	for _, seq := range p8sciiGlyphUTF8 {
+		if len(seq) <= 1 {
+			t.Errorf("glyph sequence %q is not multibyte", seq)
+		}
+		if seen[seq] {
+			t.Errorf("duplicate glyph sequence %q", seq)
+		}
+		seen[seq] = true
+		if got := CountChars([]byte(seq)); got != 1 {
+			t.Errorf("CountChars(%q) = %d, want 1", seq, got)
+		}
+	}
+}
+
+func TestCountCharsRangeAndContributions(t *testing.T) {
+	src := []byte("a=-1 ?2")
+	if got := CountCharsRange(src, source.Span{Start: 0, End: 4}); got != 4 {
+		t.Fatalf("CountCharsRange = %d, want 4", got)
+	}
+	if got := CountCharsRange(src, source.Span{Start: 0, End: -1}); got != 0 {
+		t.Fatalf("negative-end range = %d, want 0", got)
+	}
+	tokens := lexer.Lex(src).Tokens
+	res := CountTokens(tokens)
+	if res.Total != 5 {
+		t.Fatalf("total = %d, want 5", res.Total)
+	}
+	var sawFolded, sawZero bool
+	var lastIdx = -1
+	for _, c := range res.Contributions {
+		if c.TokenIndex <= lastIdx {
+			t.Fatalf("contributions not ordered: %+v", res.Contributions)
+		}
+		lastIdx = c.TokenIndex
+		tok := tokens[c.TokenIndex]
+		if tok.IsTrivia() {
+			t.Fatalf("trivia included in contributions: %+v", c)
+		}
+		if c.Span != tok.Span {
+			t.Fatalf("contribution span = %+v, want %+v", c.Span, tok.Span)
+		}
+		if tok.Text == "-" && c.Count == 0 {
+			sawFolded = true
+		}
+		if tok.Text == " " {
+			t.Fatalf("whitespace contribution present")
+		}
+		if c.Count == 0 && !tok.IsTrivia() {
+			sawZero = true
+		}
+	}
+	if !sawFolded || !sawZero {
+		t.Fatalf("missing folded/zero contribution: folded=%v zero=%v", sawFolded, sawZero)
+	}
+	if got := CountTokens(lexer.Lex([]byte("--[[abc")).Tokens).Total; got != 0 {
+		t.Fatalf("unterminated long comment tokens = %d, want 0", got)
+	}
+}
+
+func seedCountingFuzz(f *testing.F) {
 	f.Add([]byte("a=1"))
 	f.Add([]byte("-1 ~2 a+=3 ?x"))
+	for _, pattern := range []string{"../../testdata/counting/*/main.lua", "../../testdata/parser/*/main.lua"} {
+		paths, _ := filepath.Glob(pattern)
+		for _, path := range paths {
+			if data, err := os.ReadFile(path); err == nil {
+				f.Add(data)
+			}
+		}
+	}
+}
+
+func FuzzCountTokens(f *testing.F) {
+	seedCountingFuzz(f)
 	f.Fuzz(func(t *testing.T, src []byte) {
 		toks := lexer.Lex(src).Tokens
 		res := CountTokens(toks)
@@ -150,8 +230,7 @@ func FuzzCountTokens(f *testing.F) {
 }
 
 func FuzzCountChars(f *testing.F) {
-	f.Add([]byte("a=1"))
-	f.Add([]byte("a=\"♥\" -- é"))
+	seedCountingFuzz(f)
 	f.Fuzz(func(t *testing.T, src []byte) {
 		if got := CountChars(src); got < 0 {
 			t.Fatalf("negative char count %d", got)
@@ -169,7 +248,7 @@ func BenchmarkCountMaxSize(b *testing.B) {
 	src := []byte(sb.String())
 	tokens := lexer.Lex(src).Tokens
 	b.Run("Tokens", func(b *testing.B) {
-		b.SetBytes(int64(len(tokens)))
+		b.SetBytes(int64(len(src)))
 		for i := 0; i < b.N; i++ {
 			_ = CountTokens(tokens)
 		}

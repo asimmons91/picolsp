@@ -18,4 +18,17 @@ if (true) ?"yes"
 comment ]]
 local p,q = 1,2
 -->8
+-- second tab
 ? "tab"
+long = [[hello world]]
+?1
+? 1
+? -1
+?1+2
+?1,2
+x=?1
+a=1; ::l:: ; b=2
+b=1+-2
+c=1*-2
+d=-0x11+~0x11
+e=2^-2

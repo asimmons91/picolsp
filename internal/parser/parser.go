@@ -16,6 +16,9 @@ type parser struct {
 	pos         int
 	suppress    bool
 	gotoScopes  []*gotoScope
+	lineLimit   int
+	loopDepth   int
+	atChunkTop  bool
 }
 
 func newParser(src []byte, tokens []lexer.Token, lexical []source.Diagnostic) *parser {
@@ -161,6 +164,26 @@ func (p *parser) currentSpan() source.Span {
 	return source.Span{Start: n, End: n}
 }
 
+func (p *parser) beyondLineLimit() bool {
+	return p.lineLimit > 0 && p.cur() != nil && p.tokenLine(p.curIndex()) != p.lineLimit-1
+}
+
+func (p *parser) lineBoundaryErrorNode() *Node {
+	t := p.cur()
+	if t == nil {
+		pos := len(p.src)
+		p.report(source.Span{Start: pos, End: pos}, "unexpected end of line in shorthand expression")
+		return &Node{Kind: NodeError, Span: source.Span{Start: pos, End: pos}}
+	}
+	p.report(t.Span, "unexpected token across line boundary near '"+p.foundText()+"'")
+	line := p.tokenLine(p.curIndex())
+	var parts []Part
+	for p.cur() != nil && p.tokenLine(p.curIndex()) == line {
+		parts = append(parts, Part{Token: p.take()})
+	}
+	return p.buildNode(NodeError, parts, t.Span.Start)
+}
+
 func (p *parser) report(span source.Span, message string) {
 	if p.suppress {
 		return
@@ -271,6 +294,8 @@ func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 	var parts []Part
 	startPos := p.curPos()
 	entrySuppress := p.suppress
+	prevChunkTop := p.atChunkTop
+	p.atChunkTop = top
 	blockHadError := false
 	for !p.atEOF() {
 		if !top && p.isKeywordAny(stops) {
@@ -305,6 +330,7 @@ func (p *parser) parseBlock(stops map[string]bool, top bool) *Node {
 			parts = append(parts, Part{Node: stmt})
 		}
 	}
+	p.atChunkTop = prevChunkTop
 	if blockHadError {
 		p.suppress = true
 	} else {

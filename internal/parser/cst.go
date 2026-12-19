@@ -60,6 +60,7 @@ const (
 	NodeFieldExpr
 	NodeCallExpr
 	NodeMethodCallExpr
+	NodePrintShorthandExpr
 )
 
 var nodeKindNames = [...]string{
@@ -107,6 +108,7 @@ var nodeKindNames = [...]string{
 	NodeFieldExpr:          "FieldExpr",
 	NodeCallExpr:           "CallExpr",
 	NodeMethodCallExpr:     "MethodCallExpr",
+	NodePrintShorthandExpr: "PrintShorthandExpr",
 }
 
 func (k NodeKind) String() string {
@@ -251,6 +253,11 @@ func (t *Tree) NarrowestNodeAt(offset int) *Node {
 func (t *Tree) InErrorRegion(offset int) bool {
 	if t == nil || t.Root == nil {
 		return false
+	}
+	for _, tok := range t.Tokens {
+		if tok.Invalid && tok.Span.Contains(offset) {
+			return true
+		}
 	}
 	found := false
 	var visit func(*Node)

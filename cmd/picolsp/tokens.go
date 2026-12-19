@@ -61,7 +61,6 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	results := make([]tokenFileResult, 0, len(paths))
 	var total tokenTotals
 	hadError := false
-	validCount := 0
 
 	for _, path := range paths {
 		var data []byte
@@ -94,7 +93,6 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		results = append(results, tokenFileResult{Path: path, Tokens: &tokVal, Chars: &charVal})
 		total.Tokens += tokens
 		total.Chars += chars
-		validCount++
 		if !asJSON {
 			if _, err := fmt.Fprintf(stdout, "%s: %d tokens, %d chars\n", path, tokens, chars); err != nil {
 				fmt.Fprintf(stderr, "picolsp: writing output: %v\n", err)
@@ -111,7 +109,7 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "picolsp: writing JSON output: %v\n", err)
 			return 1
 		}
-	} else if len(paths) > 1 && validCount > 0 {
+	} else if len(paths) > 1 {
 		if _, err := fmt.Fprintf(stdout, "total: %d tokens, %d chars\n", total.Tokens, total.Chars); err != nil {
 			fmt.Fprintf(stderr, "picolsp: writing output: %v\n", err)
 			return 1

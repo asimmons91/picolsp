@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "declarations",
-  "description": "Flat PICO-8 code exercising locals, functions/methods, tables, loops, repeat/do, calls, labels/goto, and return.",
+  "description": "Flat PICO-8 code exercising locals, functions/methods, tables, loops, repeat/do, calls, labels/goto, and returns inside functions/blocks.",
   "tags": [
     "parser",
     "phase1",
@@ -21,5 +21,5 @@
   "expected": {
     "syntaxErrors": 0
   },
-  "notes": "Valid PICO-8 0.2.7 syntax; verified by headless pico8 -x compilation probes during Phase 1. Expected zero syntax-error diagnostics from the Phase 1 parser."
+  "notes": "Valid PICO-8 0.2.7 syntax; direct chunk-level return is rejected by PICO-8 so returns are inside functions/blocks. Expected zero syntax-error diagnostics."
 }

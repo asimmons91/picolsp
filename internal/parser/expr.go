@@ -88,7 +88,8 @@ func (p *parser) canStartExpression() bool {
 		return true
 	}
 	switch t.Kind {
-	case lexer.TokenIdentifier, lexer.TokenNumber, lexer.TokenString, lexer.TokenLongString:
+	case lexer.TokenIdentifier, lexer.TokenNumber, lexer.TokenString, lexer.TokenLongString,
+		lexer.TokenQuestion:
 		return true
 	case lexer.TokenKeyword:
 		switch t.Text {
@@ -143,11 +144,17 @@ func (p *parser) expressionErrorNode() *Node {
 }
 
 func (p *parser) parseExpression(minPrec int) *Node {
+	if p.beyondLineLimit() {
+		return p.lineBoundaryErrorNode()
+	}
 	left := p.parseUnaryExpression()
 	if left == nil {
 		return p.expressionErrorNode()
 	}
 	for {
+		if p.beyondLineLimit() {
+			break
+		}
 		t := p.cur()
 		prec, rightAssoc, ok := binaryInfo(t)
 		if !ok || prec < minPrec {
@@ -184,12 +191,58 @@ func (p *parser) parseUnaryExpression() *Node {
 	return p.parsePostfixExpression()
 }
 
+func isPrefixExpression(n *Node) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Kind {
+	case NodeNameExpr, NodeParenExpr, NodeCallExpr, NodeMethodCallExpr,
+		NodeIndexExpr, NodeFieldExpr:
+		return true
+	default:
+		return false
+	}
+}
+
+func isPostfixSuffixToken(t *lexer.Token) bool {
+	if t == nil {
+		return false
+	}
+	if t.Kind == lexer.TokenString || t.Kind == lexer.TokenLongString {
+		return true
+	}
+	if t.Kind != lexer.TokenOperator {
+		return false
+	}
+	switch t.Text {
+	case "(", "[", ".", ":", "{":
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *parser) parsePostfixExpression() *Node {
 	base := p.parsePrimaryExpression()
 	if base == nil {
 		return nil
 	}
+	if !isPrefixExpression(base) {
+		if t := p.cur(); isPostfixSuffixToken(t) {
+			p.report(t.Span, "unexpected symbol near '"+p.foundText()+"'")
+			line := p.tokenLine(p.curIndex())
+			parts := []Part{{Node: base}}
+			for p.cur() != nil && p.tokenLine(p.curIndex()) == line {
+				parts = append(parts, Part{Token: p.take()})
+			}
+			return p.buildNode(NodeError, parts, base.Span.Start)
+		}
+		return base
+	}
 	for {
+		if p.beyondLineLimit() {
+			break
+		}
 		t := p.cur()
 		if t == nil {
 			break
@@ -277,7 +330,19 @@ func (p *parser) parseCallArgsWithParts(kind NodeKind, parts []Part, fallback in
 		parts = append(parts, Part{Token: p.take()})
 	} else {
 		p.reportAtCurrent("expected ')' near '%s'", p.foundText())
-		parts = append(parts, Part{Node: p.missingNode()})
+		line := p.curLine()
+		var errParts []Part
+		for p.cur() != nil && !p.isOperator(")") && p.curLine() == line {
+			errParts = append(errParts, Part{Token: p.take()})
+		}
+		if len(errParts) > 0 {
+			parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, p.curPos())})
+		}
+		if p.isOperator(")") {
+			parts = append(parts, Part{Token: p.take()})
+		} else {
+			parts = append(parts, Part{Node: p.missingNode()})
+		}
 	}
 	return p.buildNode(kind, parts, fallback)
 }
@@ -315,6 +380,8 @@ func (p *parser) parsePrimaryExpression() *Node {
 	case lexer.TokenIdentifier:
 		idx := p.take()
 		return p.buildNode(NodeNameExpr, []Part{{Token: idx}}, p.tokens[idx].Span.Start)
+	case lexer.TokenQuestion:
+		return p.parseQuestionNode(NodePrintShorthandExpr)
 	case lexer.TokenOperator:
 		switch t.Text {
 		case "...":
@@ -353,6 +420,14 @@ func (p *parser) parseTableExpression() *Node {
 				continue
 			}
 			p.reportAtCurrent("expected ',' or '}' near '%s'", p.foundText())
+			line := p.curLine()
+			var errParts []Part
+			for p.cur() != nil && !p.isOperator("}") && p.curLine() == line {
+				errParts = append(errParts, Part{Token: p.take()})
+			}
+			if len(errParts) > 0 {
+				parts = append(parts, Part{Node: p.buildNode(NodeError, errParts, p.curPos())})
+			}
 			break
 		}
 		field := p.parseTableField()
@@ -411,7 +486,10 @@ func (p *parser) parseFunctionExpression() *Node {
 	params := p.parseFunctionParams()
 	parts = append(parts, Part{Node: params})
 	stops := map[string]bool{"end": true}
+	prevLoopDepth := p.loopDepth
+	p.loopDepth = 0
 	block := p.parseBlock(stops, false)
+	p.loopDepth = prevLoopDepth
 	parts = append(parts, Part{Node: block})
 	if p.isKeyword("end") {
 		parts = append(parts, Part{Token: p.take()})

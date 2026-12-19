@@ -2,6 +2,8 @@ package lexer
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -118,6 +120,9 @@ func TestLexUnterminatedAndInvalid(t *testing.T) {
 		"a=[[abc",
 		"--[[abc",
 		"a=\"bad\\q\"",
+		"a=\"\\256\"",
+		"a=\"\\999\"",
+		"a=[=x",
 		"a=\x00",
 	}
 	for _, src := range cases {
@@ -135,10 +140,36 @@ func TestLexUnterminatedAndInvalid(t *testing.T) {
 	}
 }
 
+func TestLexInvalidEscapeMarksTokenInvalid(t *testing.T) {
+	for _, src := range []string{"a=\"bad\\q\"", "a=\"\\256\"", "a=\"abc"} {
+		res := Lex([]byte(src))
+		if len(res.Diagnostics) == 0 {
+			t.Fatalf("Lex(%q): no diagnostic", src)
+		}
+		foundInvalidString := false
+		for _, tok := range res.Tokens {
+			if tok.Kind == TokenString && tok.Invalid {
+				foundInvalidString = true
+			}
+		}
+		if !foundInvalidString {
+			t.Errorf("Lex(%q): no Invalid string token: %+v", src, res.Tokens)
+		}
+	}
+}
+
 func FuzzLexer(f *testing.F) {
 	seeds := []string{"", "a=1", "-- c\nprint(\"hi\")", "if (true) ?1", "0x11.4000", "\xff\x80\x00"}
 	for _, s := range seeds {
 		f.Add([]byte(s))
+	}
+	for _, pattern := range []string{"../../testdata/counting/*/main.lua", "../../testdata/parser/*/main.lua"} {
+		paths, _ := filepath.Glob(pattern)
+		for _, path := range paths {
+			if data, err := os.ReadFile(path); err == nil {
+				f.Add(data)
+			}
+		}
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
 		res := Lex(src)

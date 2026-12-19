@@ -9,11 +9,12 @@ testdata/<category>/<slug>/
   meta.json      # fixture manifest (schema v1)
 ```
 
-- Categories: `counting/`, `carts/`, `parser/`, `includes/` (later phases add
-  more). Phase 1 flat counting/parser fixtures use `main.lua` plus
+- Categories: `counting/`, `carts/`, `parser/`, `includes/`, and `quirks/`
+  (raw loader/behavior probe carts; later phases add more). Phase 1 flat counting/parser fixtures use `main.lua` plus
   `meta.json`; counting fixtures also carry `capture.p8` with the real
   PICO-8 capture cart, and recovery parser fixtures may include
-  `diagnostics.golden.json`.
+  `diagnostics.golden.json`. Quirk loader probes under `testdata/quirks/` use
+  `main.p8` plus `meta.json` with captured `expected.rawInfo`/counts.
 - `<slug>` is lowercase kebab-case and unique within its category; `name` in
   `meta.json` matches the slug.
 - Synthetic fixtures are original works under the repository MIT license.

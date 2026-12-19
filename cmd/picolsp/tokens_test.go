@@ -144,4 +144,74 @@ func TestTokensUsageErrors(t *testing.T) {
 	if code := runIO([]string{"tokens", "--bogus", "x"}, strings.NewReader(""), &stdout, &stderr); code == 0 {
 		t.Fatal("tokens with unknown option exit code = 0, want non-zero")
 	}
+	if !strings.Contains(stderr.String(), "unknown option") {
+		t.Fatalf("stderr = %q, want unknown option diagnostic", stderr.String())
+	}
+}
+
+func TestTokensEndOfOptionsAndDuplicateStdin(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "-unit.lua"), []byte("a=1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"tokens", "--", "-unit.lua"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("tokens -- -unit.lua exit = %d, stderr=%q", code, stderr.String())
+	}
+	if got := stdout.String(); got != "-unit.lua: 3 tokens, 3 chars\n" {
+		t.Fatalf("stdout = %q", got)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"tokens", "-", "-"}, strings.NewReader("a=1"), &stdout, &stderr)
+	if code == 0 {
+		t.Fatal("duplicate stdin exit code = 0, want non-zero")
+	}
+	if !strings.Contains(stderr.String(), "stdin") {
+		t.Fatalf("stderr = %q, want duplicate stdin error", stderr.String())
+	}
+}
+
+func TestTokensAllFailingTotalsAndJSONCartError(t *testing.T) {
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"tokens", filepath.Join(dir, "missing1.lua"), filepath.Join(dir, "missing2.lua")}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 {
+		t.Fatal("all-failing tokens exit code = 0, want non-zero")
+	}
+	if got := stdout.String(); got != "total: 0 tokens, 0 chars\n" {
+		t.Fatalf("stdout = %q, want total line for multiple paths", got)
+	}
+	if strings.Count(stderr.String(), "picolsp:") != 2 {
+		t.Fatalf("stderr = %q, want two file errors", stderr.String())
+	}
+
+	cart := filepath.Join(dir, "main.p8")
+	if err := os.WriteFile(cart, []byte("pico-8 cartridge"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"tokens", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 {
+		t.Fatal("JSON cart error exit code = 0, want non-zero")
+	}
+	var out struct {
+		Files []map[string]any `json:"files"`
+		Total struct {
+			Tokens int `json:"tokens"`
+			Chars  int `json:"chars"`
+		} `json:"total"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stdout.String())
+	}
+	if len(out.Files) != 1 || out.Files[0]["error"] == nil {
+		t.Fatalf("unexpected JSON files: %#v", out.Files)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty in JSON mode", stderr.String())
+	}
 }

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "name": "loader_trailing_newline",
+  "description": "Code with blank trailing line; INFO excludes one final line terminator.",
+  "tags": [
+    "quirks",
+    "phase1",
+    "loader-probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": 3,
+    "chars": 4,
+    "compressed": 4,
+    "rawInfo": "file: main.p8\ntokens:         3 /  8192\nchars:          4 / 65535\ncompressed:     4 / 15616"
+  },
+  "notes": "Code with blank trailing line; INFO excludes one final line terminator. Captured from official desktop PICO-8 0.2.7 on linux-amd64 via console INFO."
+}

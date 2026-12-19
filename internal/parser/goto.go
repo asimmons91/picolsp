@@ -11,6 +11,7 @@ type gotoLabelSite struct {
 	name  string
 	order int
 	pos   int
+	atEnd bool
 }
 
 type gotoJumpSite struct {
@@ -27,10 +28,11 @@ type localDeclSite struct {
 }
 
 type gotoScope struct {
-	parent *gotoScope
-	labels map[string]gotoLabelSite
-	gotos  []gotoJumpSite
-	locals []localDeclSite
+	parent  *gotoScope
+	isChunk bool
+	labels  map[string]gotoLabelSite
+	gotos   []gotoJumpSite
+	locals  []localDeclSite
 }
 
 func (p *parser) newGotoScope(parent *gotoScope) *gotoScope {
@@ -77,6 +79,7 @@ func (p *parser) scanGotoBlock(n *Node, parent *gotoScope, top bool) {
 	}
 	scope := p.newGotoScope(parent)
 	if top && n.Kind == NodeChunk {
+		scope.isChunk = true
 		// Chunk has a single Block child that shares the root scope.
 		for _, part := range n.Parts {
 			if part.Node != nil {
@@ -92,29 +95,39 @@ func (p *parser) scanGotoInBlock(block *Node, scope *gotoScope) {
 	if block == nil || block.Kind != NodeBlock {
 		return
 	}
-	order := 0
+	var stmts []*Node
 	for _, part := range block.Parts {
-		if part.Node == nil {
-			continue
+		if part.Node != nil {
+			stmts = append(stmts, part.Node)
 		}
-		order++
-		p.scanGotoStmt(part.Node, scope, order)
+	}
+	for i, stmt := range stmts {
+		atEnd := true
+		for _, later := range stmts[i+1:] {
+			if later.Kind != NodeEmptyStmt && later.Kind != NodeLabelStmt {
+				atEnd = false
+				break
+			}
+		}
+		p.scanGotoStmt(stmt, scope, i+1, atEnd)
 	}
 }
 
-func (p *parser) scanGotoStmt(stmt *Node, scope *gotoScope, order int) {
+func (p *parser) scanGotoStmt(stmt *Node, scope *gotoScope, order int, atEnd bool) {
 	if stmt == nil {
 		return
 	}
 	switch stmt.Kind {
 	case NodeLabelStmt:
 		if name, ok := p.firstIdentifierToken(stmt); ok {
-			if _, exists := scope.labels[name]; !exists {
-				pos := stmt.Span.Start
-				if _, tokPos := p.labelNameSpan(stmt); tokPos >= 0 {
-					pos = tokPos
-				}
-				scope.labels[name] = gotoLabelSite{name: name, order: order, pos: pos}
+			pos := stmt.Span.Start
+			if _, tokPos := p.labelNameSpan(stmt); tokPos >= 0 {
+				pos = tokPos
+			}
+			if _, exists := scope.labels[name]; exists {
+				p.addGotoDiagnostic(stmt.Span, fmt.Sprintf("label '%s' already defined", name))
+			} else {
+				scope.labels[name] = gotoLabelSite{name: name, order: order, pos: pos, atEnd: atEnd}
 			}
 		}
 		return
@@ -243,6 +256,9 @@ func (p *parser) finishGotoScope(scope *gotoScope) {
 		labelScope, label, ok := findVisibleLabel(scope, g.name)
 		if !ok {
 			p.addGotoDiagnostic(g.span, fmt.Sprintf("no visible label '%s' for <goto>", g.name))
+			continue
+		}
+		if !labelScope.isChunk && label.atEnd {
 			continue
 		}
 		for _, loc := range labelScope.locals {

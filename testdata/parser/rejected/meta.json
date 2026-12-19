@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "rejected",
+  "description": "PICO-8 0.2.7 rejected syntax constructs: keyword case, exponent literals, unary-only operators, assignment/postfix targets, return/break placement, duplicate labels, and invalid ? placement.",
+  "tags": [
+    "parser",
+    "phase1",
+    "rejection",
+    "probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "syntaxErrors": 11
+  },
+  "notes": "Each construct was probed against PICO-8 0.2.7 headless execution and rejected; diagnostics.golden.json records stable code/severity/spans (messages not golden)."
+}

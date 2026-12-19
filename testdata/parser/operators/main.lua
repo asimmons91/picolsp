@@ -9,3 +9,5 @@ h = "a\"b" .. 'c\'d' .. [[long]]
 i = [==[level]==]
 if (true) then x = 1 elseif (false) then x = 2 else x = 3 end
 if true do x = 1 end
+if (true) do x = 1 end
+p8scii = "a\*b\+c\-d\|e\#f\^g"

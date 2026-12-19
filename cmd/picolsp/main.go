@@ -1,8 +1,8 @@
 // Command picolsp is the PicoLSP entry point.
 //
-// In Phase 0 it only implements the version subcommand and placeholder
-// messages for the planned commands. The real stdio language server arrives in
-// Phase 2.
+// Phase 1 implements the version subcommand and flat-code token/character
+// counting (`tokens`). The LSP server and cart-aware `check` arrive in Phase
+// 2; no-argument execution and `check` remain placeholders.
 package main
 
 import (

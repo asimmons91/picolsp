@@ -1,0 +1,68 @@
+[
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 0,
+    "spanEnd": 2
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 24,
+    "spanEnd": 26
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 30,
+    "spanEnd": 31
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 36,
+    "spanEnd": 37
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 39,
+    "spanEnd": 40
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 46,
+    "spanEnd": 47
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 56,
+    "spanEnd": 61
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 84,
+    "spanEnd": 85
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 95,
+    "spanEnd": 96
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 98,
+    "spanEnd": 103
+  },
+  {
+    "code": "syntax-error",
+    "severity": "error",
+    "spanStart": 104,
+    "spanEnd": 110
+  }
+]

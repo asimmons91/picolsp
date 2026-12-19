@@ -151,7 +151,13 @@ Verified examples from the fixture/probe results:
   [`testdata/counting/unicode/`](../../testdata/counting/unicode/),
   [`testdata/counting/whitespace/`](../../testdata/counting/whitespace/),
   [`testdata/counting/invalid_bytes/`](../../testdata/counting/invalid_bytes/),
-  [`testdata/counting/incomplete/`](../../testdata/counting/incomplete/).
+  [`testdata/counting/incomplete/`](../../testdata/counting/incomplete/),
+  [`testdata/counting/incomplete_long_comment/`](../../testdata/counting/incomplete_long_comment/).
+- Loader-quirk probe carts with captured `INFO` evidence:
+  [`testdata/quirks/loader_crlf/`](../../testdata/quirks/loader_crlf/),
+  [`testdata/quirks/loader_bare_cr/`](../../testdata/quirks/loader_bare_cr/),
+  [`testdata/quirks/loader_trailing_newline/`](../../testdata/quirks/loader_trailing_newline/),
+  [`testdata/quirks/loader_nul/`](../../testdata/quirks/loader_nul/).
 
 ## Open unknowns / probe tasks
 

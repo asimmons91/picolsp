@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,6 +43,7 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 		"if (true) if (true) a=1",
 		"if (false) x=1 else x=2",
 		"if (false) x=1 else\nx=2",
+		"x=false\na=0\nif x then if (true) a=1\nelse a=2 end",
 		"a=1 if (true) a=2",
 		"while (false) a=1",
 		"while false do a=1 end",
@@ -52,14 +55,24 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 		"for k,v in pairs(t) do a=k end",
 		"repeat a=1 until a==1",
 		"do a=1 end",
-		"return",
-		"return 1,2",
-		"break",
 		"goto done\n::done::",
 		"::top::\nif (false) goto top\n",
 		"do goto done end\n::done::",
 		"::x:: goto x",
 		"function f(...) return ... end",
+		"function f() return 1 end",
+		"function f() return 1; end",
+		"function f() return 1,2 end",
+		"do return 1 end",
+		"if true then return 1 end",
+		"if (true) return 1",
+		"while true do break end",
+		"for i=1,2 do break end",
+		"repeat break until true",
+		"while (true) break",
+		"do\n goto done\n local x=1\n ::done::\nend",
+		"for i=1,3 do\n if i==1 then goto continue end\n local x=i\n ::continue::\nend",
+		"do ::x:: end\n::x::",
 		"f\"hi\"\nf{1,2}\nt:m(1,2)\nt[1]=2\nt:m\"x\"\nt:m{}",
 		"a={}\nb={1,2}\nc={x=1,[y]=2;3}",
 		"a=\".5\" b=0x11.4000 c=0b1001.1 d=.5 e=1. f=0x.8 g=0b.1 h=0x1. i=0b1.",
@@ -74,6 +87,23 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 		"a=1\na += \n2\na\n+=2",
 		"a=1 -- hi\nb=1 // cxx\nc=1 --[[ long ]]\nd=1 --[==[ long ]==]",
 		"?1\n?1+2\n?\"hi\"\n?(1+2)\n?\n?1 -- hi\n?1\n?2",
+		"?1,2",
+		"a=1 b=2 ?a,b",
+		"x=?1",
+		"local x=?1",
+		"x=?1+2",
+		"x=1+?2",
+		"x=?1,2",
+		"x=?",
+		"if (true) a=1 else ?2",
+		"if (true\n) then a=1 end",
+		"if (true and\nfalse) then a=1 end",
+		"while (false\n) do a=1 end",
+		"f()+=1",
+		"(a)+=1",
+		"x=(1)[1]",
+		"x=(function() end)()",
+		"printh(\"\\255\")",
 		"if (true) ?1",
 		"if (true) ?",
 		"if (true) a=1 ?2",
@@ -104,6 +134,16 @@ func TestParseAcceptsPICO8Constructs(t *testing.T) {
 func TestParseRejectsPICO8Errors(t *testing.T) {
 	cases := []string{
 		"IF true THEN printh(\"KW\") END",
+		"return",
+		"return 1",
+		"break",
+		"break\na=1",
+		"function f() break end",
+		"while false do function f() break end end",
+		"function f() return 1 a=2 end",
+		"function f() return 1\na=2 end",
+		"function f() return 1;; end",
+		"return 1\na=2",
 		"LOCAL x=3",
 		"printh(1e-1)",
 		"printh(1e2)",
@@ -123,6 +163,53 @@ func TestParseRejectsPICO8Errors(t *testing.T) {
 		"do ?1 end",
 		"do ? end\n",
 		"for i=1,1 do ?i end",
+		"1=2",
+		"(a)=1",
+		"f()=1",
+		"a.b()=1",
+		"a, 1 = 1, 2",
+		"a, f() = 1, 2",
+		"1+=2",
+		"\"x\"+=1",
+		"true+=1",
+		"a=1[2]",
+		"a=1(2)",
+		"a=\"x\"()",
+		"a={}()",
+		"a=true.x",
+		"a=nil()",
+		"a=\"x\"[1]",
+		"a=1:m()",
+		"a={}.x",
+		"a=...()",
+		"a=function() end()",
+		"a=1\"x\"",
+		"if (true\n) a=1",
+		"if (\ntrue) a=1",
+		"while (false\n) a=1",
+		"if (true) a=\n1",
+		"if (true) a=1+\n2",
+		"if (true) printh(\n\"x\")",
+		"?1 +\n2",
+		"?1\n+2",
+		"?(1 +\n2)",
+		"?f(1,\n2)",
+		"if (true) a=1\n+2",
+		"while (false) a=1\n+2",
+		"if (true) f(1,\n2)",
+		"if (true) f(1)\n(2)",
+		"printh(\"\\256\")",
+		"printh(\"\\999\")",
+		"a=[=x",
+		"if (true):",
+		"while (false):",
+		"x=1E2",
+		"::x:: ::x::",
+		"do\n goto skip\n local x=1\n ::skip::\n printh(\"X\")\nend",
+		"function f() return ?1 end",
+		"?1,2 y=3",
+		"x=?1 y=2",
+		"t={?1}",
 		"printh(\"a\\qb\")",
 		"printh(\"a\\u{41}b\")",
 		"printh(0x?)",
@@ -156,11 +243,6 @@ func TestParseCSTShapes(t *testing.T) {
 	if len(tree.Diagnostics) != 0 {
 		t.Fatal(tree.Diagnostics)
 	}
-	var kinds []NodeKind
-	tree.Walk(func(n *Node) bool {
-		kinds = append(kinds, n.Kind)
-		return true
-	})
 	// Binary + is root expression; right side is 2*3.
 	foundPrec := false
 	tree.Walk(func(n *Node) bool {
@@ -204,6 +286,89 @@ func TestParseCSTShapes(t *testing.T) {
 	if !gotIf || !gotCompound || !gotPrint {
 		t.Fatalf("node kinds if=%v compound=%v print=%v", gotIf, gotCompound, gotPrint)
 	}
+
+	tree = Parse([]byte("x=false\nif x then if (true) a=1\nelse a=2 end"))
+	if len(tree.Diagnostics) != 0 {
+		t.Fatal(tree.Diagnostics)
+	}
+	var outerIf, innerShorthand bool
+	tree.Walk(func(n *Node) bool {
+		if n.Kind == NodeIfStmt && tree.NodeText(n) == "if x then if (true) a=1\nelse a=2 end" {
+			outerIf = true
+		}
+		if n.Kind == NodeShorthandIfStmt && tree.NodeText(n) == "if (true) a=1" {
+			innerShorthand = true
+		}
+		return true
+	})
+	if !outerIf || !innerShorthand {
+		t.Fatalf("next-line else attachment: outerIf=%v innerShorthand=%v", outerIf, innerShorthand)
+	}
+
+	precCases := []struct {
+		expr      string
+		top       string
+		leftText  string
+		rightText string
+	}{
+		{"1+2*3", "+", "1", "2*3"},
+		{"1*2+3", "+", "1*2", "3"},
+		{"2^3^2", "^", "2", "3^2"},
+		{"\"a\"..\"b\"..\"c\"", "..", "\"a\"", "\"b\"..\"c\""},
+		{"1|2~3&4", "|", "1", "2~3&4"},
+		{"1+2<<3", "<<", "1+2", "3"},
+		{"1<<2 .. 3", "<<", "1", "2 .. 3"},
+		{"1 .. 2+3", "..", "1", "2+3"},
+		{"1|2==3", "==", "1|2", "3"},
+		{"a==b and c", "and", "a==b", "c"},
+		{"a or b and c", "or", "a", "b and c"},
+	}
+	for _, tc := range precCases {
+		tree := Parse([]byte("x=" + tc.expr))
+		if len(tree.Diagnostics) != 0 {
+			t.Fatalf("Parse(x=%s) diagnostics: %+v", tc.expr, tree.Diagnostics)
+		}
+		var top *Node
+		tree.Walk(func(n *Node) bool {
+			if n.Kind == NodeBinaryExpr && tree.NodeText(n) == tc.expr {
+				top = n
+				return false
+			}
+			return true
+		})
+		if top == nil {
+			t.Fatalf("Parse(x=%s): did not find top binary node", tc.expr)
+		}
+		ch := top.Children()
+		if len(ch) != 2 {
+			t.Fatalf("Parse(x=%s): binary children = %+v", tc.expr, ch)
+		}
+		op := ""
+		for _, idx := range top.Tokens() {
+			if t := tree.Token(idx); t.Kind == lexer.TokenOperator || t.Kind == lexer.TokenKeyword {
+				op = t.Text
+				break
+			}
+		}
+		if op != tc.top || tree.NodeText(ch[0]) != tc.leftText || tree.NodeText(ch[1]) != tc.rightText {
+			t.Errorf("Parse(x=%s): top op=%q left=%q right=%q, want op=%q left=%q right=%q",
+				tc.expr, op, tree.NodeText(ch[0]), tree.NodeText(ch[1]), tc.top, tc.leftText, tc.rightText)
+		}
+	}
+	// Unary precedence versus power/comparison.
+	tree = Parse([]byte("x=not 1==2"))
+	if len(tree.Diagnostics) != 0 {
+		t.Fatal(tree.Diagnostics)
+	}
+	tree.Walk(func(n *Node) bool {
+		if n.Kind == NodeBinaryExpr && tree.NodeText(n) == "not 1==2" {
+			ch := n.Children()
+			if len(ch) != 2 || ch[0].Kind != NodeUnaryExpr || tree.NodeText(ch[0]) != "not 1" {
+				t.Errorf("not 1==2 parsed as %+v", ch)
+			}
+		}
+		return true
+	})
 }
 
 func TestParseHelpersAndErrorRegions(t *testing.T) {
@@ -226,6 +391,19 @@ func TestParseHelpersAndErrorRegions(t *testing.T) {
 	empty := Parse(nil)
 	if empty.Root == nil || empty.Root.Span.Start != 0 || empty.Root.Span.End != 0 {
 		t.Fatalf("empty root = %+v", empty.Root)
+	}
+	for _, src := range []string{"a=\"abc", "a=0x", "a=\"bad\\q\""} {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) == 0 {
+			t.Fatalf("Parse(%q): expected diagnostic", src)
+		}
+		off := strings.IndexByte(src, '"')
+		if off < 0 {
+			off = strings.IndexByte(src, '0')
+		}
+		if off >= 0 && !tree.InErrorRegion(off) {
+			t.Errorf("Parse(%q): InErrorRegion(%d) = false, want true", src, off)
+		}
 	}
 }
 
@@ -260,6 +438,27 @@ func TestParseRecoveryProgress(t *testing.T) {
 			t.Errorf("Parse(%q) lossless violated", src)
 		}
 	}
+	for _, src := range []string{"a={1 2}", "f(1 2)", "1=2", "a=1[2]", "?1\n+2", "if (true) a=1+\n2"} {
+		tree := Parse([]byte(src))
+		if len(tree.Diagnostics) != 1 {
+			t.Errorf("Parse(%q) diagnostics = %d (%+v), want 1", src, len(tree.Diagnostics), tree.Diagnostics)
+		}
+	}
+	// Invalid statement recovery must not swallow the next line's statement.
+	tree := Parse([]byte("1\na=2"))
+	if len(tree.Diagnostics) == 0 {
+		t.Fatal("Parse(1\na=2): expected diagnostic for invalid statement")
+	}
+	foundAssign := false
+	tree.Walk(func(n *Node) bool {
+		if n.Kind == NodeAssignStmt && tree.NodeText(n) == "a=2" {
+			foundAssign = true
+		}
+		return true
+	})
+	if !foundAssign {
+		t.Errorf("Parse(1\na=2): next-line assignment was not recovered into a separate AssignStmt")
+	}
 }
 
 func TestParserLexicalDiagnosticNotDuplicated(t *testing.T) {
@@ -276,6 +475,14 @@ func FuzzParser(f *testing.F) {
 	seeds := []string{"", "a=1", "if (true) a+=1 ?2", "function f(...) return ... end", "\xff\x00", "a={1,2"}
 	for _, s := range seeds {
 		f.Add([]byte(s))
+	}
+	for _, pattern := range []string{"../../testdata/parser/*/main.lua", "../../testdata/counting/*/main.lua"} {
+		paths, _ := filepath.Glob(pattern)
+		for _, path := range paths {
+			if data, err := os.ReadFile(path); err == nil {
+				f.Add(data)
+			}
+		}
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
 		tree := Parse(src)
@@ -347,7 +554,6 @@ func BenchmarkParseMaxSize(b *testing.B) {
 	b.SetBytes(int64(len(src)))
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = lexer.Lex(src)
 		_ = Parse(src)
 	}
 }

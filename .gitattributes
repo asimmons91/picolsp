@@ -1,0 +1,2 @@
+# Raw loader-probe fixtures intentionally contain CR/CRLF/trailing newline bytes.
+testdata/quirks/** -whitespace

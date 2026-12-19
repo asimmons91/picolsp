@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/asimmons91/picolsp/internal/counting"
+	"github.com/asimmons91/picolsp/internal/lexer"
 )
 
 func TestParserFixtures(t *testing.T) {
@@ -90,16 +93,30 @@ func TestExternalCorpus(t *testing.T) {
 			return nil
 		}
 		count++
-		tree := Parse(src)
-		if len(tree.Diagnostics) != 0 {
-			for _, diag := range tree.Diagnostics {
-				t.Errorf("%s: %s at %d..%d: %s", path, diag.Code, diag.Span.Start, diag.Span.End, diag.Message)
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("%s: panic: %v", path, r)
+				}
+			}()
+			lexed := lexer.Lex(src)
+			tree := Parse(src)
+			_ = counting.CountTokens(lexed.Tokens)
+			_ = counting.CountTokens(tree.Tokens)
+			_ = counting.CountChars(src)
+			if len(tree.Diagnostics) != 0 {
+				for _, diag := range tree.Diagnostics {
+					t.Errorf("%s: %s at %d..%d: %s", path, diag.Code, diag.Span.Start, diag.Span.End, diag.Message)
+				}
 			}
-		}
+		}()
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if count == 0 {
+		t.Fatalf("external corpus %q contained no .lua files", root)
 	}
 	t.Logf("external corpus files checked: %d", count)
 }
