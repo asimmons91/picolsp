@@ -306,17 +306,17 @@ while (false);               -- empty shorthand body
 ## Open unknowns / probe tasks
 
 Phase 1 rows `CHAR-002`..`CHAR-008`, `TOK-001`..`TOK-010`, `ID-001`..`ID-004`,
-`NUM-001`..`NUM-004`, `SYN-001`..`SYN-008` are verified except `CHAR-006`
-(deferred to Phase 2 `#include` assembly). Remaining `INC-*`/`CART-*` rows
-are Phase 2 boundary probes and do not block Phase 1 exit.
+`NUM-001`..`NUM-004`, `SYN-001`..`SYN-008` are verified; `CHAR-006` and the
+`INC-*`/`CART-*` rows were verified in Phase 2 (see
+[quirks.md](quirks.md)).
 
 ## Change log
 
 - 2026-12-18: Initial Phase 0 draft from manual, 0.2.6 release notes, z8lua
   references, and pico8parse cross-checks.
 - 2026-12-19: Phase 1 normative verification against PICO-8 0.2.7 probes;
-  recorded identifier/numeric/shorthand/goto/operator results, fixtures, and
-  remaining Phase 2 boundary probes.
+  recorded identifier/numeric/shorthand/goto/operator results and fixtures;
+  `CHAR-006` and `INC-*`/`CART-*` were resolved in Phase 2.
 - 2026-12-19: Review-driven probe refinements recorded for shorthand condition
   classification, empty shorthand bodies before same-line delimiters/else,
   trailing-comma `?`, repeat-body goto labels, local EOF trailing comma,

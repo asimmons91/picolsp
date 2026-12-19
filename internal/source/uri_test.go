@@ -64,4 +64,10 @@ func TestFileURIDrivePathEncoding(t *testing.T) {
 	if got := fileURIForTest(`C:/proj/game.p8`); !strings.HasPrefix(got, "file:///C:/proj/game.p8") {
 		t.Fatalf("windows drive URI = %q, want file:///C:/proj/game.p8", got)
 	}
+	if got := normalizeDrivePath(`c:/proj/game.p8`, true); got != `C:/proj/game.p8` {
+		t.Fatalf("drive normalization = %q", got)
+	}
+	if got := normalizeDrivePath(`c:/proj/game.p8`, false); got != `c:/proj/game.p8` {
+		t.Fatalf("posix drive normalization = %q", got)
+	}
 }

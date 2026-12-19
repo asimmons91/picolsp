@@ -165,10 +165,17 @@ func TestMetaDelimiterRequiresClosingUnderscoresAndLongCommentNotTabName(t *test
 	if !metaFound {
 		t.Fatalf("closing __ meta section not recognized: %+v", c.Sections)
 	}
-	tabSrc := []byte("pico-8 cartridge\nversion 43\n__lua__\na=1\n-->8\n--[[ note ]]\nb=2\n")
-	tc := Parse(tabSrc)
-	if len(tc.Tabs) != 2 || tc.Tabs[1].Name != "" || tc.Tabs[1].Label() != "Tab 2" {
-		t.Fatalf("long comment became tab name: %+v labels=%q", tc.Tabs, tc.Tabs[1].Label())
+	for _, nameLine := range []string{"--[[ note ]]", "--[=[ note ]=]", "  --[==[ note ]==]"} {
+		tabSrc := []byte("pico-8 cartridge\nversion 43\n__lua__\na=1\n-->8\n" + nameLine + "\nb=2\n")
+		tc := Parse(tabSrc)
+		if len(tc.Tabs) != 2 || tc.Tabs[1].Name != "" || tc.Tabs[1].Label() != "Tab 2" {
+			t.Fatalf("long comment %q became tab name: %+v labels=%q", nameLine, tc.Tabs, tc.Tabs[1].Label())
+		}
+	}
+	// A line comment with leading indentation still names the tab.
+	indented := Parse([]byte("pico-8 cartridge\nversion 43\n__lua__\na=1\n-->8\n  -- second tab\nb=2\n"))
+	if len(indented.Tabs) != 2 || indented.Tabs[1].Name != "second tab" {
+		t.Fatalf("indented tab name = %+v", indented.Tabs)
 	}
 }
 

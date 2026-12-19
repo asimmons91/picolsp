@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"sync"
-	"time"
 
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
@@ -121,11 +120,13 @@ var standardMethods = func() map[string]struct{} {
 // releasing jsonrpc2's read loop so handlers can issue client requests
 // (workspace/configuration, refresh, etc.) without deadlocking.
 type orderedHandler struct {
-	handler jsonrpc2.Handler
-	done    <-chan struct{}
-	wake    chan struct{}
-	mu      sync.Mutex
-	queue   []*orderedJob
+	handler     jsonrpc2.Handler
+	done        <-chan struct{}
+	wake        chan struct{}
+	mu          sync.Mutex
+	queue       []*orderedJob
+	processing  bool
+	idleWaiters []chan struct{}
 }
 
 type orderedJob struct {
@@ -142,32 +143,82 @@ func newOrderedHandler(handler jsonrpc2.Handler, done <-chan struct{}) *orderedH
 	return o
 }
 
+func (o *orderedHandler) signalIdleLocked() {
+	if len(o.queue) != 0 || o.processing {
+		return
+	}
+	for _, ch := range o.idleWaiters {
+		close(ch)
+	}
+	o.idleWaiters = nil
+}
+
+func (o *orderedHandler) finishCanceled() {
+	o.mu.Lock()
+	pending := o.queue
+	o.queue = nil
+	o.processing = false
+	o.signalIdleLocked()
+	o.mu.Unlock()
+	for _, job := range pending {
+		job.err = context.Canceled
+		close(job.done)
+	}
+}
+
 func (o *orderedHandler) loop() {
 	for {
 		select {
 		case <-o.wake:
 			for {
+				select {
+				case <-o.done:
+					o.finishCanceled()
+					return
+				default:
+				}
 				o.mu.Lock()
 				if len(o.queue) == 0 {
+					o.processing = false
+					o.signalIdleLocked()
 					o.mu.Unlock()
 					break
 				}
 				job := o.queue[0]
 				o.queue[0] = nil
 				o.queue = o.queue[1:]
+				o.processing = true
 				o.mu.Unlock()
 				job.result, job.err = o.handler(job.ctx, job.req)
 				close(job.done)
+				o.mu.Lock()
+				o.processing = false
+				o.signalIdleLocked()
+				o.mu.Unlock()
 			}
 		case <-o.done:
-			o.mu.Lock()
-			pending := o.queue
-			o.queue = nil
+			o.finishCanceled()
+			return
+		}
+	}
+}
+
+// waitIdle blocks until the queue has been fully processed and no handler is
+// running, or ctx is done. Used after EOF to let a queued exit notification
+// deliver its exit code without relying on a wall-clock timeout.
+func (o *orderedHandler) waitIdle(ctx context.Context) {
+	for {
+		o.mu.Lock()
+		if len(o.queue) == 0 && !o.processing {
 			o.mu.Unlock()
-			for _, job := range pending {
-				job.err = context.Canceled
-				close(job.done)
-			}
+			return
+		}
+		ch := make(chan struct{})
+		o.idleWaiters = append(o.idleWaiters, ch)
+		o.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
 			return
 		}
 	}
@@ -193,7 +244,7 @@ func (o *orderedHandler) Handle(ctx context.Context, req *jsonrpc2.Request) (any
 	}
 }
 
-func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *Server) (context.Context, jsonrpc2.Conn, protocol.Client) {
+func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *Server) (context.Context, jsonrpc2.Conn, protocol.Client, *orderedHandler) {
 	conn := jsonrpc2.NewConn(stream, jsonrpc2.WithCodec(lspCodec{}))
 	client := protocol.ClientDispatcher(conn)
 	ctx = protocol.WithClient(ctx, client)
@@ -229,8 +280,9 @@ func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *Server) (co
 		}
 		return result, err
 	}
-	conn.Go(ctx, newOrderedHandler(handler, ctx.Done()).Handle)
-	return ctx, conn, client
+	order := newOrderedHandler(handler, ctx.Done())
+	conn.Go(ctx, order.Handle)
+	return ctx, conn, client, order
 }
 
 // stdioConn adapts stdin/stdout without closing process streams.
@@ -255,41 +307,30 @@ func Run(ctx context.Context, conn io.ReadWriteCloser, logger *log.Logger, srv *
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream := newReadErrorStream(jsonrpc2.NewStream(conn))
-	_, rpcConn, _ := newConnection(runCtx, stream, srv)
+	_, rpcConn, _, order := newConnection(runCtx, stream, srv)
 	shutdown := func(code int) int {
 		cancel()
 		_ = stream.Close()
 		return code
 	}
+	awaitExit := func() int {
+		// Drain already-read messages (including a queued exit notification)
+		// before deciding; EOF itself still yields code 1 when no exit arrived.
+		order.waitIdle(context.Background())
+		select {
+		case code := <-srv.exitCh:
+			return code
+		default:
+			return 1
+		}
+	}
 	select {
 	case code := <-srv.exitCh:
 		return shutdown(code)
 	case <-rpcConn.Done():
-		// Allow a queued exit notification handler to deliver its code before
-		// treating EOF as an error (client may close stdin immediately after exit).
-		select {
-		case code := <-srv.exitCh:
-			return shutdown(code)
-		case <-time.After(100 * time.Millisecond):
-			select {
-			case code := <-srv.exitCh:
-				return shutdown(code)
-			default:
-				return shutdown(1)
-			}
-		}
+		return shutdown(awaitExit())
 	case <-stream.errCh:
-		select {
-		case code := <-srv.exitCh:
-			return shutdown(code)
-		case <-time.After(100 * time.Millisecond):
-			select {
-			case code := <-srv.exitCh:
-				return shutdown(code)
-			default:
-				return shutdown(1)
-			}
-		}
+		return shutdown(awaitExit())
 	case <-runCtx.Done():
 		return shutdown(1)
 	}

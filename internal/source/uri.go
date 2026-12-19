@@ -25,6 +25,16 @@ func fileURIForTest(slashPath string) string {
 	return u.String()
 }
 
+func normalizeDrivePath(path string, windows bool) string {
+	if !windows || len(path) < 2 || path[1] != ':' {
+		return path
+	}
+	if path[0] >= 'a' && path[0] <= 'z' {
+		return string(path[0]-('a'-'A')) + path[1:]
+	}
+	return path
+}
+
 // URIToPath extracts a host path from a file:// URI. Non-file URIs return
 // ok=false. url.Parse already percent-decodes URL.Path, so no second unescape
 // is applied (literal percent sequences in filenames round-trip).
@@ -45,5 +55,5 @@ func URIToPath(raw string) (string, bool) {
 	if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
 		p = p[1:]
 	}
-	return filepath.Clean(filepath.FromSlash(p)), true
+	return normalizeDrivePath(filepath.Clean(filepath.FromSlash(p)), runtime.GOOS == "windows"), true
 }

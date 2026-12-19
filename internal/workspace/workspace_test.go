@@ -262,43 +262,40 @@ func TestIncludedP8RootMergesParentAndOwnDiagnostics(t *testing.T) {
 	}
 }
 
-func TestStandaloneLuaParentWinsOverIncludedLua(t *testing.T) {
+func TestStandaloneIncludeKeepsBothOpenStandaloneRoots(t *testing.T) {
 	root := t.TempDir()
-	// URI ordering places child a.lua before its parent z.lua, so the child is
-	// tentatively analyzed standalone before the parent discovers the include.
-	aPath := filepath.Join(root, "a.lua")
-	zPath := filepath.Join(root, "z.lua")
-	writeFile(t, zPath, "#include a.lua\nx=1\n")
-	writeFile(t, aPath, "y=2\n")
+	childPath := filepath.Join(root, "a.lua")
+	parentPath := filepath.Join(root, "z.lua")
+	writeFile(t, parentPath, "#include a.lua\nx=1\n")
+	writeFile(t, childPath, "y=2\n")
 	m := NewManager()
 	m.SetFolders([]Folder{{Path: root}})
-	aURI := source.FileURI(aPath)
-	zURI := source.FileURI(zPath)
-	m.DidOpen(aURI, []byte("y=2\n"), 1, "pico8-lua")
-	m.DidOpen(zURI, []byte("#include a.lua\nx=1\n"), 1, "pico8-lua")
+	childURI := source.FileURI(childPath)
+	parentURI := source.FileURI(parentPath)
+	m.DidOpen(childURI, []byte("y=2\n"), 1, "pico8-lua")
+	m.DidOpen(parentURI, []byte("#include a.lua\nx=1\n"), 1, "pico8-lua")
 	snap := m.Snapshot()
-	if snap.RootUnits[zURI] == nil || snap.RootUnits[zURI].Kind != analysis.UnitStandalone {
-		t.Fatalf("standalone parent missing: %+v", snap.RootUnits)
+	// Per Phase 2 spec, only cart inclusion suppresses a standalone unit;
+	// standalone-to-standalone includes keep both open documents as roots and
+	// also record the parent context.
+	if snap.RootUnits[parentURI] == nil || snap.RootUnits[childURI] == nil {
+		t.Fatalf("standalone roots missing: %+v", snap.RootUnits)
 	}
-	if _, exists := snap.RootUnits[aURI]; exists {
-		t.Fatalf("included lua kept standalone root: %+v", snap.RootUnits[aURI])
-	}
-	parents := snap.IncludedParents[aURI]
-	if len(parents) != 1 || parents[0].RootURI != zURI {
+	parents := snap.IncludedParents[childURI]
+	if len(parents) != 1 || parents[0].RootURI != parentURI {
 		t.Fatalf("included parents = %+v", parents)
 	}
-	var aTarget *PublishTarget
+	var childTarget *PublishTarget
 	for _, tg := range snap.PublishTargets() {
-		if tg.URI == aURI {
+		if tg.URI == childURI {
 			tg := tg
-			aTarget = &tg
+			childTarget = &tg
 		}
 	}
-	if aTarget == nil || !aTarget.HasVersion || aTarget.Version != 1 {
-		t.Fatalf("included lua publish target = %+v", aTarget)
+	if childTarget == nil || !childTarget.HasVersion || childTarget.Version != 1 {
+		t.Fatalf("included lua publish target = %+v", childTarget)
 	}
-	// Hover/lens metadata path uses parent standalone unit.
-	if _, title, ok := snap.RootUnits[zURI].IncludedFileLens(aURI); !ok || !strings.Contains(title, "this file: 3 tokens / 7 chars") {
+	if _, title, ok := snap.RootUnits[parentURI].IncludedFileLens(childURI); !ok || !strings.Contains(title, "this file: 3 tokens / 7 chars") {
 		t.Fatalf("standalone included lens = %q ok=%v", title, ok)
 	}
 }
@@ -349,18 +346,14 @@ func TestStandaloneChainDeterministicAndSnapshotText(t *testing.T) {
 		data, _ := os.ReadFile(map[string]string{aURI: a, bURI: b, cURI: c}[uri])
 		m.DidOpen(uri, data, 1, "pico8-lua")
 	}
-	// Non-recursive includes: c kept, a included by c dropped, b not included
-	// by kept c so b remains standalone. Repeated snapshots must agree.
 	for i := 0; i < 25; i++ {
 		snap := m.Snapshot()
-		if snap.RootUnits[cURI] == nil || snap.RootUnits[bURI] == nil {
+		if snap.RootUnits[aURI] == nil || snap.RootUnits[bURI] == nil || snap.RootUnits[cURI] == nil {
 			t.Fatalf("iteration %d roots missing: %+v", i, snap.RootUnits)
 		}
-		if _, exists := snap.RootUnits[aURI]; exists {
-			t.Fatalf("iteration %d included parent a stayed standalone: %+v", i, snap.RootUnits)
-		}
-		if parents := snap.IncludedParents[bURI]; len(parents) != 0 {
-			t.Fatalf("iteration %d leak parent for b: %+v", i, parents)
+		parents := snap.IncludedParents[aURI]
+		if len(parents) != 1 || parents[0].RootURI != cURI {
+			t.Fatalf("iteration %d parents for a = %+v", i, parents)
 		}
 	}
 	snap := m.Snapshot()
@@ -368,14 +361,11 @@ func TestStandaloneChainDeterministicAndSnapshotText(t *testing.T) {
 	if !ok || !strings.Contains(string(orig), "z=3") {
 		t.Fatalf("origin text = %q %v", orig, ok)
 	}
-	// Mutate the disk file after snapshot; snapshot text must remain the
-	// analyzed bytes, not a fresh disk read.
 	writeFile(t, c, "#include a.lua\nz=999999999\n")
 	orig2, ok := snap.OriginText(cURI)
 	if !ok || string(orig2) != string(orig) {
 		t.Fatalf("snapshot OriginText changed after disk mutation: %q vs %q", orig2, orig)
 	}
-	// New snapshot with an open overlay wins over disk.
 	m.DidChange(cURI, []byte("#include a.lua\nz=4\n"), 2)
 	snap = m.Snapshot()
 	orig3, _ := snap.OriginText(cURI)
@@ -423,49 +413,31 @@ func TestDiscoveryFollowsRegularFileSymlinkButNotDirectorySymlink(t *testing.T) 
 	}
 }
 
-func TestStandaloneDirectIncludedAndCyclePruning(t *testing.T) {
-	// Direct child included by kept root must be removed even when DFS visits it
-	// first via recursion (a <- m <- z; kept roots are a and z).
+func TestStandaloneIncludesAndCyclesStayDeterministicWithoutOrphans(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "a.lua"), "a=1\n")
-	writeFile(t, filepath.Join(root, "m.lua"), "#include a.lua\nm=2\n")
-	writeFile(t, filepath.Join(root, "z.lua"), "#include m.lua\nz=3\n")
+	writeFile(t, filepath.Join(root, "a.lua"), "#include b.lua\na=1\n")
+	writeFile(t, filepath.Join(root, "b.lua"), "#include c.lua\n#include x.lua\nb=2\n")
+	writeFile(t, filepath.Join(root, "c.lua"), "#include a.lua\nc=3\n")
+	writeFile(t, filepath.Join(root, "x.lua"), "x=4\n")
 	m := NewManager()
 	m.SetFolders([]Folder{{Path: root}})
-	for _, name := range []string{"a.lua", "m.lua", "z.lua"} {
+	names := []string{"a.lua", "b.lua", "c.lua", "x.lua"}
+	for _, name := range names {
 		data, _ := os.ReadFile(filepath.Join(root, name))
 		m.DidOpen(source.FileURI(filepath.Join(root, name)), data, 1, "pico8-lua")
 	}
-	snap := m.Snapshot()
-	aURI := source.FileURI(filepath.Join(root, "a.lua"))
-	mURI := source.FileURI(filepath.Join(root, "m.lua"))
-	zURI := source.FileURI(filepath.Join(root, "z.lua"))
-	if snap.RootUnits[zURI] == nil || snap.RootUnits[aURI] == nil {
-		t.Fatalf("expected roots a and z: %+v", snap.RootUnits)
-	}
-	if _, exists := snap.RootUnits[mURI]; exists {
-		t.Fatalf("directly included m remained root: %+v", snap.RootUnits)
-	}
-	// Cycle must never keep two roots where one includes the other.
-	cyc := t.TempDir()
-	writeFile(t, filepath.Join(cyc, "a.lua"), "#include b.lua\na=1\n")
-	writeFile(t, filepath.Join(cyc, "b.lua"), "#include c.lua\nb=2\n")
-	writeFile(t, filepath.Join(cyc, "c.lua"), "#include a.lua\nc=3\n")
-	m2 := NewManager()
-	m2.SetFolders([]Folder{{Path: cyc}})
-	for _, name := range []string{"a.lua", "b.lua", "c.lua"} {
-		data, _ := os.ReadFile(filepath.Join(cyc, name))
-		m2.DidOpen(source.FileURI(filepath.Join(cyc, name)), data, 1, "pico8-lua")
-	}
-	s2 := m2.Snapshot()
-	for uri, unit := range s2.RootUnits {
-		for _, parent := range s2.IncludedParents[uri] {
-			if parent.Kind == analysis.UnitStandalone {
-				if _, alsoRoot := s2.RootUnits[parent.RootURI]; alsoRoot {
-					t.Fatalf("cycle kept both root %s and parent %s", uri, parent.RootURI)
+	for i := 0; i < 10; i++ {
+		snap := m.Snapshot()
+		for _, name := range names {
+			uri := source.FileURI(filepath.Join(root, name))
+			if snap.RootUnits[uri] == nil {
+				t.Fatalf("iteration %d missing standalone root %s: %+v", i, name, snap.RootUnits)
+			}
+			for _, parent := range snap.IncludedParents[uri] {
+				if _, ok := snap.RootUnits[parent.RootURI]; !ok {
+					t.Fatalf("iteration %d %s parent %s not kept", i, name, parent.RootURI)
 				}
 			}
-			_ = unit
 		}
 	}
 }

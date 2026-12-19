@@ -227,7 +227,7 @@ func scanDirectiveSites(text []byte) []DirectiveSite {
 				continue
 			}
 		}
-		scanLineState(content, &st)
+		scanLineState(text, ln.start, content, &st)
 		// Process newline for short strings / line comments.
 		if st.mode == modeShortString {
 			if st.escaped {
@@ -240,7 +240,18 @@ func scanDirectiveSites(text []byte) []DirectiveSite {
 	return sites
 }
 
-func scanLineState(line []byte, st *scanState) {
+func hasLongBracketClose(data []byte, level int) bool {
+	for i := 0; i < len(data); i++ {
+		if data[i] == ']' {
+			if _, ok := longBracketCloseAt(data, i, level); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func scanLineState(text []byte, lineStart int, line []byte, st *scanState) {
 	i := 0
 	for i < len(line) {
 		switch st.mode {
@@ -254,10 +265,16 @@ func scanLineState(line []byte, st *scanState) {
 				i++
 			case c == '-' && i+1 < len(line) && line[i+1] == '-':
 				if level, openEnd, ok := longBracketOpenAt(line, i+2); ok {
-					st.mode = modeLongBracket
-					st.longLevel = level
-					i = openEnd
-					st.escaped = false
+					// TOK-010 fallback: an unmatched long-comment opener acts as a
+					// line comment, so following lines return to normal context.
+					if hasLongBracketClose(text[lineStart+openEnd:], level) {
+						st.mode = modeLongBracket
+						st.longLevel = level
+						i = openEnd
+						st.escaped = false
+					} else {
+						return
+					}
 				} else {
 					return
 				}
@@ -281,7 +298,7 @@ func scanLineState(line []byte, st *scanState) {
 				continue
 			}
 			if st.zSkip {
-				for i < len(line) && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r') {
+				for i < len(line) && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r' || line[i] == '\v' || line[i] == '\f') {
 					i++
 				}
 				if i >= len(line) {

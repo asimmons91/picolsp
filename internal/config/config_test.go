@@ -281,7 +281,7 @@ func TestGlobClassEscapesAndIntegralThresholdForms(t *testing.T) {
 			t.Errorf("ParseJSON(%s) = %+v, warnings=%v, err=%v", raw.js, l.Budget, l.Warnings, err)
 		}
 	}
-	for _, bad := range []string{`95.5`, `0`, `101`, `1e400`, `"90"`} {
+	for _, bad := range []string{`95.5`, `0`, `101`, `1e400`, `"90"`, `2.0000000000000000001`, `100.0000000000000001`, `0.9999999999999999999`} {
 		l, err := ParseJSON([]byte(`{"budget":{"warningThreshold":` + bad + `}}`))
 		if err != nil {
 			t.Fatal(err)

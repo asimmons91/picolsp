@@ -734,8 +734,11 @@ include used/limit/overage or path/reason as applicable. Default severities:
   analysis/position/LSP/CLI; in-memory LSP integration tests plus subprocess
   stdio smoke and malformed-frame smoke; `mise run check` and
   `mise run cross` pass; fuzz smoke targets `FuzzCartParse` and
-  `FuzzAssemble` run clean. Optional external corpus runners:
-  `PICOLSP_EXTERNAL_CORPUS=/path go test ./internal/analysis -run
+  `FuzzAssemble` run clean. Manual editor dogfooding confirmed with Neovim
+  0.13.0 headless built-in LSP (`vim.lsp.start` + `--stdio`): initialize,
+  initial `publishDiagnostics`, `textDocument/codeLens`, budget-anchor hover,
+  and edit-refreshed syntax diagnostics all passed. Optional external corpus
+  runners: `PICOLSP_EXTERNAL_CORPUS=/path go test ./internal/analysis -run
   TestExternalCartCorpus` and the Phase 1 parser corpus runner.
 - **Benchmarks recorded locally:** Go 1.27.5, linux/amd64, AMD Ryzen 7
   7840U; max cart input = 65,535 code chars / 8,190 tokens; run with

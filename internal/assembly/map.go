@@ -125,16 +125,40 @@ func (m *SourceMap) MapSpan(flat source.Span) (string, source.Span, bool) {
 	if flat.End > flat.Start {
 		if flat.End <= startSeg.FlatEnd {
 			endOff = startSeg.OriginStart + (flat.End - startSeg.FlatStart)
-		} else if endSeg := m.SegmentAt(flat.End - 1); endSeg != nil && endSeg.Kind != SegmentSynthetic &&
-			endSeg.OriginURI == startSeg.OriginURI && m.sameOriginSpan(startSeg, endSeg) {
-			// Span continues through adjacent segments of the same origin
-			// occurrence (line-ending normalization gaps, tabs, etc.).
-			endOff = endSeg.OriginStart + (flat.End - endSeg.FlatStart)
 		} else {
-			// Span crosses synthetic bytes or another occurrence of the same
-			// file; clamp to the end of the starting verbatim segment rather
-			// than collapsing into a different occurrence.
-			endOff = startSeg.OriginEnd
+			endSeg := m.SegmentAt(flat.End - 1)
+			if endSeg == nil || endSeg.Kind == SegmentSynthetic {
+				// A span may include synthetic suffix/wrapper bytes after its last
+				// mapped origin byte; map the end to the last mapped segment
+				// overlapping the span when it is part of the same occurrence.
+				endSeg = nil
+				for i := len(m.Segments) - 1; i >= 0; i-- {
+					seg := &m.Segments[i]
+					if seg.FlatStart >= flat.End {
+						continue
+					}
+					if seg.FlatEnd <= flat.Start {
+						break
+					}
+					if seg.Kind != SegmentSynthetic {
+						endSeg = seg
+						break
+					}
+				}
+			}
+			if endSeg != nil && endSeg.Kind != SegmentSynthetic &&
+				endSeg.OriginURI == startSeg.OriginURI && m.sameOriginSpan(startSeg, endSeg) {
+				if flat.End <= endSeg.FlatEnd {
+					endOff = endSeg.OriginStart + (flat.End - endSeg.FlatStart)
+				} else {
+					endOff = endSeg.OriginEnd
+				}
+			} else {
+				// Span crosses synthetic bytes or another occurrence of the same
+				// file; clamp to the end of the starting verbatim segment rather
+				// than collapsing into a different occurrence.
+				endOff = startSeg.OriginEnd
+			}
 		}
 	}
 	if endOff < origin.Offset {

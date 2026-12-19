@@ -34,9 +34,9 @@ unit is just code tokens `#` + `include`).
 recorded in [quirks.md](quirks.md) (`CHAR-002`..`CHAR-008`, `TOK-001`..
 `TOK-010`, `ID-001`..`ID-004`, `NUM-001`..`NUM-004`, `SYN-001`..`SYN-008`)
 with fixture data in `testdata/counting/` and `testdata/parser/` (see §11).
-`CHAR-006` include-line replacement accounting is deferred to Phase 2, and
-remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes; neither blocks
-Phase 1 exit. Implementation keeps contextual/probe-sensitive rules in
+`CHAR-006` include-line replacement accounting and the `INC-*`/`CART-*` rows
+were resolved in Phase 2 (see [quirks.md](quirks.md) and
+[PHASE_2.md](PHASE_2.md) §12). Implementation keeps contextual/probe-sensitive rules in
 fixture-tested tables so future oracle findings update spec, quirks, fixtures,
 and code together (§9).
 
@@ -524,9 +524,8 @@ Phase 1 is complete when:
   probes pinned shorthand `elseif` chains, logical-line behavior across long
   comments/strings, nested `?` expressions, strict shorthand line limits,
   top-level EOF truncation (`local`, trailing `.`, trailing target comma), and
-  nesting-depth recovery. `CHAR-006` remains deferred to Phase 2 include
-  assembly; remaining `INC-*`/`CART-*` rows are Phase 2 boundary probes and do
-  not block Phase 1.
+  nesting-depth recovery. `CHAR-006` and the `INC-*`/`CART-*` rows were
+  later resolved in Phase 2 include assembly.
 - **Fixtures:** counting oracle captures under `testdata/counting/`
   (`operators` 413 tokens/1161 chars, `unicode` 5/82, `unicode-glyphs` 0/163,
   `whitespace` 8/116, `trailing-whitespace` 6/18, `invalid-bytes` 3/21,

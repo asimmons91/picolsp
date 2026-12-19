@@ -289,14 +289,15 @@ func buildTabs(c *Cart) []Tab {
 		if text == "-->8" {
 			return ""
 		}
+		trimmed := strings.TrimLeft(text, " \t")
 		switch {
-		case strings.HasPrefix(text, "--"):
-			if longCommentOpener(text[2:]) {
+		case strings.HasPrefix(trimmed, "--"):
+			if longCommentOpener(trimmed[2:]) {
 				return ""
 			}
-			return strings.TrimSpace(strings.TrimPrefix(text, "--"))
-		case strings.HasPrefix(text, "//"):
-			return strings.TrimSpace(strings.TrimPrefix(text, "//"))
+			return strings.TrimSpace(strings.TrimPrefix(trimmed, "--"))
+		case strings.HasPrefix(trimmed, "//"):
+			return strings.TrimSpace(strings.TrimPrefix(trimmed, "//"))
 		default:
 			return ""
 		}

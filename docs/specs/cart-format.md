@@ -71,8 +71,9 @@ only). Normative rules below are backed by PICO-8 0.2.7 probes recorded in
   spaces or trailing text are not separators. Recognized marker lines remain
   in the code buffer as line comments (Phase 1 lexer treats them as trivia).
   Tab metadata: 0-based ordinal, byte range (marker line belongs to the new
-  tab), optional name from the first following line comment after the marker
-  (e.g. `-- second tab`; else `Tab <ordinal+1>`). Tab-name labels are editor
+  tab), optional name from the line immediately following the marker when
+  that line is a line comment (leading whitespace allowed; trimmed comment
+  text, e.g. `-- second tab`), otherwise `Tab <ordinal+1>`. Tab-name labels are editor
   metadata, not part of `INFO`. `.p8:N` include indices are 0-based
   (`INC-004`).
 
@@ -156,8 +157,9 @@ function _draw() cls() end
 - `#include lib.lua` is replaced in place by `\n` + normalized plaintext +
   `\n\n` synthetic bytes.
 - `-->8` splits tabs when it is an exact interior marker; the marker line
-  stays in the code buffer as a comment and the tab name comes from the first
-  following line comment (e.g. `-- second tab`).
+  stays in the code buffer as a comment and the tab name comes from the line
+  immediately after the marker when that line is a line comment (e.g.
+  `-- second tab`).
 
 ## Edge cases and quirks
 

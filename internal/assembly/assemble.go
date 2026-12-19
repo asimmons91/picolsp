@@ -371,14 +371,19 @@ func parseIncludeTarget(filename string) includeTarget {
 	// ASCII-only lowering preserves string length and byte indexes even when
 	// the filename contains non-ASCII Unicode letters.
 	lower := asciiLower(filename)
-	if idx := strings.LastIndex(lower, ".p8:"); idx >= 0 {
-		t.path = filename[:idx+3]
-		t.isP8 = true
-		t.hasTab = true
-		t.tabSuffix = filename[idx+4:]
-	} else if strings.HasSuffix(lower, ".p8") {
+	if strings.HasSuffix(lower, ".p8") {
 		t.path = filename
 		t.isP8 = true
+	} else if idx := strings.LastIndex(lower, ".p8:"); idx >= 0 {
+		suffix := filename[idx+4:]
+		if !strings.ContainsAny(suffix, "/\\") {
+			t.path = filename[:idx+3]
+			t.isP8 = true
+			t.hasTab = true
+			t.tabSuffix = suffix
+		} else {
+			t.path = filename
+		}
 	} else {
 		t.path = filename
 	}

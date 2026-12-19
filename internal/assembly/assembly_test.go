@@ -305,6 +305,14 @@ func TestIncludeTargetPathForms(t *testing.T) {
 	if got := parseIncludeTarget("İ.p8:"); got.path != "İ.p8" || got.tabSuffix != "" || !got.isP8 || !got.hasTab {
 		t.Fatalf("unicode target = %+v", got)
 	}
+	// .p8: selector must be a trailing component; earlier path colons and a
+	// trailing .p8 extension remain plain paths/carts.
+	if got := parseIncludeTarget("dir.p8:1/lib.lua"); got.isP8 || got.hasTab || got.path != "dir.p8:1/lib.lua" {
+		t.Fatalf("path-component colon misclassified: %+v", got)
+	}
+	if got := parseIncludeTarget("notes.p8:1.p8"); !got.isP8 || got.hasTab || got.path != "notes.p8:1.p8" {
+		t.Fatalf("p8 suffix path misclassified: %+v", got)
+	}
 	if _, ok := parseDirectiveLine([]byte("#include lib.lua")); !ok {
 		t.Fatal("lowercase directive rejected")
 	}
@@ -756,5 +764,78 @@ func TestMapSpanExtendsAcrossNormalizedLineEndings(t *testing.T) {
 	uri, sp, ok := a.Map.MapSpan(source.Span{Start: start, End: end})
 	if !ok || uri != libURI || sp.Start != 0 || sp.End != len("x=[[\r\na\r\nb") {
 		t.Fatalf("normalized span map = %s %+v %v, want %s 0..%d", uri, sp, ok, libURI, len("x=[[\r\na\r\nb"))
+	}
+}
+
+func TestDirectiveScannerHandlesZWhitespaceAndUnmatchedLongComment(t *testing.T) {
+	// \v and \f are whitespace skipped by \z in the lexer/parser.
+	for _, ws := range []string{"\v", "\f", "  \v"} {
+		code := "s=\"x\\z" + ws + "\n#include nope.lua\"\na=1\n#include lib.lua\n"
+		fs := &mockFS{files: map[string][]byte{"/cart/lib.lua": []byte("y=2\n")}}
+		a := Assemble(Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes(code)}, fs)
+		if len(a.Diagnostics) != 0 {
+			t.Fatalf("ws=%q diagnostics = %+v", ws, a.Diagnostics)
+		}
+		if strings.Contains(string(a.Text), "\ny=2\n\n") == false || !strings.Contains(string(a.Text), "#include nope.lua") {
+			t.Fatalf("ws=%q flat = %q", ws, a.Text)
+		}
+	}
+	// Unmatched long comment opener falls back to a line comment (TOK-010).
+	code := "--[[\n#include lib.lua\na=1\n"
+	fs := &mockFS{files: map[string][]byte{"/cart/lib.lua": []byte("y=2\n")}}
+	a := Assemble(Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes(code)}, fs)
+	if len(a.Diagnostics) != 0 {
+		t.Fatalf("unmatched comment diagnostics = %+v", a.Diagnostics)
+	}
+	if !strings.Contains(string(a.Text), "\ny=2\n\n") {
+		t.Fatalf("directive after unmatched long comment not expanded: %q", a.Text)
+	}
+}
+
+func TestMapSpanWithSyntheticSuffixMapsLastOriginEnd(t *testing.T) {
+	fs := &mockFS{files: map[string][]byte{"/cart/crlf.lua": []byte("x=[[\r\na\r\nb")}}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include crlf.lua")}
+	a := Assemble(root, fs)
+	libURI := source.FileURI("/cart/crlf.lua")
+	segs := a.Map.SegmentsForOrigin(libURI)
+	if len(segs) == 0 {
+		t.Fatal("no lib segments")
+	}
+	// Span covers from the lib content start through the synthetic include
+	// suffix at EOF; end must map to the raw lib file EOF, not first line end.
+	uri, sp, ok := a.Map.MapSpan(source.Span{Start: segs[0].FlatStart, End: len(a.Text)})
+	if !ok || uri != libURI || sp.Start != 0 || sp.End != len("x=[[\r\na\r\nb") {
+		t.Fatalf("synthetic-suffix span map = %s %+v %v, want %s 0..%d", uri, sp, ok, libURI, len("x=[[\r\na\r\nb"))
+	}
+}
+
+func TestP8SelectedTabNestedDirectiveDiagnostics(t *testing.T) {
+	fs := &mockFS{files: map[string][]byte{
+		"/cart/tabs.p8": cartBytes("a=1\n-->8\n#include other.lua\nb=2\n"),
+	}}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include tabs.p8:1\n")}
+	a := Assemble(root, fs)
+	if len(a.Diagnostics) != 1 || a.Diagnostics[0].Code != "include-nested" ||
+		a.Diagnostics[0].URI != source.FileURI("/cart/tabs.p8") || !strings.Contains(a.Diagnostics[0].Message, "'other.lua'") {
+		t.Fatalf("selected-tab nested diagnostics = %+v", a.Diagnostics)
+	}
+	wantStart := strings.Index(string(fs.files["/cart/tabs.p8"]), "#include other.lua")
+	if a.Diagnostics[0].Span != (source.Span{Start: wantStart, End: wantStart + len("#include other.lua")}) {
+		t.Fatalf("selected-tab nested span = %+v, want %d..%d", a.Diagnostics[0].Span, wantStart, wantStart+len("#include other.lua"))
+	}
+	if len(a.SuppressedSyntaxSpans) != 1 {
+		t.Fatalf("selected-tab suppressed spans = %+v", a.SuppressedSyntaxSpans)
+	}
+}
+
+func TestDirectiveScannerHandlesZWhitespaceOnlyContinuationLines(t *testing.T) {
+	code := "s=\"x\\z\n\n   \t\n#include nope.lua\"\na=1\n#include lib.lua\n"
+	fs := &mockFS{files: map[string][]byte{"/cart/lib.lua": []byte("y=2\n")}}
+	a := Assemble(Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes(code)}, fs)
+	if len(a.Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %+v", a.Diagnostics)
+	}
+	if !strings.Contains(string(a.Text), "#include nope.lua") || !strings.Contains(string(a.Text), "\ny=2\n\n") {
+		t.Fatalf("flat = %q", a.Text)
 	}
 }

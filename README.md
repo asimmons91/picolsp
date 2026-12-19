@@ -64,3 +64,18 @@ cart paths), exiting non-zero on error-severity diagnostics or I/O/usage
 errors. For a quick editor dogfood setup, point an LSP client at `picolsp`
 (stdio) with workspace root containing `.p8` carts and optional
 `.picolsp.json` configuration.
+
+Neovim 0.11+ built-in LSP example:
+
+```lua
+vim.lsp.start({
+  name = "picolsp",
+  cmd = { "picolsp", "--stdio" },
+  root_dir = vim.fn.getcwd(),
+  settings = { picolsp = { budget = { warningThreshold = 90 } } },
+})
+```
+
+Set `vim.bo.filetype = "pico8"` for `.p8` carts and `"pico8-lua"` to opt a
+`.lua` buffer into standalone analysis; server logs go to stderr or
+`--log-file <path>`.

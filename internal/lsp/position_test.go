@@ -131,3 +131,36 @@ func TestPositionCodecUTF16LaterLinesUseLineStart(t *testing.T) {
 		t.Fatalf("utf8 later-line position = %+v, want line 1 char 8", got)
 	}
 }
+
+func TestPositionCodecP8SCIISequenceAndEmojiCodeUnits(t *testing.T) {
+	// P8SCII glyph U+27A1 + VS16 ("➡️") is one PICO character but 6 UTF-8 bytes
+	// and 2 UTF-16 code units; an astral emoji with VS16 is 4+3 bytes / 3 units.
+	text := []byte("a➡️b😀️c")
+	u16 := NewPositionCodec(text, EncodingUTF16)
+	u8 := NewPositionCodec(text, EncodingUTF8)
+	// Offsets: a(0), ➡ bytes1..3 (end4), VS16 bytes4..6 (end7), b(7, end8),
+	// 😀 bytes8..11 (end12), VS16 bytes12..14 (end15), c(15, end16), \n(16, end17).
+	if got := u16.OffsetToPosition(7); got.Character != 3 { // a + arrow(1) + VS16(1)
+		t.Fatalf("utf16 after VS16 = %+v, want char3", got)
+	}
+	if got := u8.OffsetToPosition(7); got.Character != 7 {
+		t.Fatalf("utf8 after VS16 = %+v, want char7", got)
+	}
+	if got := u16.OffsetToPosition(15); got.Character != 7 { // a,arrow,VS16,b,emoji(2),VS16
+		t.Fatalf("utf16 before c = %+v, want char7", got)
+	}
+	if got := u16.OffsetToPosition(len(text)); got.Character != 8 {
+		t.Fatalf("utf16 EOF = %+v, want char8", got)
+	}
+	for _, off := range []int{0, 1, 7, 8, 15, len(text)} {
+		pos := u16.OffsetToPosition(off)
+		back, ok := u16.PositionToOffset(pos)
+		if !ok || back != off {
+			t.Errorf("roundtrip %d -> %+v -> %d,%v", off, pos, back, ok)
+		}
+	}
+	// Surrogate pair interior is rejected for UTF-16.
+	if _, ok := u16.PositionToOffset(protocol.Position{Line: 0, Character: 5}); ok {
+		t.Error("UTF-16 position inside astral emoji accepted")
+	}
+}

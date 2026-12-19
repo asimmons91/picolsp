@@ -8,12 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -295,12 +294,17 @@ func (l *Layer) parseBudget(m map[string]any) {
 				l.warn("invalid configuration value for budget.warningThreshold: expected integer 1..100")
 				continue
 			}
-			f, err := strconv.ParseFloat(n.String(), 64)
-			if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || math.Trunc(f) != f || f < 1 || f > 100 {
+			r, ok := new(big.Rat).SetString(n.String())
+			if !ok || r.Denom().Cmp(big.NewInt(1)) != 0 {
 				l.warn("invalid configuration value for budget.warningThreshold: expected integer 1..100")
 				continue
 			}
-			iv := int(f)
+			num := r.Num()
+			if !num.IsInt64() || num.Int64() < 1 || num.Int64() > 100 {
+				l.warn("invalid configuration value for budget.warningThreshold: expected integer 1..100")
+				continue
+			}
+			iv := int(num.Int64())
 			bl.WarningThreshold = &iv
 			parsed = true
 		case "warnings":
