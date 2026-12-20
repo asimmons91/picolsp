@@ -219,3 +219,24 @@ func TestDocBlockOffsetsAndUnknownTags(t *testing.T) {
 		t.Errorf("raw = %q", param.Raw)
 	}
 }
+
+func TestParseTypeMalformedNumbersAndFunctionCommas(t *testing.T) {
+	for _, bad := range []string{
+		"0x",
+		"1.2.3",
+		"0b2",
+		"-",
+		"fun(a: number b: string)",
+		"fun(a number)",
+		"fun(,a: number)",
+	} {
+		if expr, err := ParseType(bad); err == nil {
+			t.Errorf("ParseType(%q) = %+v, want error", bad, expr)
+		}
+	}
+	for _, good := range []string{"-.5", "fun(a: number, b?: string, ...: any): boolean"} {
+		if _, err := ParseType(good); err != nil {
+			t.Errorf("ParseType(%q) error: %v", good, err)
+		}
+	}
+}

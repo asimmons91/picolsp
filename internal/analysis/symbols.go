@@ -89,6 +89,7 @@ type Binding struct {
 	StringValue     bool
 	StringHistory   []stringState
 	ImplicitSelf    bool
+	OutlineAnchor   *Binding // type binding used to anchor member outlines
 	DeclSnippet     string
 	DeclaredIn      string
 	Order           int
@@ -401,10 +402,45 @@ func (b *builder) ensureMemberBaseOutline(bind *Binding, baseSpan source.Span) {
 	}
 }
 
+func (b *builder) outlineOwnerFor(owner *Binding) *Binding {
+	if owner == nil {
+		return nil
+	}
+	if owner.Outline != nil {
+		return owner
+	}
+	if owner.OutlineAnchor != nil && owner.OutlineAnchor.Outline != nil {
+		return owner.OutlineAnchor
+	}
+	return owner
+}
+
+func (b *builder) setOutlineDeclParent(bind *Binding, fullSpan, selSpan source.Span, parentFunc, parentOwner *Binding) {
+	if bind == nil {
+		return
+	}
+	matches := func(decl *OutlineDecl) bool {
+		return decl != nil && decl.FullSpan == fullSpan && decl.SelectionSpan == selSpan
+	}
+	if matches(bind.Outline) {
+		bind.Outline.ParentFunc = parentFunc
+		bind.Outline.ParentOwner = parentOwner
+		return
+	}
+	for _, decl := range bind.ExtraDecls {
+		if matches(decl) {
+			decl.ParentFunc = parentFunc
+			decl.ParentOwner = parentOwner
+			return
+		}
+	}
+}
+
 func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan source.Span, kind BindingKind, doc *luacats.DocBlock, allowTop bool) *Binding {
 	if owner == nil {
 		return nil
 	}
+	outlineOwner := b.outlineOwnerFor(owner)
 	ms := b.memberSetFor(owner)
 	if existing, ok := ms.Members[name]; ok {
 		if nameSpan.Start != nameSpan.End {
@@ -419,10 +455,10 @@ func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan so
 		if existing.FullSpan.Start == existing.FullSpan.End && fullSpan.Start != fullSpan.End {
 			existing.FullSpan = fullSpan
 		}
-		if existing.Outline == nil && (allowTop || owner.Outline != nil) {
-			existing.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: allowTop}
+		if existing.Outline == nil && (allowTop || outlineOwner.Outline != nil) {
+			existing.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: outlineOwner, AllowTopLevel: allowTop}
 		} else if existing.Outline != nil && nameSpan.Start != nameSpan.End && existing.Outline.SelectionSpan != nameSpan {
-			b.addExtraOutline(existing, &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: allowTop})
+			b.addExtraOutline(existing, &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: outlineOwner, AllowTopLevel: allowTop})
 		}
 		if existing.QualifiedName == "" {
 			existing.QualifiedName = qualifiedMemberName(owner, name)
@@ -443,8 +479,8 @@ func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan so
 	}
 	if owner.IsType {
 		member.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: true}
-	} else if allowTop || owner.Outline != nil {
-		member.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: allowTop}
+	} else if allowTop || outlineOwner.Outline != nil {
+		member.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: outlineOwner, AllowTopLevel: allowTop}
 	}
 	return member
 }

@@ -473,6 +473,7 @@ Documentation comments (shared scanner):
   - `BenchmarkCompleteMaxCart-16` ~13 µs/op, 2.6 KB/op, 35 allocs
   - `BenchmarkHoverMaxCart-16` ~73 µs/op, 129 KB/op, 28 allocs
   - `BenchmarkDefinitionMaxCart-16` ~0.26 µs/op, 96 B/op, 5 allocs
-  - `BenchmarkCatalogLoad-16` ~1.13 ms/op, 1.5 MB/op, 10,158 allocs (cached at
-    startup via `sync.Once`)
+  - `BenchmarkCatalogLoad-16` ~1.13 ms/op, 1.5 MB/op, 10,158 allocs (uncached
+    `loadFS` parse+validation per op; runtime `Default()` loads once via
+    `sync.Once`)
   - `BenchmarkCatalogLookup-16` ~70 ns/op, 0 allocs

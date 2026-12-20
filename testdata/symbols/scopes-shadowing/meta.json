@@ -2,7 +2,13 @@
   "schemaVersion": 1,
   "name": "scopes-shadowing",
   "description": "Golden symbol fixture for loop/repeat/function scopes, forward globals, nested functions, static table members, and method outlines.",
-  "tags": ["symbols", "phase3", "scopes", "shadowing", "outline"],
+  "tags": [
+    "symbols",
+    "phase3",
+    "scopes",
+    "shadowing",
+    "outline"
+  ],
   "source": {
     "origin": "original",
     "author": "PicoLSP contributors",
@@ -13,6 +19,9 @@
     "version": "0.2.7",
     "build": "0.2.7",
     "platform": "linux-amd64"
+  },
+  "expected": {
+    "golden": "symbols.golden.json"
   },
   "notes": "Synthetic Phase 3 golden fixture; 0-based line/character positions are ASCII offsets in main.lua."
 }

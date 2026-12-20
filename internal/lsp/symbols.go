@@ -108,39 +108,43 @@ func (s *Server) Completion(_ context.Context, params *protocol.CompletionParams
 		}
 		itemCodec := getCodec(uriStr)
 		rng := itemCodec.RangeForSpan(item.ReplaceSpan.Start, item.ReplaceSpan.End)
-		pi := protocol.CompletionItem{
-			Label: item.Label,
-			Kind:  completionItemKind(item.Kind),
-			TextEdit: &protocol.TextEdit{
-				Range: rng, NewText: item.InsertText,
-			},
-			InsertTextFormat: protocol.InsertTextFormatPlainText,
-		}
-		if item.InsertTextFormat == "snippet" {
-			pi.InsertTextFormat = protocol.InsertTextFormatSnippet
-		}
-		if item.Detail != "" {
-			pi.Detail = protocol.NewOptional(item.Detail)
-		}
-		if item.Documentation != "" {
-			pi.Documentation = &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: item.Documentation}
-		}
-		if item.SortText != "" {
-			pi.SortText = protocol.NewOptional(item.SortText)
-		}
-		if item.FilterText != "" {
-			pi.FilterText = protocol.NewOptional(item.FilterText)
-		}
-		if item.InsertText != "" {
-			pi.InsertText = protocol.NewOptional(item.InsertText)
-		}
-		if item.Deprecated {
-			pi.Deprecated = protocol.NewOptional(true)
-			pi.Tags = []protocol.CompletionItemTag{protocol.CompletionItemTagDeprecated}
-		}
-		items = append(items, pi)
+		items = append(items, protocolCompletionItem(item, rng))
 	}
 	return &protocol.CompletionList{IsIncomplete: false, Items: items}, nil
+}
+
+func protocolCompletionItem(item analysis.CompletionItem, rng protocol.Range) protocol.CompletionItem {
+	pi := protocol.CompletionItem{
+		Label: item.Label,
+		Kind:  completionItemKind(item.Kind),
+		TextEdit: &protocol.TextEdit{
+			Range: rng, NewText: item.InsertText,
+		},
+		InsertTextFormat: protocol.InsertTextFormatPlainText,
+	}
+	if item.InsertTextFormat == "snippet" {
+		pi.InsertTextFormat = protocol.InsertTextFormatSnippet
+	}
+	if item.Detail != "" {
+		pi.Detail = protocol.NewOptional(item.Detail)
+	}
+	if item.Documentation != "" {
+		pi.Documentation = &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: item.Documentation}
+	}
+	if item.SortText != "" {
+		pi.SortText = protocol.NewOptional(item.SortText)
+	}
+	if item.FilterText != "" {
+		pi.FilterText = protocol.NewOptional(item.FilterText)
+	}
+	if item.InsertText != "" {
+		pi.InsertText = protocol.NewOptional(item.InsertText)
+	}
+	if item.Deprecated {
+		pi.Deprecated = protocol.NewOptional(true)
+		pi.Tags = []protocol.CompletionItemTag{protocol.CompletionItemTagDeprecated}
+	}
+	return pi
 }
 
 func completionItemKind(kind string) protocol.CompletionItemKind {

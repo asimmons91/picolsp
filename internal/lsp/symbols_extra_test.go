@@ -8,6 +8,7 @@ import (
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
+	"github.com/asimmons91/picolsp/internal/analysis"
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
@@ -351,6 +352,161 @@ func TestLSPUTF16SymbolRangesAndMultiDefinitions(t *testing.T) {
 	}
 	if v, ok := sh.ActiveParameter.Get(); !ok || v == 0 {
 		t.Fatalf("signature active parameter = %v,%v", v, ok)
+	}
+	if code := s.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}
+
+func TestProtocolCompletionItemDeprecatedMapping(t *testing.T) {
+	pi := protocolCompletionItem(analysis.CompletionItem{
+		Label: "old", Kind: "function", InsertText: "old",
+		Documentation: "**Deprecated.** Use new.", Deprecated: true,
+	}, protocol.Range{})
+	if v, ok := pi.Deprecated.Get(); !ok || !v {
+		t.Fatalf("deprecated flag = %v, %v", v, ok)
+	}
+	foundTag := false
+	for _, tag := range pi.Tags {
+		if tag == protocol.CompletionItemTagDeprecated {
+			foundTag = true
+		}
+	}
+	if !foundTag {
+		t.Fatalf("deprecated tags = %+v", pi.Tags)
+	}
+	doc, ok := pi.Documentation.(*protocol.MarkupContent)
+	if !ok || !strings.Contains(doc.Value, "Deprecated") {
+		t.Fatalf("deprecated documentation = %#v", pi.Documentation)
+	}
+}
+
+func TestLSPMultiParentSharedSymbols(t *testing.T) {
+	root := t.TempDir()
+	aPath := filepath.Join(root, "a.p8")
+	bPath := filepath.Join(root, "b.p8")
+	sharedPath := filepath.Join(root, "shared.lua")
+	sharedText := "a_only()\nb_only()\n"
+	writeTestFile(t, aPath, testCart("#include shared.lua\nfunction a_only() end\n"))
+	writeTestFile(t, bPath, testCart("#include shared.lua\nfunction b_only() end\n"))
+	writeTestFile(t, sharedPath, sharedText)
+	aURI := source.FileURI(aPath)
+	bURI := source.FileURI(bPath)
+	sharedURI := source.FileURI(sharedPath)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(sharedURI), LanguageID: "lua", Version: 1, Text: sharedText,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(sharedURI, 1)
+	comp, err := s.srv.Completion(s.ctx, &protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(sharedURI)},
+			Position:     protocol.Position{Line: 2, Character: 0},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, ok := comp.(*protocol.CompletionList)
+	if !ok {
+		t.Fatalf("completion result = %T", comp)
+	}
+	counts := map[string]int{}
+	for _, item := range cl.Items {
+		counts[item.Label]++
+	}
+	if counts["a_only"] == 0 || counts["b_only"] == 0 {
+		t.Fatalf("multi-parent completion missing globals: %+v", counts)
+	}
+	if counts["print"] != 1 {
+		t.Fatalf("multi-parent completion did not dedupe API item: count=%d", counts["print"])
+	}
+	// Definitions target the appropriate parent cart root.
+	for _, tc := range []struct {
+		needle string
+		want   string
+	}{
+		{"a_only", aURI},
+		{"b_only", bURI},
+	} {
+		idx := strings.Index(sharedText, tc.needle)
+		def, err := s.srv.Definition(s.ctx, &protocol.DefinitionParams{
+			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(sharedURI)},
+				Position:     byteOffsetToPosition(sharedText, idx+1),
+			},
+		})
+		if err != nil || def == nil {
+			t.Fatalf("%s definition = %+v, %v", tc.needle, def, err)
+		}
+		locs, ok := def.(protocol.LocationSlice)
+		if !ok || len(locs) != 1 || string(locs[0].URI) != tc.want {
+			t.Fatalf("%s definition = %#v, want %s", tc.needle, def, tc.want)
+		}
+	}
+	if code := s.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}
+
+func TestLSPIncludedNonASCIIUTF16Targets(t *testing.T) {
+	root := t.TempDir()
+	cartPath := filepath.Join(root, "game.p8")
+	libPath := filepath.Join(root, "lib.lua")
+	cartText := testCart("#include lib.lua\nlib_fn()\n")
+	libText := "local s = \"😀\"; function lib_fn(x)\n  return x\nend\n"
+	writeTestFile(t, cartPath, cartText)
+	writeTestFile(t, libPath, libText)
+	cartURI := source.FileURI(cartPath)
+	libURI := source.FileURI(libPath)
+	s := startSession(t)
+	s.initialize(root, []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16}, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(cartURI), LanguageID: "pico8", Version: 1, Text: cartText,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(cartURI, 1)
+	libCodec := NewPositionCodec([]byte(libText), EncodingUTF16)
+	nameStart := strings.Index(libText, "lib_fn")
+	wantRange := libCodec.RangeForSpan(nameStart, nameStart+len("lib_fn"))
+	def, err := s.srv.Definition(s.ctx, &protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)},
+			Position:     byteOffsetToPosition(cartText, strings.Index(cartText, "lib_fn()")+1),
+		},
+	})
+	if err != nil || def == nil {
+		t.Fatalf("included non-ASCII definition = %+v, %v", def, err)
+	}
+	locs, ok := def.(protocol.LocationSlice)
+	if !ok || len(locs) != 1 || string(locs[0].URI) != libURI {
+		t.Fatalf("included non-ASCII definition = %#v", def)
+	}
+	if locs[0].Range != wantRange {
+		t.Fatalf("included non-ASCII definition range = %+v, want %+v", locs[0].Range, wantRange)
+	}
+	symsRes, err := s.srv.DocumentSymbol(s.ctx, &protocol.DocumentSymbolParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)},
+	})
+	if err != nil || symsRes == nil {
+		t.Fatalf("included document symbols = %+v, %v", symsRes, err)
+	}
+	syms, ok := symsRes.(protocol.DocumentSymbolSlice)
+	if !ok {
+		t.Fatalf("included document symbols = %T", symsRes)
+	}
+	var fn *protocol.DocumentSymbol
+	for i := range syms {
+		if syms[i].Name == "lib_fn" {
+			fn = &syms[i]
+		}
+	}
+	if fn == nil || fn.SelectionRange != wantRange {
+		t.Fatalf("included lib_fn symbol = %+v, want selection %+v", fn, wantRange)
 	}
 	if code := s.close(); code != 0 {
 		t.Fatalf("exit = %d", code)

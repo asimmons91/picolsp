@@ -21,16 +21,22 @@ func (u *Unit) flatOffsetsForOrigin(uri string, offset int) []int {
 	if offset < 0 || offset > originLen {
 		return nil
 	}
+	if uri == u.RootURI && offset == originLen && u.rootEOFIsCodeEnd(origin) {
+		// Root EOF is the end of the assembled program even when the final
+		// line ending/NUL/bare-CR tail was stripped or truncated by loader
+		// normalization, or the root contains only include directives.
+		return []int{len(u.Assembled.Text)}
+	}
 	segs := u.Assembled.Map.SegmentsForOrigin(uri)
 	if len(segs) == 0 {
 		if offset == 0 || offset == originLen {
-			if uri == u.RootURI && u.Kind == UnitStandalone && onlyLineEndings(origin) {
+			if uri == u.RootURI && u.Kind == UnitStandalone && (originLen == 0 || onlyLineEndings(origin)) {
 				return []int{0}
 			}
 			if uri == u.RootURI && u.Kind == UnitCart && u.Cart != nil {
 				for _, region := range u.Cart.CodeRegions {
-					if offset >= region.PayloadSpan.Start && offset <= region.PayloadSpan.End {
-						return []int{0}
+					if region.PayloadSpan.Start == region.PayloadSpan.End && offset == region.PayloadSpan.Start {
+						return []int{len(u.Assembled.Text)}
 					}
 				}
 			}
@@ -66,17 +72,62 @@ func (u *Unit) flatOffsetsForOrigin(uri string, offset int) []int {
 			}
 		}
 	}
-	if len(out) == 0 && uri == u.RootURI && offset == originLen {
-		// Root assembly strips one final newline; the empty line after it
-		// still maps to the end of the flat program for completion context,
-		// while origin-prefix scanning keeps the replacement there.
-		last := segs[len(segs)-1]
-		if last.OriginEnd >= 0 && last.OriginEnd <= originLen && strippedFinalNewlineTail(origin[last.OriginEnd:originLen]) {
-			add(last.FlatEnd)
-		}
+	if len(out) == 0 && offset < segs[0].OriginStart && leadingBlankOffset(u, uri, offset, origin) {
+		add(segs[0].FlatStart)
 	}
 	sort.Ints(out)
 	return out
+}
+
+func (u *Unit) rootEOFIsCodeEnd(origin []byte) bool {
+	if u == nil || u.Assembled == nil || u.Symbols == nil {
+		return false
+	}
+	lastByteIsLineEnd := len(origin) > 0 && (origin[len(origin)-1] == '\n' || origin[len(origin)-1] == '\r')
+	lastLineDirective := false
+	if len(origin) > 0 && !lastByteIsLineEnd {
+		start := len(origin)
+		for start > 0 && origin[start-1] != '\n' && origin[start-1] != '\r' {
+			start--
+		}
+		line := strings.TrimLeft(string(origin[start:]), " \t")
+		lastLineDirective = strings.HasPrefix(line, "#include")
+	}
+	if lastLineDirective {
+		return false
+	}
+	switch u.Kind {
+	case UnitStandalone:
+		return true
+	case UnitCart:
+		if u.Cart == nil || len(u.Cart.CodeRegions) == 0 {
+			return false
+		}
+		last := u.Cart.CodeRegions[len(u.Cart.CodeRegions)-1]
+		return last.PayloadSpan.End == len(origin)
+	}
+	return false
+}
+
+func leadingBlankOffset(u *Unit, uri string, offset int, origin []byte) bool {
+	if u == nil || offset < 0 || offset >= len(origin) {
+		return false
+	}
+	if u.Kind == UnitCart && uri == u.RootURI {
+		if u.Cart == nil {
+			return false
+		}
+		for _, region := range u.Cart.CodeRegions {
+			if offset == region.PayloadSpan.Start {
+				return origin[offset] == '\r' || origin[offset] == 0
+			}
+		}
+		return false
+	}
+	if offset != 0 {
+		return false
+	}
+	return origin[0] == '\r' || origin[0] == 0
 }
 
 func onlyLineEndings(src []byte) bool {
@@ -88,13 +139,6 @@ func onlyLineEndings(src []byte) bool {
 	return true
 }
 
-func strippedFinalNewlineTail(tail []byte) bool {
-	if len(tail) == 1 && (tail[0] == '\n' || tail[0] == '\r') {
-		return true
-	}
-	return len(tail) == 2 && tail[0] == '\r' && tail[1] == '\n'
-}
-
 func (u *Unit) afterStrippedFinalNewline(uri string, offset int) bool {
 	if u == nil || uri != u.RootURI {
 		return false
@@ -103,19 +147,7 @@ func (u *Unit) afterStrippedFinalNewline(uri string, offset int) bool {
 	if offset <= 0 || offset != len(origin) {
 		return false
 	}
-	return origin[offset-1] == '\n' || origin[offset-1] == '\r'
-}
-
-func (u *Unit) flatOffsetForOriginByte(uri string, offset int) (int, bool) {
-	if u == nil || u.Assembled == nil || u.Assembled.Map == nil {
-		return 0, false
-	}
-	for _, seg := range u.Assembled.Map.SegmentsForOrigin(uri) {
-		if offset >= seg.OriginStart && offset < seg.OriginEnd {
-			return seg.FlatStart + (offset - seg.OriginStart), true
-		}
-	}
-	return 0, false
+	return origin[offset-1] == '\n'
 }
 
 func (u *Unit) isFlatSuppressed(offset int) bool {
@@ -123,7 +155,7 @@ func (u *Unit) isFlatSuppressed(offset int) bool {
 		return false
 	}
 	for _, sp := range u.Assembled.SuppressedSyntaxSpans {
-		if offset >= sp.Start && offset < sp.End {
+		if offset >= sp.Start && offset <= sp.End {
 			return true
 		}
 	}
@@ -156,25 +188,10 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 		prefixStart--
 	}
 	prefix := string(origin[prefixStart:offset])
-	triggerOriginPos := prefixStart - 1
-	for triggerOriginPos >= 0 && isOriginWhitespace(origin[triggerOriginPos]) {
-		triggerOriginPos--
-	}
-	isMember := false
-	triggerChar := byte(0)
-	if triggerOriginPos >= 0 {
-		c := origin[triggerOriginPos]
-		if c == '.' || c == ':' {
-			if !(triggerOriginPos > 0 && origin[triggerOriginPos-1] == c) {
-				isMember = true
-				triggerChar = c
-			}
-		}
-	}
 	replaceSpan := source.Span{Start: prefixStart, End: offset}
 	afterFinalNewline := u.afterStrippedFinalNewline(uri, offset)
 	for _, flatOff := range flatOffsets {
-		res := u.Symbols.completeAt(flatOff, uri, prefix, replaceSpan, isMember, triggerOriginPos, triggerChar, afterFinalNewline)
+		res := u.Symbols.completeAt(flatOff, uri, prefix, replaceSpan, afterFinalNewline)
 		if len(res.Items) > 0 {
 			return res
 		}
@@ -183,13 +200,9 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	return empty
 }
 
-func isOriginWhitespace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\v' || c == '\f'
-}
-
-func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSpan source.Span, isMember bool, triggerOriginPos int, triggerChar byte, afterFinalNewline bool) *CompletionResult {
+func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSpan source.Span, afterFinalNewline bool) *CompletionResult {
 	res := &CompletionResult{IsIncomplete: false, Items: []CompletionItem{}}
-	if idx == nil || idx.Unit == nil {
+	if idx == nil || idx.Unit == nil || idx.Unit.Tree == nil {
 		return res
 	}
 	flat := idx.Unit.Assembled.Text
@@ -199,15 +212,13 @@ func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSp
 	if idx.Unit.isFlatSuppressed(flatOffset) {
 		return res
 	}
-	if codeSuppressedAt(flat, idx.Unit.Tree.Tokens, flatOffset, afterFinalNewline) {
+	tokens := idx.Unit.Tree.Tokens
+	if codeSuppressedAt(flat, tokens, flatOffset, afterFinalNewline) {
 		return res
 	}
 	replaceURI := uri
+	isMember, triggerChar, triggerFlatPos := memberContextAt(flat, tokens, flatOffset, afterFinalNewline)
 	if isMember {
-		triggerFlatPos, ok := idx.Unit.flatOffsetForOriginByte(uri, triggerOriginPos)
-		if !ok {
-			return res
-		}
 		items := idx.memberCompletions(flat, triggerFlatPos, triggerChar, prefix, replaceURI, replaceSpan)
 		sortCompletionItems(items)
 		res.Items = items
@@ -217,6 +228,33 @@ func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSp
 	sortCompletionItems(items)
 	res.Items = items
 	return res
+}
+
+func memberContextAt(flat []byte, tokens []lexer.Token, flatOffset int, afterFinalNewline bool) (bool, byte, int) {
+	if afterFinalNewline {
+		return false, 0, 0
+	}
+	prefixStart := flatOffset
+	for prefixStart > 0 && prefixStart <= len(flat) && isIdentifierByte(flat[prefixStart-1]) {
+		prefixStart--
+	}
+	if prefixStart < 0 || prefixStart > len(flat) {
+		return false, 0, 0
+	}
+	triggerIdx := prevSigTokenIdx(tokens, prefixStart)
+	if triggerIdx < 0 {
+		return false, 0, 0
+	}
+	tok := tokens[triggerIdx]
+	if tok.Kind != lexer.TokenOperator || (tok.Text != "." && tok.Text != ":") {
+		return false, 0, 0
+	}
+	for i := tok.Span.End; i < prefixStart && i < len(flat); i++ {
+		if flat[i] == '\n' || flat[i] == '\r' {
+			return false, 0, 0
+		}
+	}
+	return true, tok.Text[0], tok.Span.Start
 }
 
 func codeSuppressedAt(flat []byte, tokens []lexer.Token, offset int, afterFinalNewline bool) bool {
@@ -575,7 +613,7 @@ func parseChainEndingAt(tokens []lexer.Token, idx int) (int, int, []string, bool
 		}
 		if t.Kind == lexer.TokenOperator && t.Text == ")" {
 			openIdx := matchOpenParen(tokens, cur)
-			if openIdx < 0 {
+			if openIdx < 0 || isCallParen(tokens, openIdx) {
 				return -1, -1, nil, false
 			}
 			inner := sigTokenIndices(tokens, openIdx+1, cur)
@@ -1639,7 +1677,7 @@ func (idx *SymbolIndex) scopeAtOffset(offset int) *Scope {
 	for {
 		var next *Scope
 		for _, child := range scope.Children {
-			if offset >= child.Span.Start && offset < child.Span.End {
+			if offset >= child.Span.Start && offset <= child.Span.End {
 				if next == nil || child.Depth > next.Depth ||
 					(child.Depth == next.Depth && child.Span.Len() < next.Span.Len()) {
 					next = child

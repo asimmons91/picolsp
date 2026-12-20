@@ -368,6 +368,10 @@ func locateNameAndRest(args string) (nameStart, nameEnd, restStart int, ok bool)
 }
 
 func locateNameInArgs(args string) (name string, start, end int, ok bool) {
+	return locateNameInArgsDepth(args, true)
+}
+
+func locateNameInArgsDepth(args string, allowVisibility bool) (name string, start, end int, ok bool) {
 	s := strings.TrimLeft(args, " \t")
 	offset := len(args) - len(s)
 	if s == "" {
@@ -386,19 +390,21 @@ func locateNameInArgs(args string) (name string, start, end int, ok bool) {
 		start = offset + 1 + trim
 		return inner, start, start + len(inner), true
 	}
-	// Field args include name + type; skip optional visibility for @field.
-	if sp := strings.IndexAny(s, " \t"); sp > 0 {
-		first := s[:sp]
-		if first == "public" || first == "private" || first == "protected" || first == "package" {
-			restStart := sp
-			for restStart < len(s) && (s[restStart] == ' ' || s[restStart] == '\t') {
-				restStart++
+	// Field args include an optional single visibility prefix for @field.
+	if allowVisibility {
+		if sp := strings.IndexAny(s, " \t"); sp > 0 {
+			first := s[:sp]
+			if first == "public" || first == "private" || first == "protected" || first == "package" {
+				restStart := sp
+				for restStart < len(s) && (s[restStart] == ' ' || s[restStart] == '\t') {
+					restStart++
+				}
+				name, rs, re, ok := locateNameInArgsDepth(s[restStart:], false)
+				if !ok {
+					return "", 0, 0, false
+				}
+				return name, offset + restStart + rs, offset + restStart + re, true
 			}
-			name, rs, re, ok := locateNameInArgs(s[restStart:])
-			if !ok {
-				return "", 0, 0, false
-			}
-			return name, offset + restStart + rs, offset + restStart + re, true
 		}
 	}
 	ns, ne, _, ok := locateNameAndRest(s)
@@ -411,7 +417,7 @@ func locateNameInArgs(args string) (name string, start, end int, ok bool) {
 		if name == "" {
 			return "", 0, 0, false
 		}
-		return name, offset, offset + len(name) - boolInt(strings.HasSuffix(s[:len(name)+1], "?")), true
+		return name, offset, offset + len(name), true
 	}
 	name = strings.TrimSuffix(s[ns:ne], "?")
 	return name, offset + ns, offset + ne, true
@@ -636,9 +642,10 @@ func (b *builder) blockInteriorSpan(block, stmt *parser.Node) source.Span {
 			end = next.Span.Start
 		}
 	}
-	if end == len(b.flat)+1 && fallback.End >= start {
-		// Shorthand/line-bounded bodies and incomplete blocks without a
-		// closing delimiter end at the enclosing statement's span.
+	if end == len(b.flat)+1 && fallback.End >= start && stmt != nil &&
+		(stmt.Kind == parser.NodeShorthandIfStmt || stmt.Kind == parser.NodeShorthandWhileStmt) {
+		// Shorthand line-bounded bodies end at the enclosing statement; an
+		// incomplete non-shorthand block keeps EOF inside its scope.
 		end = fallback.End
 	}
 	if start > end {
@@ -855,7 +862,11 @@ func (b *builder) buildLocalDecl(stmt *parser.Node, scope *Scope, currentFunc *B
 			kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: bind,
 		})
 		b.applyDoc(bind, doc)
-		if b.funcDepth == 0 && bind.Outline == nil && !docDeclaresType(doc, bind.Name) {
+		if docDeclaresType(doc, bind.Name) {
+			if tb := b.idx.Types[bind.Name]; tb != nil {
+				bind.OutlineAnchor = tb
+			}
+		} else if b.funcDepth == 0 && bind.Outline == nil {
 			bind.Outline = &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true}
 		}
 		bindings = append(bindings, bind)
@@ -1082,12 +1093,6 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 				if member.Doc == nil {
 					member.Doc = doc
 				}
-				if currentFunc != nil && currentFunc.Outline != nil {
-					if member.Outline != nil {
-						member.Outline.ParentFunc = currentFunc
-						member.Outline.ParentOwner = nil
-					}
-				}
 				b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: member})
 			}
 			target = member
@@ -1120,11 +1125,16 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 		if len(chain) > 0 {
 			declSelection = b.token(chain[len(chain)-1].nameTok).Span
 		}
+		var parentOwner *Binding
+		if allowTop && len(chain) > 1 {
+			parentOwner = b.outlineOwnerFor(target.Owner)
+		}
 		decl := &OutlineDecl{
 			FullSpan: stmt.Span, SelectionSpan: declSelection,
-			ParentFunc: parentFunc, AllowTopLevel: allowTop,
+			ParentFunc: parentFunc, ParentOwner: parentOwner, AllowTopLevel: allowTop,
 		}
 		b.addExtraOutline(target, decl)
+		b.setOutlineDeclParent(target, decl.FullSpan, decl.SelectionSpan, parentFunc, parentOwner)
 	}
 	if len(chain) == 1 {
 		tok := b.token(chain[0].nameTok)
@@ -1237,7 +1247,11 @@ func (b *builder) assignTarget(target *parser.Node, stmt *parser.Node, scope *Sc
 			if bind.NameSpan.Start == bind.NameSpan.End {
 				bind.NameSpan = tok.Span
 			}
-			if b.funcDepth == 0 && !docDeclaresType(doc, bind.Name) {
+			if docDeclaresType(doc, bind.Name) {
+				if tb := b.idx.Types[bind.Name]; tb != nil {
+					bind.OutlineAnchor = tb
+				}
+			} else if b.funcDepth == 0 {
 				b.addExtraOutline(bind, &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true})
 			}
 		}
@@ -1345,13 +1359,24 @@ func stringTokenContent(tok lexer.Token) (string, source.Span, bool) {
 		}
 		return inner, source.Span{Start: tok.Span.Start + 1, End: tok.Span.End - 1}, true
 	}
-	if tok.Kind == lexer.TokenLongString && len(tok.Text) >= 4 {
-		if strings.HasPrefix(tok.Text, "[[") && strings.HasSuffix(tok.Text, "]]") {
-			inner := tok.Text[2 : len(tok.Text)-2]
-			if inner == "" {
-				return "", source.Span{}, false
+	if tok.Kind == lexer.TokenLongString && !tok.Invalid && len(tok.Text) >= 4 {
+		i := 1
+		for i < len(tok.Text) && tok.Text[i] == '=' {
+			i++
+		}
+		if i < len(tok.Text) && tok.Text[i] == '[' {
+			openLen := i + 1
+			closeLen := openLen
+			if len(tok.Text) >= openLen+closeLen {
+				close := "]" + strings.Repeat("=", openLen-2) + "]"
+				if strings.HasSuffix(tok.Text, close) {
+					inner := tok.Text[openLen : len(tok.Text)-closeLen]
+					if inner == "" {
+						return "", source.Span{}, false
+					}
+					return inner, source.Span{Start: tok.Span.Start + openLen, End: tok.Span.End - closeLen}, true
+				}
 			}
-			return inner, source.Span{Start: tok.Span.Start + 2, End: tok.Span.End - 2}, true
 		}
 	}
 	return "", source.Span{}, false
@@ -1590,7 +1615,7 @@ func (b *builder) evalFunctionExpr(expr *parser.Node, scope *Scope, currentFunc 
 	}
 	paramsList := b.paramDecls(paramsNode)
 	fscope := b.funcScope(b.blockInteriorSpan(body, expr), scope, target, paramsNode, paramsList)
-	if target != nil && target.DeclSnippet == "" {
+	if target != nil {
 		target.DeclSnippet = target.Name + "(" + paramDisplay(target.Params, target.Vararg) + ")"
 	}
 	nextFunc := currentFunc

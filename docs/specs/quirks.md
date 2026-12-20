@@ -18,7 +18,8 @@ recorded here.
   oracle.
 - **Probe fixtures:** probe carts live under `testdata/<category>/<slug>/`
   with `main.p8` (or `main.lua`), included files, and `meta.json` recording
-  provenance and captured `INFO` output (`expected.rawInfo`).
+  provenance plus captured output: `expected.rawInfo` for `INFO` count probes,
+  and `expected.rawOutput` for headless API/runtime probes (`testdata/probes/`).
 - **Updating:** when a probe resolves an item, update this row, the relevant
   domain spec, the fixture manifest, rule tables, and tests together.
 - **Status values:** `open`, `verified`, `rejected` (assumption disproven),

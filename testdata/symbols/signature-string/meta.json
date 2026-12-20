@@ -2,7 +2,12 @@
   "schemaVersion": 1,
   "name": "signature-string",
   "description": "Standalone Lua symbol fixture for signature help active parameter and string receiver suppression.",
-  "tags": ["symbols", "phase3", "signature-help", "strings"],
+  "tags": [
+    "symbols",
+    "phase3",
+    "signature-help",
+    "strings"
+  ],
   "source": {
     "origin": "original",
     "author": "PicoLSP contributors",
@@ -13,6 +18,9 @@
     "version": "0.2.7",
     "build": "0.2.7",
     "platform": "linux-amd64"
+  },
+  "expected": {
+    "golden": "symbols.golden.json"
   },
   "notes": "Synthetic Phase 3 fixture; 0-based line/character positions are ASCII offsets in main.lua."
 }

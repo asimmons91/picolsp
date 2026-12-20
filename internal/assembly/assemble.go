@@ -487,7 +487,7 @@ func (b *builder) includePlain(site DirectiveSite, lineSpan source.Span, targetP
 			"Nested #include '%s' is not expanded", ns.Filename)
 		b.suppressed = append(b.suppressed, source.Span{
 			Start: contentFlatStart + ns.LineStart,
-			End:   contentFlatStart + ns.LineEnd,
+			End:   contentFlatStart + ns.ContentEnd,
 		})
 	}
 	b.appendMapped(nt.data, nt.origins, SegmentIncludedCode, uri, key)
@@ -634,7 +634,7 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 				"Nested #include '%s' is not expanded", ns.Filename)
 			b.suppressed = append(b.suppressed, source.Span{
 				Start: contentFlatStart + ns.LineStart,
-				End:   contentFlatStart + ns.LineEnd,
+				End:   contentFlatStart + ns.ContentEnd,
 			})
 		}
 	}

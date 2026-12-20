@@ -176,6 +176,44 @@ function bad(x) end
 			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\n---@param x number\n---@overload fun(x: number, x: string)\nfunction bad(x) end\n")}
 			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": validURL})
 		}},
+		{"duplicate catalog definition", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad one.\nfunction bad() end\n\n--- Bad two.\nfunction bad() end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": validURL})
+		}},
+		{"duplicate string class field method", func(t *testing.T, m fstest.MapFS) {
+			m["str.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Strings.\n---@class string\n---@field dup fun(self: string, x: number): number\n---@field dup fun(self: string): number\n")}
+			addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": validURL})
+			addManifestEntry(t, m, "dup", map[string]any{"category": "strings", "manualURL": validURL, "stringMethod": true})
+		}},
+		{"missing manual URL", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\nfunction bad() end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system"})
+		}},
+		{"http manual URL", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\nfunction bad() end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": "http://www.lexaloffle.com/dl/docs/pico-8_manual.html#BAG"})
+		}},
+		{"missing host manual URL", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\nfunction bad() end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": "https:///dl/docs/pico-8_manual.html#BAG"})
+		}},
+		{"non-manual path", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\nfunction bad() end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": "https://www.lexaloffle.com/dl/docs/other.html#BAG"})
+		}},
+		{"non-fixed callback name", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\nfunction helper() end\n")}
+			addManifestEntry(t, m, "helper", map[string]any{"category": "system", "manualURL": validURL, "callback": true})
+		}},
+		{"missing meta header", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("--- Bad.\nfunction bad() end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": validURL})
+		}},
+		{"callback flag on string method field", func(t *testing.T, m fstest.MapFS) {
+			m["str.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Strings.\n---@class string\n---@field bad fun(self: string): string\n")}
+			addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": validURL})
+			addManifestEntry(t, m, "bad", map[string]any{"category": "strings", "manualURL": validURL, "stringMethod": true, "callback": true})
+		}},
 		{"alias missing type", func(t *testing.T, m fstest.MapFS) {
 			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad alias.\n---@alias bad.alias\n")}
 			addManifestEntry(t, m, "bad.alias", map[string]any{"category": "types", "manualURL": validURL})
@@ -212,13 +250,13 @@ func TestCatalogStringMethodLoading(t *testing.T) {
 `)}
 		url := "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SUB"
 		addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": url})
-		addManifestEntry(t, m, "sub", map[string]any{"category": "strings", "manualURL": url, "stringMethod": true})
+		addManifestEntry(t, m, "sub", map[string]any{"category": "strings", "manualURL": url, "stringMethod": true, "variadicReturns": true})
 		c, err := LoadFS(m)
 		if err != nil {
 			t.Fatal(err)
 		}
 		e := c.LookupStringMethod("sub")
-		if e == nil || e.Kind != KindMethod || !e.StringMethod || e.Receiver != "string" {
+		if e == nil || e.Kind != KindMethod || !e.StringMethod || e.Receiver != "string" || !e.VariadicReturns {
 			t.Fatalf("string method = %+v", e)
 		}
 		if len(e.Signatures) != 1 || len(e.Signatures[0].Params) != 2 || e.Signatures[0].Params[0].Name != "pos0" || !e.Signatures[0].Params[1].Optional {
@@ -337,6 +375,42 @@ func TestValidateSignatureShapesErrors(t *testing.T) {
 		if err := validateSignatureShapes(tc.sigs); err == nil {
 			t.Errorf("%s accepted", tc.name)
 		}
+	}
+}
+
+func TestCatalogDeprecationMarkdown(t *testing.T) {
+	m := minimalCatalogBase()
+	m["dep.lua"] = &fstest.MapFile{Data: []byte(`---@meta
+
+--- Old function.
+---@deprecated Use new instead.
+function dep() end
+
+--- Manifest-deprecated function.
+function old() end
+`)}
+	url := "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#BAG"
+	addManifestEntry(t, m, "dep", map[string]any{"category": "system", "manualURL": url})
+	addManifestEntry(t, m, "old", map[string]any{"category": "system", "manualURL": url, "deprecated": true})
+	c, err := LoadFS(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := c.Lookup("dep")
+	if dep == nil || !dep.Deprecated || dep.DeprecatedNote != "Use new instead." {
+		t.Fatalf("deprecated tag entry = %+v", dep)
+	}
+	for _, md := range []string{dep.SummaryMarkdown(), c.HoverMarkdown(dep)} {
+		if !strings.Contains(md, "**Deprecated.** Use new instead.") {
+			t.Errorf("deprecated markdown = %q", md)
+		}
+	}
+	old := c.Lookup("old")
+	if old == nil || !old.Deprecated || old.DeprecatedNote != "" {
+		t.Fatalf("manifest-deprecated entry = %+v", old)
+	}
+	if !strings.Contains(old.SummaryMarkdown(), "**Deprecated.**") {
+		t.Errorf("manifest deprecated summary = %q", old.SummaryMarkdown())
 	}
 }
 

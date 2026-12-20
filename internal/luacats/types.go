@@ -277,7 +277,8 @@ func lexType(src string) ([]typeTok, error) {
 			toks = append(toks, typeTok{kind: tokString, text: src[start:i], start: start, end: i})
 			continue
 		}
-		if c == '-' && i+1 < len(src) && isTypeDigit(src[i+1]) {
+		if c == '-' && i+1 < len(src) &&
+			(isTypeDigit(src[i+1]) || (src[i+1] == '.' && i+2 < len(src) && isTypeDigit(src[i+2]))) {
 			i++
 			for i < len(src) && (isTypeAlnum(src[i]) || src[i] == '.') {
 				i++
@@ -540,10 +541,6 @@ func (p *typeParser) parseFunctionType() (*TypeExpr, error) {
 	}
 	e := p.makeExpr(TypeFunction, start, nil)
 	for p.cur().kind != tokEOF && !(p.cur().kind == tokPunct && p.cur().text == ")") {
-		if p.cur().kind == tokPunct && p.cur().text == "," {
-			p.next()
-			continue
-		}
 		var param TypeParam
 		if p.cur().kind == tokEllipsis {
 			p.next()
@@ -581,7 +578,12 @@ func (p *typeParser) parseFunctionType() (*TypeExpr, error) {
 		e.Params = append(e.Params, param)
 		if p.cur().kind == tokPunct && p.cur().text == "," {
 			p.next()
+			if p.cur().kind == tokPunct && p.cur().text == ")" {
+				break // tolerate a trailing comma
+			}
+			continue
 		}
+		break
 	}
 	if err := p.expectPunct(")"); err != nil {
 		return nil, err
