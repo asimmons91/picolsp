@@ -469,8 +469,10 @@ configuration and workspace basics.
 
 ## Phase 3 — API catalog and core language intelligence
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-probe results, catalog content, and spec details pending.
+**Status:** Implemented — embedded PICO-8 0.2.7 catalog, shared LuaCATS
+foundation, symbol analysis, completion/hover/signature help/definition/
+document symbols, API-* probe results, golden fixtures, and tests/benchmarks
+complete (see [PHASE_3.md](specs/PHASE_3.md) §11).
 
 **Goal:** Everyday editing intelligence: Pico-8 API-aware completion, docs,
 signatures, and symbol navigation across a cart and its includes.
@@ -478,8 +480,10 @@ signatures, and symbol navigation across a cart and its includes.
 ### Deliverables / scope
 - **Embedded Pico-8 0.2.7 API catalog** authored as hand-curated LuaCATS
   definition files: functions, signatures (optional/vararg parameters, multiple
-  returns), string methods, coroutine helpers, callbacks, constants/
-  pseudo-enums, original concise summaries plus manual links. Includes catalog
+  returns), coroutine helpers, callbacks, constants/pseudo-enums, original
+  concise summaries plus manual links (API-001 confirmed PICO-8 0.2.7 has no
+  string methods or string metatable; string-receiver members return empty).
+  Includes catalog
   loader, validation tests, and the per-Pico-8-release update checklist.
 - **Symbol analysis over the assembled program:** lexical scopes, locals,
   parameters, globals, functions, table members discoverable from literals/
@@ -516,20 +520,23 @@ signatures, and symbol navigation across a cart and its includes.
   value in order; variable return arity is manifest-backed. Callbacks
   (`_init`, `_update`, `_update60`, `_draw`) are declared with a `callback`
   marker so completion can suggest them and symbol resolution lets users
-  define/override them. Colons/callable string methods attach to the string
-  type without exposing a fake `string` global. Pseudo-enums/numeric codes use
+  define/override them. API-001 verified 0.2.7 has no string metatable,
+  `string` global, or colon string methods; `string` remains a type-only class
+  and string-receiver member completion returns no items (loader support for
+  future string-method catalogs remains validated). Pseudo-enums/numeric codes use
   `@alias` literal unions (namespaced alias names such as `pico8.stat`) with
   code meanings in docs; no named runtime constants invented. Validation
   rejects symbols missing required metadata or manifest keys with no matching
   symbol.
 - **Catalog review and verification workflow:** schema/validation tests
   (unique names, kinds, signatures, original concise summary, category, manual
-  link, manifest/definition matching, alias references, callback/string-method
-  shape), a golden coverage checklist derived from the manual's API sections
+  link, manifest/definition matching, alias references, callback shape,
+  string-method loader validation), a golden coverage checklist derived from the manual's API sections
   (including stat codes, `extcmd` commands, button ids, colors), empirical
   probes against real Pico-8 0.2.7 for ambiguous optional-arg defaults, return
-  arity/types, accepted argument shapes, callback names, and string methods
-  (recorded in manifest/probe checklist, never CI), 1–3 sentence original doc
+  arity/types, accepted argument shapes, callback names, and string-method
+  availability (API-001 recorded no string methods; recorded in manifest/probe
+  checklist, never CI), 1–3 sentence original doc
   summaries + manual links, per-entry review checklist, and the per-Pico-8
   release update checklist. Example snippets parse in Phase 3 and type-check
   once Phase 4 exists.
@@ -552,8 +559,9 @@ signatures, and symbol navigation across a cart and its includes.
   comment or `Tab N`), and symbols in included files appear in their own
   documents' outlines.
 - **Completion behavior:** `.` and `:` are trigger characters for member
-  completion; known static table/string receivers offer only their members/
-  methods, unknown receivers return no suggestions (never leak globals), and
+  completion; known static table receivers offer their members while known
+  string receivers offer no members/methods in 0.2.7 (API-001), unknown
+  receivers return no suggestions (never leak globals), and
   globals/keywords are never offered after `.`/`:`. Candidates are locals/
   params in lexical scope, receiver members, all cart globals/functions
   (including later declarations), built-in API + callbacks, and keywords;
@@ -596,19 +604,18 @@ signatures, and symbol navigation across a cart and its includes.
   displays.
 
 ### Remaining open items
-- Probe/fixture results needed by Phase 3 behavior: API optional-arg
-  defaults/return arity/accepted argument shapes, callback names,
-  string-method availability (identifier case matching rules were resolved in
-  Phase 1: `ID-001`..`ID-004`).
-- Concrete catalog content and coverage: full list of 0.2.7 entries, category
-  names, manifest schema, manual URL/anchor mapping, golden coverage
-  checklist, original doc summaries, and optional example snippets.
-- Pinned LuaCATS/LuaLS syntax subset shared with Phase 4 (optional/vararg/
-  multiple-return/overload forms) and the exact manifest fields for
-  variable-return and string-method metadata.
-- Implementation details settled during the phase: exact completion
-  filter/range behavior and case handling, final curated snippet set, hover
-  Markdown formatting, and optional `#include` go-to-definition.
+- Resolved during Phase 3 implementation (see [PHASE_3.md](specs/PHASE_3.md)
+  §11): `API-001`..`API-005` probe results recorded in `quirks.md`; full
+  manual coverage/catalog manifest/coverage checklist and original summaries
+  committed under `internal/catalog/data/` and `testdata/catalog-coverage.txt`;
+  pinned LuaCATS/LuaLS subset and manifest fields recorded in
+  `catalog-workflow.md`/`types.md`; completion filtering/replacement ranges,
+  snippet set, hover formatting, and `#include` filename definition decided
+  and tested.
+- Deferred to later phases: full LuaCATS type checking/inference/user meta
+  files (Phase 4), workspace-wide references/rename/workspace symbols
+  (Phase 5), semantic tokens/formatting/code actions (Phase 6), plugins
+  (Phase 7), release/update workflow automation (Phase 8).
 
 ---
 
@@ -791,8 +798,8 @@ powering type-aware completion/hover/signature help and user meta definitions.
   vararg/multiple-return/overload/generic forms, `@enum`/`@cast`/`@diagnostic`
   details).
 - Probe results: PICO-8 numeric literal form acceptance, metatable feature
-  support/metamethods available in 0.2.7, string-method typing details, and
-  any API-catalog typing needs.
+  support/metamethods available in 0.2.7, typing for any future string-method
+  catalogs, and other API-catalog typing needs.
 - Final diagnostic code-name spelling, message/related-information wording,
   overload-resolution error selection, generic constraint/inference edge
   rules, and structural assignability/variance details settled in the type

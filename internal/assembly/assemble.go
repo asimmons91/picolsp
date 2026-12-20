@@ -20,6 +20,7 @@ type builder struct {
 	diagnostics  []OriginDiagnostic
 	sources      map[string][]byte
 	suppressed   []source.Span
+	includes     []IncludeInfo
 	rootDir      string
 }
 
@@ -74,6 +75,7 @@ func Assemble(root Root, resolver Resolver) *Assembled {
 		Text: append([]byte(nil), b.flat...), Map: m,
 		Contributors:          append([]Contributor(nil), b.contributors...),
 		Diagnostics:           append([]OriginDiagnostic(nil), b.diagnostics...),
+		Includes:              append([]IncludeInfo(nil), b.includes...),
 		Sources:               b.sources,
 		SuppressedSyntaxSpans: append([]source.Span(nil), b.suppressed...),
 	}
@@ -311,8 +313,9 @@ func (b *builder) assembleRootText(nt normText, originURI string, keyOverride Co
 	for _, site := range sites {
 		appendRootRange(cursor, site.LineStart)
 		lineSpan := originSpanForNormRange(nt.origins, site.LineStart, site.ContentEnd)
+		filenameSpan := originSpanForNormRange(nt.origins, site.FilenameStart, site.FilenameEnd)
 		key := rootKeyAt(site.LineStart)
-		b.processDirective(site, lineSpan, key)
+		b.processDirective(site, lineSpan, filenameSpan, key)
 		cursor = site.LineEnd
 	}
 	appendRootRange(cursor, len(nt.data))
@@ -394,7 +397,7 @@ func parseIncludeTarget(filename string) includeTarget {
 	return t
 }
 
-func (b *builder) processDirective(site DirectiveSite, lineSpan source.Span, rootKey ContributorKey) {
+func (b *builder) processDirective(site DirectiveSite, lineSpan, filenameSpan source.Span, rootKey ContributorKey) {
 	target := parseIncludeTarget(site.Filename)
 	failedReplacement := func(p8Style bool) {
 		if !p8Style {
@@ -451,9 +454,19 @@ func (b *builder) processDirective(site DirectiveSite, lineSpan source.Span, roo
 		}
 	}
 	if target.isP8 {
-		b.includeP8(site, lineSpan, target, targetPath, uri, label, data)
+		ok, targetSpan, hasTarget := b.includeP8(site, lineSpan, target, targetPath, uri, label, data)
+		if ok {
+			b.includes = append(b.includes, IncludeInfo{
+				DirectiveSpan: lineSpan, FilenameSpan: filenameSpan,
+				TargetURI: uri, TargetSpan: targetSpan, HasTarget: hasTarget,
+			})
+		}
 		return
 	}
+	b.includes = append(b.includes, IncludeInfo{
+		DirectiveSpan: lineSpan, FilenameSpan: filenameSpan,
+		TargetURI: uri, TargetSpan: source.Span{}, HasTarget: true,
+	})
 	b.includePlain(site, lineSpan, targetPath, uri, label, data)
 }
 
@@ -474,14 +487,14 @@ func (b *builder) includePlain(site DirectiveSite, lineSpan source.Span, targetP
 			"Nested #include '%s' is not expanded", ns.Filename)
 		b.suppressed = append(b.suppressed, source.Span{
 			Start: contentFlatStart + ns.LineStart,
-			End:   contentFlatStart + ns.LineEnd,
+			End:   contentFlatStart + ns.ContentEnd,
 		})
 	}
 	b.appendMapped(nt.data, nt.origins, SegmentIncludedCode, uri, key)
 	b.appendSynthetic(2, key)
 }
 
-func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target includeTarget, targetPath, uri, label string, data []byte) {
+func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target includeTarget, targetPath, uri, label string, data []byte) (bool, source.Span, bool) {
 	model := cart.Parse(data)
 	var chunks []rawChunk
 	for _, r := range model.CodeRegions {
@@ -551,7 +564,7 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 			b.addDiagnostic("include-invalid-tab", source.SeverityError, b.root.URI, lineSpan,
 				"Invalid tab index '%s' for include '%s'", target.tabSuffix, site.Filename)
 			// Failed .p8 include removes the directive line without synthetic wrappers.
-			return
+			return false, source.Span{}, false
 		}
 	} else {
 		// All tabs mode: strip marker lines and the newline immediately before
@@ -574,7 +587,9 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 	// Contributor anchor: selected tab start or first __lua__ delimiter line.
 	anchor := source.Span{}
 	anchorURI := uri
+	hasTarget := false
 	if model.HasLua() {
+		hasTarget = true
 		if sel.tab >= 0 && sel.tab < len(model.Tabs) {
 			anchor = model.Tabs[sel.tab].AnchorSpan
 		} else if len(model.Tabs) > 0 {
@@ -619,9 +634,10 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 				"Nested #include '%s' is not expanded", ns.Filename)
 			b.suppressed = append(b.suppressed, source.Span{
 				Start: contentFlatStart + ns.LineStart,
-				End:   contentFlatStart + ns.LineEnd,
+				End:   contentFlatStart + ns.ContentEnd,
 			})
 		}
 	}
 	b.appendMapped(sel.data, sel.origins, SegmentIncludedCode, uri, key)
+	return true, anchor, hasTarget
 }

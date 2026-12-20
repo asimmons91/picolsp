@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "api-semantics",
+  "description": "Headless PICO-8 0.2.7 API semantics probe for string metatable/methods, stock Lua globals, optional argument forms/defaults, and return arity/types.",
+  "tags": [
+    "quirks",
+    "phase3",
+    "api-probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "rawOutput": "RUNNING: main.lua\nstring_metatable n=1 [1]nil:[nil]\nenv_string n=1 [1]nil:[nil]\nenv_table n=1 [1]nil:[nil]\nenv_math n=1 [1]nil:[nil]\nenv_require n=1 [1]nil:[nil]\nenv_select n=1 [1]function:[function]\nenv_tostring n=1 [1]function:[function]\nenv_ipairs n=1 [1]function:[function]\ndel_hit n=1 [1]number:2\ndel_miss n=0\ndeli_last n=1 [1]number:2\ndeli_index n=1 [1]number:1\ncount_len_val n=2 [1]number:3 [2]number:2\nmid n=1 [1]number:7\nrnd_zero n=1 [1]number:0\nord_many n=2 [1]number:98 [2]number:99\nord_oob n=1 [1]nil:[nil]\nord_oob_many n=2 [1]nil:[nil] [2]nil:[nil]\nord_nonstring n=1 [1]number:49\npeek_many n=2 [1]number:0 [2]number:0\nfget_forms n=2 [1]number:0 [2]boolean:false\nbtn_forms n=2 [1]number:0 [2]boolean:false\nbtnp_forms n=2 [1]number:0 [2]boolean:false\nprint_pos n=2 [1]number:4 [2]number:-14\nprint_col n=2 [1]number:4 [2]number:-8\nsub_forms n=3 [1]string:ab [2]string:bc [3]string:bc\nsplit_default n=1 [1]table:[table]\ntonum_forms n=2 [1]nil:[nil] [2]number:0\ntostr_forms n=3 [1]string:[nil] [2]string: [3]string:0x00110000\ncoresume_done n=1 [1]boolean:true\ncoresume_yield n=2 [1]boolean:true [2]number:11\ncoresume_return n=2 [1]boolean:true [2]number:42\ncoresume_error n=2 [1]boolean:false [2]string:attempt to call global 'error' (a nil value)\ncoresume_yield_many n=3 [1]boolean:true [2]number:1 [3]number:2\ncoresume_resume_many n=3 [1]boolean:true [2]number:7 [3]number:8\nfset_bool n=1 [1]number:0\nfset_bits n=1 [1]number:4\nfset_single n=1 [1]number:20\nsetmetatable_ret n=1 [1]table:[table]\nraw_forms n=4 [1]number:1 [2]table:[table] [3]boolean:true [4]number:2\nstat_forms n=2 [1]string: [2]boolean:false\nselect_count n=1 [1]number:3\ntype_table n=1 [1]string:table\ncartdata_probe n=1 [1]boolean:false"
+  },
+  "notes": "Synthetic probe script; captured with official desktop PICO-8 0.2.7 linux-amd64 in headless mode: pico8 -home <temp> -x main.lua. Probe uses a temporary -home and cleared data directory so cartdata_probe starts false."
+}

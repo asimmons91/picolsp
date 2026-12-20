@@ -1,6 +1,6 @@
 # Phase 3 — API Catalog and Core Language Intelligence
 
-**Status:** Draft (probe-gated rules marked with quirk IDs)
+**Status:** Stable (Phase 3 implemented; API-* probe gates verified)
 **Phase:** 3
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -32,8 +32,9 @@ annotation parser and type system arrive in Phase 4.
 **Probe gates:** identifier case matching was resolved in Phase 1 (`ID-001`
 through `ID-004` in `quirks.md`). API behavior semantics (`API-*` rows added
 to `quirks.md`: optional-arg defaults, return arity/types, accepted argument
-shapes, callback names, string-method availability) are probe-verified before
-catalog/behavior claims become `provisional`/`stable`.
+shapes, callback names, string-method availability) were probe-verified before
+catalog/behavior claims became `stable`; `API-001` established that PICO-8
+0.2.7 has no string metatable, no `string` global, and no colon string methods.
 
 ## 2. Packages and data model
 
@@ -60,25 +61,27 @@ byte/line positions via Phase 2 conversion.
     split may adjust but each entry belongs to one category.
   - `manifest.json` (schema v1): catalog metadata + per-symbol metadata keyed
     by symbol name (qualified names use `.`/`:` as in definitions; e.g.
-    `spr`, `stat`, `pico8.stat` alias, string method marker on the string
-    class definition).
+    `spr`, `stat`, `pico8.stat` alias; optional string-method metadata is
+    supported by the loader but none are declared in 0.2.7 per `API-001`).
 - Loader parses embedded LuaCATS using `internal/luacats` at startup (or
   once via `sync.Once`), validates against manifest, builds immutable
   `catalog.Catalog`:
   - `Catalog.Symbols` keyed by exact canonical name (case-sensitive lookup
     per `ID-001`/`ID-002`; original lowercase names canonical).
-  - Entry kinds: `Function`, `Method` (string methods), `Callback` (`_init`,
-    `_update`, `_update60`, `_draw`), `Alias/Type` (pseudo-enums, classes),
-    `Constant` (if any user-facing constants are documented).
+  - Entry kinds: `Function`, `Method` (string methods; loader support only,
+    none in PICO-8 0.2.7 per `API-001`), `Callback` (`_init`, `_update`,
+    `_update60`, `_draw`), `Alias/Type` (pseudo-enums, classes), `Constant`
+    (if any user-facing constants are documented).
   - Entry data: name, kind, category, signatures (ordered `@overload` + primary
     as one list of `Signature{Params []Param{Name, Optional, Vararg, TypeText},
     Returns []Return{TypeText, Variadic}, DocComment, SourceText}`), summary
     (original 1–3 sentence doc comment), manual URL, flags (`callback`,
     variable-return metadata, deprecated), associated type-expression AST for
-    Phase 4 reuse, and string-method association.
+    Phase 4 reuse, and optional string-method association (unused in 0.2.7).
 - Manifest schema fields: `schemaVersion: 1`, `pico8Version: "0.2.7"`,
   `entries`: object keyed by canonical symbol name with `{category, manualURL,
-  callback?, variadicReturns?, stringMethod?, deprecated?, notes?}`. Every
+  callback?, variadicReturns?, stringMethod?, deprecated?, notes?, examples?}`.
+  Every
   catalog definition must have a manifest entry and vice versa; validation
   tests fail on mismatch, missing summary/manual URL, duplicate names, invalid
   category, unresolved type/alias references, or malformed signatures.
@@ -87,10 +90,12 @@ byte/line positions via Phase 2 conversion.
   with `pico8.`; parameter types reference these aliases; docs list code
   meanings. Alias names are type-only and never appear as runtime completion
   items.
-- String methods: defined on the catalog's `string` class (e.g., `sub`,
-  `upper`, etc. per `[PROBE: API-*]` availability); resolved for known string
-  receivers via `:` completion/signature/definition; no fake `string` global
-  completion.
+- String methods: `API-001` verified that PICO-8 0.2.7 has no string
+  metatable, no `string` global, and no colon methods on strings. The catalog
+  declares no string methods and `:`/member completion, signature help, and
+  definition on known string receivers return no results. The loader retains
+  optional string-class field/method support for future PICO-8 versions. No
+  fake `string` global completion is ever offered.
 - Callbacks: declared as global function entries flagged `callback`; available
   in completion/definition as definitions users may write; redefining them
   never produces diagnostics.
@@ -115,9 +120,9 @@ byte/line positions via Phase 2 conversion.
   - doc summaries: original concise 1–3 sentences, no copied manual prose;
     manualURL is absolute (including section anchor) recorded per entry;
   - probe tasks: for ambiguous optional-arg defaults, return arity/types,
-    accepted argument shapes, callback invocation names, and string-method
-    presence/behavior, run small real PICO-8 probe carts, record findings in
-    `quirks.md`/manifest notes, update catalog and fixtures together;
+    accepted argument shapes, callback invocation names, and any future
+    string-method behavior, run small real PICO-8 probe carts, record findings
+    in `quirks.md`/manifest notes, update catalog and fixtures together;
   - per-entry PR checklist (summary, link, category, signature verified,
     examples parse) and per-PICO-8-release update checklist (Phase 8).
 
@@ -245,9 +250,10 @@ Documentation comments (shared scanner):
     - string receiver: expression is a string literal, or an identifier/field
       whose latest declaration/simple assignment in scope is a string literal,
       or whose attached doc block has a recognized `@type string`/`@param ...
-      string`/`@return string` annotation for that symbol → offer catalog
-      string methods; `:` trigger is the normal method call form (`.` on a
-      string receiver offers no members unless documented; return none);
+      string`/`@return string` annotation for that symbol → the receiver is
+      known to be a string. PICO-8 0.2.7 exposes no string methods (`API-001`),
+      so both `.` and `:` member completion return no items; the resolver
+      still supports declared string methods for future versions;
     - anything else (unknown receiver, call result, index expression, dynamic
       field, `self` without static table context) → **no member suggestions**.
   - globals/keywords/API items are never offered after `.`/`:`.
@@ -276,8 +282,8 @@ Documentation comments (shared scanner):
   1. locals, parameters, loop variables in scope;
   2. receiver members (member context);
   3. cart globals/functions;
-  4. built-in API catalog functions/callbacks (and string methods for member
-     context);
+  4. built-in API catalog functions/callbacks (plus any declared string
+     methods in member context; none in 0.2.7);
   5. keywords;
   6. curated snippets.
 - Item mapping:
@@ -286,8 +292,8 @@ Documentation comments (shared scanner):
     canonical formatter: `name(required, [optional], ...)` with return arrow
     `→ types` when documented), `documentation` Markdown (summary + manual
     link + deprecation note), `insertText` plain name, `filterText` name.
-  - string method in member context: kind `Method`, detail signature,
-    documentation; `insertText` name.
+  - string method in member context (future catalogs; none in 0.2.7): kind
+    `Method`, detail signature, documentation; `insertText` name.
   - user local/param/global/function/field: kind Local values → Variable (or
     Constant for `@enum`? keep Variable), functions → Function, methods →
     Method, fields → Field; `detail` shows syntactic signature/type
@@ -309,7 +315,8 @@ Documentation comments (shared scanner):
   elsewhere (for standalone `.lua` first-line anchor, symbol hover wins when
   cursor is on a hoverable token; budget hover applies at non-token/whitespace
   positions on the anchor line).
-- **API symbol hover** (catalog functions/string methods/callbacks/aliases):
+- **API symbol hover** (catalog functions/callbacks/aliases, plus any declared
+  string methods):
   Markdown containing:
   - fenced code block signature(s) (`name(params) → returns` / function
     signature for each overload),
@@ -334,8 +341,9 @@ Documentation comments (shared scanner):
 
 ## 7. Signature help
 
-- For **API calls** (catalog functions, string methods via known string
-  receiver, callbacks called explicitly): determine the call context at cursor
+- For **API calls** (catalog functions, callbacks called explicitly, and any
+  declared string methods via known string receiver; none in 0.2.7):
+  determine the call context at cursor
   from CST/tokens (innermost unclosed call containing position; handle nested
   calls/parentheses/brackets/braces; table-call syntax `f"x"`/`f{...}`
   counts as one argument at the value position).
@@ -382,16 +390,17 @@ Documentation comments (shared scanner):
 ## 9. Fixtures, tests, verification
 
 - **Catalog tests:** loader/manifest validation, definitions↔manifest↔coverage
-  bijection, category/manualURL presence, callbacks/string methods/pseudo-enum
-  aliases, canonical signature formatting, example snippets parse.
+  bijection, category/manualURL presence, callbacks/pseudo-enum aliases,
+  string-method loader support (none embedded per `API-001`), canonical
+  signature formatting, example snippets parse.
 - **Symbol/golden fixtures:** `testdata/symbols/<slug>/` (carts/includes) with
   golden expectations for completion item labels/ranks/kinds, hover Markdown
   snapshots, signature help selections/activeParameter, definitions
   (`{file,start,end}`), document symbol trees. Include scopes/shadowing/
   forward globals, nested functions, table members (literal/assignment/
-  method), string methods on literals/annotated vars, suppression in comments/
-  strings/non-code, unknown receiver returns empty, and case-sensitive
-  identifier behavior per `ID-001`/`ID-002`.
+  method), string-receiver suppression on literals/annotated vars, suppression
+  in comments/strings/non-code, unknown receiver returns empty, and
+  case-sensitive identifier behavior per `ID-001`/`ID-002`.
 - **LSP integration tests:** initialize capabilities include new providers;
   request sequences over in-memory/stdio harness; multiple tabs/includes;
   hover precedence with budget anchor; definition to unopened included file
@@ -416,3 +425,64 @@ Documentation comments (shared scanner):
 - Member/type inference through dynamic tables, metatables, calls, or aliases
   beyond direct static constructs listed in §3.1; completion/go-to-definition
   inside type annotations beyond simple type-name references.
+
+## 11. Implementation record (2026-12-20)
+
+- **Packages:** `internal/luacats` (shared LuaCATS doc-comment/tag and
+  type-expression parser, pinned subset, definition-file parser);
+  `internal/catalog` (embedded `data/*.lua` + `manifest.json`, loader,
+  validation, coverage checklist test, lookup and canonical signature/hover
+  formatting); `internal/analysis` (symbol scopes/bindings/static member sets/
+  type-name comments, references, doc-comment scanner, completion/hover/
+  signature-help/definition/document-symbol queries); `internal/lsp`
+  (completion, symbol hover with Phase 2 budget precedence, signature help,
+  definition, document symbols and capability additions); `internal/assembly`
+  include-directive target metadata for include-filename definition.
+- **Open decisions resolved:**
+  - Catalog content/coverage: full documented PICO-8 0.2.7 manual API
+    (121 manifest entries: 112 global functions including documented
+    `select`, 4 fixed callbacks, 4 `pico8.*` pseudo-enum aliases, and the
+    non-runtime `string` type class); `testdata/catalog-coverage.txt` is the
+    golden manual checklist (symbols plus stat codes/extcmd commands/buttons/
+    colors); manifest schema v1 fields and absolute manual URL anchors
+    recorded in [catalog-workflow.md](catalog-workflow.md).
+  - Pinned LuaCATS/LuaLS syntax subset and reference snapshot
+    (`lua-language-server` commit `1d3993ba`, 2026-12-13; retrieved
+    2026-12-20) recorded in [catalog-workflow.md](catalog-workflow.md) §3 and
+    [types.md](types.md). Manifest fields: `category`, `manualURL`,
+    `callback`, `variadicReturns`, `stringMethod`, `deprecated`, `notes`,
+    `examples`.
+  - Probe gates: `API-001`..`API-005` verified with real PICO-8 0.2.7
+    (`testdata/probes/{api-semantics,api-callbacks,api-callbacks-60,api-string-method-error}/`)
+    and recorded in [quirks.md](quirks.md):
+    strings have no metatable/methods/no `string` global; callbacks fixed to
+    `_init`/`_update`/`_update60`/`_draw`; optional forms/defaults and return
+    arity observed (including `print`'s two numeric returns noted in manifest);
+    stock Lua library globals absent.
+  - Implementation details: completion is case-sensitive prefix matching with
+    replacement `TextEdit` ranges, full items returned directly
+    (`isIncomplete:false`), fixed ranking groups 1–6, curated eight-snippet set
+    (`if`, `if-else`, `for`, `while`, `repeat`, `function`, `local function`,
+    `? print`); hover Markdown format with signature code block, kind/location,
+    doc prose/tags; optional `#include` filename go-to-definition implemented.
+- **Fixtures/tests:** catalog loader/validation/coverage/example-parse tests;
+  `testdata/symbols/` golden fixtures (`multi-tab`, `signature-string`,
+  `scopes-shadowing`, `completion-contexts`) for completion
+  ranks/kinds/replacement, hover Markdown snapshots, signature help active
+  signature/parameter, cross-file definitions (`{file,start,end}`),
+  scope/shadowing/loop/repeat/outline behavior, suppression and case
+  sensitivity, and document-symbol trees; analysis unit tests for
+  scopes/shadowing/forward globals/table members/string receivers (empty member
+  results per `API-001`)/suppression/
+  UTF-8 replacement; LSP integration tests for capabilities, multi-tab cart
+  includes, hover precedence, unopened definition targets, `.p8:N` tab
+  mapping, include-filename definition, and tab-grouped outlines.
+- **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U;
+  max synthetic cart ~54k chars):**
+  - `BenchmarkCompleteMaxCart-16` ~13 µs/op, 2.6 KB/op, 35 allocs
+  - `BenchmarkHoverMaxCart-16` ~73 µs/op, 129 KB/op, 28 allocs
+  - `BenchmarkDefinitionMaxCart-16` ~0.26 µs/op, 96 B/op, 5 allocs
+  - `BenchmarkCatalogLoad-16` ~1.13 ms/op, 1.5 MB/op, 10,158 allocs (uncached
+    `loadFS` parse+validation per op; runtime `Default()` loads once via
+    `sync.Once`)
+  - `BenchmarkCatalogLookup-16` ~70 ns/op, 0 allocs

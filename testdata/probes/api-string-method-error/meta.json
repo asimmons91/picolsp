@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "api-string-method-error",
+  "description": "Headless PICO-8 0.2.7 probe confirming colon string method calls fail at runtime because strings have no metatable index.",
+  "tags": [
+    "quirks",
+    "phase3",
+    "api-probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "rawOutput": "RUNNING: main.lua\nBEFORE\nruntime error line 3 tab 0\nprinth(s:upper())\nattempt to call method 'upper' (a nil value)\nat line 3 (tab 0)"
+  },
+  "notes": "Captured with official desktop PICO-8 0.2.7 linux-amd64 in headless mode: pico8 -home <temp> -x main.lua. Runtime error output is expected; PICO-8 exits after reporting it."
+}

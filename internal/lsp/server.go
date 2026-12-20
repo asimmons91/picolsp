@@ -181,6 +181,16 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 			},
 			CodeLensProvider: &protocol.CodeLensOptions{ResolveProvider: &resolveProvider},
 			HoverProvider:    protocol.Boolean(true),
+			CompletionProvider: &protocol.CompletionOptions{
+				TriggerCharacters: []string{".", ":"},
+				ResolveProvider:   &resolveProvider,
+			},
+			SignatureHelpProvider: &protocol.SignatureHelpOptions{
+				TriggerCharacters:   []string{"(", ","},
+				RetriggerCharacters: []string{","},
+			},
+			DefinitionProvider:     protocol.Boolean(true),
+			DocumentSymbolProvider: protocol.Boolean(true),
 			Workspace: &protocol.WorkspaceOptions{
 				WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{
 					Supported: ptrBool(true), ChangeNotifications: protocol.Boolean(true),
@@ -550,26 +560,76 @@ func (s *Server) Hover(_ context.Context, params *protocol.HoverParams) (*protoc
 	if int(pos.Line) >= codec.LineCount() {
 		return nil, nil
 	}
-	var markdown string
-	if root != nil && root.Kind != analysis.UnitUnsupported && root.HasBudget {
-		anchorLine := codec.OffsetToPosition(root.AnchorSpan.Start).Line
-		if pos.Line == anchorLine {
-			markdown = root.HoverMarkdown()
-			if root.Kind == analysis.UnitStandalone && len(parents) > 0 {
-				if extra := analysis.CombinedHoverMarkdown(parents, docURI); extra != "" {
-					markdown += "\n---\n\n" + extra
-				}
-			}
-		}
-	} else if len(parents) > 0 && pos.Line == 0 {
-		markdown = analysis.CombinedHoverMarkdown(parents, docURI)
-	}
-	if markdown == "" {
+	offset, ok := codec.PositionToOffset(pos)
+	if !ok {
 		return nil, nil
 	}
-	return &protocol.Hover{
-		Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: markdown},
-	}, nil
+	units := s.unitsForDocument(snap, docURI)
+	symHover := s.symbolHover(snap, docURI, offset, units)
+	hoverBudgetSuppressed := func() bool {
+		for _, u := range units {
+			if u.HoverSuppressedAt(docURI, offset) {
+				return true
+			}
+		}
+		return false
+	}
+	budgetHover := func() string {
+		if hoverBudgetSuppressed() {
+			return ""
+		}
+		if root != nil && root.Kind != analysis.UnitUnsupported && root.HasBudget {
+			anchorLine := codec.OffsetToPosition(root.AnchorSpan.Start).Line
+			if pos.Line == anchorLine {
+				md := root.HoverMarkdown()
+				if root.Kind == analysis.UnitStandalone && len(parents) > 0 {
+					if extra := analysis.CombinedHoverMarkdown(parents, docURI); extra != "" {
+						md += "\n---\n\n" + extra
+					}
+				}
+				return md
+			}
+		} else if len(parents) > 0 && pos.Line == 0 {
+			return analysis.CombinedHoverMarkdown(parents, docURI)
+		}
+		return ""
+	}
+	if root != nil && root.Kind == analysis.UnitCart && root.HasBudget {
+		anchorLine := codec.OffsetToPosition(root.AnchorSpan.Start).Line
+		if pos.Line == anchorLine {
+			if md := budgetHover(); md != "" {
+				return &protocol.Hover{Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: md}}, nil
+			}
+		}
+		if symHover != nil {
+			return s.hoverResultFor(snap, docURI, codec, symHover, units), nil
+		}
+		return nil, nil
+	}
+	if root != nil && root.Kind == analysis.UnitStandalone && root.HasBudget {
+		if symHover != nil {
+			return s.hoverResultFor(snap, docURI, codec, symHover, units), nil
+		}
+		if md := budgetHover(); md != "" {
+			return &protocol.Hover{Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: md}}, nil
+		}
+		return nil, nil
+	}
+	if root == nil || root.Kind == analysis.UnitUnsupported {
+		if symHover != nil {
+			return s.hoverResultFor(snap, docURI, codec, symHover, units), nil
+		}
+		if len(parents) > 0 && pos.Line == 0 && !hoverBudgetSuppressed() {
+			if md := analysis.CombinedHoverMarkdown(parents, docURI); md != "" {
+				return &protocol.Hover{Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: md}}, nil
+			}
+		}
+		return nil, nil
+	}
+	if symHover != nil {
+		return s.hoverResultFor(snap, docURI, codec, symHover, units), nil
+	}
+	return nil, nil
 }
 
 func (s *Server) convertDiagnostics(snap *workspace.Snapshot, diags []analysis.Diagnostic) []protocol.Diagnostic {

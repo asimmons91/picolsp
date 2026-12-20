@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "completions": [
+    {
+      "file": "main.p8",
+      "line": 6,
+      "character": 5,
+      "items": [
+        {
+          "label": "print",
+          "kind": "function",
+          "sortPrefix": "4:",
+          "detailContains": "print("
+        }
+      ],
+      "replaceStart": 122,
+      "replaceEnd": 125
+    },
+    {
+      "file": "main.p8",
+      "line": 7,
+      "character": 12,
+      "items": [
+        {
+          "label": "speed",
+          "kind": "field",
+          "sortPrefix": "2:",
+          "detailContains": "field"
+        }
+      ],
+      "exactLabels": true,
+      "replaceStart": 138,
+      "replaceEnd": 138
+    }
+  ],
+  "hovers": [
+    {
+      "file": "main.p8",
+      "line": 8,
+      "character": 3,
+      "markdown": "```lua\nfunction helper(x)\n```\n\n**Function** \u2014 defined at `<dir>/main.p8:14`\n\nAdds one to x."
+    },
+    {
+      "file": "main.p8",
+      "line": 7,
+      "character": 3,
+      "contains": [
+        "pico-8_manual.html#PRINT",
+        "**Parameters**",
+        "Draw text to the screen"
+      ]
+    }
+  ],
+  "definitions": [
+    {
+      "file": "main.p8",
+      "line": 14,
+      "character": 10,
+      "locations": [
+        {
+          "file": "lib.lua",
+          "start": 9,
+          "end": 15
+        }
+      ]
+    },
+    {
+      "file": "main.p8",
+      "line": 8,
+      "character": 3,
+      "locations": [
+        {
+          "file": "main.p8",
+          "start": 197,
+          "end": 203
+        }
+      ]
+    },
+    {
+      "file": "main.p8",
+      "line": 7,
+      "character": 9,
+      "locations": [
+        {
+          "file": "main.p8",
+          "start": 102,
+          "end": 105
+        }
+      ]
+    },
+    {
+      "file": "main.p8",
+      "line": 3,
+      "character": 12,
+      "locations": [
+        {
+          "file": "lib.lua",
+          "start": 0,
+          "end": 0
+        }
+      ]
+    }
+  ],
+  "documentSymbols": [
+    {
+      "file": "main.p8",
+      "tree": [
+        {
+          "name": "Tab 1",
+          "kind": "namespace",
+          "children": [
+            {
+              "name": "boot",
+              "kind": "function",
+              "detail": "boot()"
+            }
+          ]
+        },
+        {
+          "name": "logic",
+          "kind": "namespace",
+          "children": [
+            {
+              "name": "helper",
+              "kind": "function",
+              "detail": "helper(x)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "lib.lua",
+      "tree": [
+        {
+          "name": "lib_fn",
+          "kind": "function",
+          "detail": "lib_fn(x)"
+        }
+      ]
+    }
+  ]
+}

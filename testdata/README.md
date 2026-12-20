@@ -9,8 +9,14 @@ testdata/<category>/<slug>/
   meta.json      # fixture manifest (schema v1)
 ```
 
-- Categories: `counting/`, `carts/`, `parser/`, `includes/`, and `quirks/`
-  (raw loader/behavior probe carts; later phases add more). Phase 1 flat
+- Categories: `counting/`, `carts/`, `parser/`, `includes/`, `quirks/`
+  (raw loader/behavior probe carts), `symbols/` (Phase 3 golden completion/
+  hover/signature/definition/document-symbol fixtures: `main.p8`/`main.lua`
+  plus `symbols.golden.json` with 0-based line/character queries), and
+  `probes/` (Phase 3 headless API probes with `main.lua`/`main.p8` plus
+  `meta.json` carrying captured `expected.rawOutput`; includes
+  `api-semantics`, callback invocation probes, and the string-method runtime
+  failure probe; later phases add more). Phase 1 flat
   counting/parser fixtures use `main.lua` plus `meta.json`; counting fixtures
   also carry `capture.p8` with the real PICO-8 capture cart, and
   rejection/recovery parser fixtures include `diagnostics.golden.json`.

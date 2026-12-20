@@ -75,6 +75,7 @@ type Unit struct {
 	IncludedURIs  []string
 	OriginSources map[string][]byte
 	ContentHashes map[string]string
+	Symbols       *SymbolIndex
 }
 
 // DiagnosticsForURI returns diagnostics anchored in the given origin URI.

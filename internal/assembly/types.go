@@ -64,12 +64,23 @@ type OriginDiagnostic struct {
 	Span     source.Span
 }
 
+// IncludeInfo records a resolved top-level include directive for optional
+// include-filename go-to-definition (Phase 3).
+type IncludeInfo struct {
+	DirectiveSpan source.Span // origin root span of the directive line content
+	FilenameSpan  source.Span // origin root span of the filename portion
+	TargetURI     string
+	TargetSpan    source.Span // target origin anchor (start or selected .p8 tab)
+	HasTarget     bool
+}
+
 // Assembled is the result of assembling a cart or standalone .lua root.
 type Assembled struct {
 	Text         []byte
 	Map          *SourceMap
 	Contributors []Contributor
 	Diagnostics  []OriginDiagnostic
+	Includes     []IncludeInfo
 	Sources      map[string][]byte // origin URI -> raw origin bytes
 	// SuppressedSyntaxSpans are flat spans whose syntax diagnostics should be
 	// dropped (nested include lines left verbatim in the flat buffer).

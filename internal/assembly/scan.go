@@ -131,10 +131,12 @@ func recognizedMarkers(data []byte, lines []normLine) map[int]bool {
 
 // DirectiveSite is a recognized #include line in normalized bytes.
 type DirectiveSite struct {
-	LineStart  int
-	ContentEnd int
-	LineEnd    int
-	Filename   string
+	LineStart     int
+	ContentEnd    int
+	LineEnd       int
+	Filename      string
+	FilenameStart int // offset of filename in normalized text
+	FilenameEnd   int
 }
 
 // parseDirectiveLine checks PICO-8's #include line grammar: optional leading
@@ -142,26 +144,31 @@ type DirectiveSite struct {
 // filename (trailing spaces/tabs trimmed; quotes and trailing comments are not
 // stripped). Probed INC-001/INC-003.
 func parseDirectiveLine(content []byte) (string, bool) {
+	fn, _, _, ok := parseDirectiveLineInfo(content)
+	return fn, ok
+}
+
+func parseDirectiveLineInfo(content []byte) (string, int, int, bool) {
 	i := 0
 	for i < len(content) && (content[i] == ' ' || content[i] == '\t') {
 		i++
 	}
 	const kw = "#include"
 	if !bytes.HasPrefix(content[i:], []byte(kw)) {
-		return "", false
+		return "", 0, 0, false
 	}
 	i += len(kw)
 	if i >= len(content) || content[i] != ' ' {
-		return "", false
+		return "", 0, 0, false
 	}
 	for i < len(content) && content[i] == ' ' {
 		i++
 	}
 	rest := bytes.TrimRight(content[i:], " \t")
 	if len(rest) == 0 {
-		return "", false
+		return "", 0, 0, false
 	}
-	return string(rest), true
+	return string(rest), i, i + len(rest), true
 }
 
 type lexMode int
@@ -222,9 +229,10 @@ func scanDirectiveSites(text []byte) []DirectiveSite {
 	for _, ln := range lines {
 		content := text[ln.start:ln.contentEnd]
 		if st.mode == modeNormal {
-			if fn, ok := parseDirectiveLine(content); ok {
+			if fn, fstart, fend, ok := parseDirectiveLineInfo(content); ok {
 				sites = append(sites, DirectiveSite{
-					LineStart: ln.start, ContentEnd: ln.contentEnd, LineEnd: ln.end, Filename: fn,
+					LineStart: ln.start, ContentEnd: ln.contentEnd, LineEnd: ln.end,
+					Filename: fn, FilenameStart: ln.start + fstart, FilenameEnd: ln.start + fend,
 				})
 				continue
 			}

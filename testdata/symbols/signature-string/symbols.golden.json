@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "completions": [
+    {
+      "file": "main.lua",
+      "line": 1,
+      "character": 2,
+      "expectedEmpty": true
+    }
+  ],
+  "signatureHelp": [
+    {
+      "file": "main.lua",
+      "line": 3,
+      "character": 10,
+      "activeSignature": 0,
+      "activeParameter": 2,
+      "signatureLabels": [
+        "spr(n, x, y, [w], [h], [flip_x], [flip_y])"
+      ]
+    }
+  ]
+}

@@ -244,10 +244,30 @@ func TestInitializeCapabilitiesAndConfigPull(t *testing.T) {
 		ws.WorkspaceFolders.ChangeNotifications != protocol.Boolean(true) {
 		t.Errorf("workspace capabilities = %+v", ws)
 	}
-	if res.Capabilities.CompletionProvider != nil || res.Capabilities.DefinitionProvider != nil ||
-		res.Capabilities.ReferencesProvider != nil || res.Capabilities.DocumentSymbolProvider != nil ||
-		res.Capabilities.DocumentFormattingProvider != nil {
-		t.Errorf("unexpected Phase 2 feature capabilities: %+v", res.Capabilities)
+	if res.Capabilities.CompletionProvider == nil ||
+		len(res.Capabilities.CompletionProvider.TriggerCharacters) != 2 ||
+		res.Capabilities.CompletionProvider.TriggerCharacters[0] != "." ||
+		res.Capabilities.CompletionProvider.TriggerCharacters[1] != ":" ||
+		res.Capabilities.CompletionProvider.ResolveProvider == nil ||
+		*res.Capabilities.CompletionProvider.ResolveProvider {
+		t.Errorf("completionProvider = %+v", res.Capabilities.CompletionProvider)
+	}
+	if res.Capabilities.SignatureHelpProvider == nil ||
+		strings.Join(res.Capabilities.SignatureHelpProvider.TriggerCharacters, "") != "(," ||
+		strings.Join(res.Capabilities.SignatureHelpProvider.RetriggerCharacters, "") != "," ||
+		len(res.Capabilities.SignatureHelpProvider.TriggerCharacters) != 2 ||
+		len(res.Capabilities.SignatureHelpProvider.RetriggerCharacters) != 1 {
+		t.Errorf("signatureHelpProvider = %+v", res.Capabilities.SignatureHelpProvider)
+	}
+	if res.Capabilities.DefinitionProvider != protocol.Boolean(true) ||
+		res.Capabilities.DocumentSymbolProvider != protocol.Boolean(true) {
+		t.Errorf("definition/documentSymbol capabilities = %v/%v", res.Capabilities.DefinitionProvider, res.Capabilities.DocumentSymbolProvider)
+	}
+	if res.Capabilities.ReferencesProvider != nil || res.Capabilities.DocumentFormattingProvider != nil ||
+		res.Capabilities.RenameProvider != nil || res.Capabilities.SemanticTokensProvider != nil ||
+		res.Capabilities.InlayHintProvider != nil || res.Capabilities.FoldingRangeProvider != nil ||
+		res.Capabilities.CodeActionProvider != nil || res.Capabilities.WorkspaceSymbolProvider != nil {
+		t.Errorf("unexpected later-phase feature capabilities: %+v", res.Capabilities)
 	}
 	// Configuration request was issued with folder scope + section.
 	select {
@@ -396,12 +416,25 @@ func TestIncludedLuaOverlayDiagnosticsLensAndEdit(t *testing.T) {
 	if !strings.Contains(lenses[0].Command.Title, "game.p8:") || !strings.Contains(lenses[0].Command.Title, "this file:") || lenses[0].Range.Start.Line != 0 {
 		t.Fatalf("included lens = %+v", lenses[0])
 	}
-	// Hover top line gives parent breakdown.
+	// Hover on a code token resolves the user symbol; whitespace on the first
+	// line gives the parent budget breakdown.
 	hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
 		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)}, Position: protocol.Position{Line: 0, Character: 0},
 	}})
 	if err != nil || hover == nil {
-		t.Fatalf("included hover = %+v %v", hover, err)
+		t.Fatalf("included symbol hover = %+v %v", hover, err)
+	}
+	if hm, _ := hover.Contents.(*protocol.MarkupContent); hm == nil || !strings.Contains(hm.Value, "Global variable") {
+		t.Fatalf("included symbol hover = %#v", hover.Contents)
+	}
+	hover, err = s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)}, Position: protocol.Position{Line: 0, Character: 1},
+	}})
+	if err != nil || hover == nil {
+		t.Fatalf("included budget hover = %+v %v", hover, err)
+	}
+	if hm, _ := hover.Contents.(*protocol.MarkupContent); hm == nil || !strings.Contains(hm.Value, "PICO-8 cart budget") {
+		t.Fatalf("included budget hover = %#v", hover.Contents)
 	}
 	if h, err := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
 		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)}, Position: protocol.Position{Line: 1, Character: 0},
@@ -678,7 +711,7 @@ func TestMultipleParentCartsIncludedLensAndHover(t *testing.T) {
 	}
 	hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
 		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(sharedURI)},
-		Position:     protocol.Position{Line: 0, Character: 0},
+		Position:     protocol.Position{Line: 0, Character: 1},
 	}})
 	if err != nil || hover == nil {
 		t.Fatalf("shared hover = %+v, %v", hover, err)
@@ -1203,12 +1236,21 @@ func TestStandalonePico8LuaOptInAndRootURIFallback(t *testing.T) {
 		if len(lenses) != 2 {
 			t.Fatalf("standalone child lenses = %+v, want own + parent", lenses)
 		}
+		// On a code token on the first line, Phase 3 symbol hover wins.
 		hover, _ := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
 			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(childURI)}, Position: protocol.Position{Line: 0, Character: 0},
 		}})
 		mc, _ := hover.Contents.(*protocol.MarkupContent)
+		if mc == nil || !strings.Contains(mc.Value, "Global variable") {
+			t.Fatalf("standalone child symbol hover = %#v", hover)
+		}
+		// At a non-token position on the anchor line, budget hover still wins.
+		hover, _ = s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(childURI)}, Position: protocol.Position{Line: 0, Character: 1},
+		}})
+		mc, _ = hover.Contents.(*protocol.MarkupContent)
 		if mc == nil || !strings.Contains(mc.Value, "child.lua") || !strings.Contains(mc.Value, "parent.lua") {
-			t.Fatalf("standalone child hover = %#v", hover)
+			t.Fatalf("standalone child budget hover = %#v", hover)
 		}
 		_ = s.close()
 	})
