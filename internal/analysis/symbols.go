@@ -268,6 +268,7 @@ type builder struct {
 	nextScopeID int
 	nextBindID  int
 	nextOrder   int
+	funcDepth   int
 }
 
 func (b *builder) addScope(parent *Scope, span source.Span) *Scope {
@@ -373,6 +374,7 @@ func (b *builder) ensureGlobal(name string) *Binding {
 
 func (b *builder) ensureGlobalForMemberBase(name string, baseSpan source.Span) *Binding {
 	if bind, ok := b.idx.Globals[name]; ok {
+		b.ensureMemberBaseOutline(bind, baseSpan)
 		return bind
 	}
 	// Do not fabricate a user global that shadows a catalog built-in.
@@ -380,10 +382,23 @@ func (b *builder) ensureGlobalForMemberBase(name string, baseSpan source.Span) *
 		return nil
 	}
 	bind := b.ensureGlobal(name)
+	if bind.QualifiedName == "" {
+		bind.QualifiedName = name
+	}
 	if baseSpan.Start != baseSpan.End {
 		b.addDefinitionSite(bind, baseSpan)
 	}
+	b.ensureMemberBaseOutline(bind, baseSpan)
 	return bind
+}
+
+func (b *builder) ensureMemberBaseOutline(bind *Binding, baseSpan source.Span) {
+	if bind == nil || b.funcDepth != 0 || bind.Outline != nil || baseSpan.Start == baseSpan.End {
+		return
+	}
+	bind.Outline = &OutlineDecl{
+		FullSpan: baseSpan, SelectionSpan: baseSpan, AllowTopLevel: true,
+	}
 }
 
 func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan source.Span, kind BindingKind, doc *luacats.DocBlock, allowTop bool) *Binding {

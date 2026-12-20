@@ -114,17 +114,22 @@ are finalized in Phase 4.
 
 ## Oracle evidence and fixtures
 
-Type fixtures (`testdata/types/`, `testdata/meta/`) and oracle probe evidence
-for `NUM-*`/`META-*`/`API-*` rows are added in Phase 4; Phase 0 has no type
-fixtures yet.
+The Phase 3 LuaCATS foundation and catalog are backed by the embedded catalog
+tests, `testdata/symbols/` golden fixtures, and `testdata/probes/` API probe
+fixtures (`API-001`..`API-005` in [quirks.md](quirks.md)); numeric literal
+forms are covered by `NUM-001`..`NUM-004` and counting/parser fixtures. Phase 4
+adds type fixtures under `testdata/types/` and `testdata/meta/`, metatable
+probes (`META-*`), and the full false-positive regression corpus.
 
 ## Open unknowns / probe tasks
 
-- Pinned LuaLS/LuaCATS reference snapshot and final grammar details.
-- Numeric literal forms (`NUM-*`), metatable support/metamethods (`META-*`),
-  string-method typing/catalog typing (`API-*`).
-- Final code-name/message wording, overload/generic/variance edge rules,
-  performance caching, false-positive regression corpus.
+- Final Phase 4 grammar/semantics for the expanded LuaCATS tags and type
+  system; the Phase 3 reference pin is recorded above and in
+  [catalog-workflow.md](catalog-workflow.md).
+- Metatable support/metamethods (`META-*`), string-method/coroutine typing
+  details for Phase 4, and the full false-positive regression corpus.
+- Final code-name/message wording, overload/generic/variance edge rules, and
+  performance caching approach.
 
 ## Change log
 

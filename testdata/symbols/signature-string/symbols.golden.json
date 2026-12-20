@@ -11,11 +11,13 @@
   "signatureHelp": [
     {
       "file": "main.lua",
-      "line": 2,
+      "line": 3,
       "character": 10,
       "activeSignature": 0,
       "activeParameter": 2,
-      "signatureLabels": ["spr(n, x, y, [w], [h], [flip_x], [flip_y])"]
+      "signatureLabels": [
+        "spr(n, x, y, [w], [h], [flip_x], [flip_y])"
+      ]
     }
   ]
 }

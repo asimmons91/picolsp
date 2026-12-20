@@ -69,8 +69,18 @@ func TestEmbeddedCatalogLoadsAndValidates(t *testing.T) {
 	if e := c.Lookup("extcmd"); e == nil || len(e.Signatures) == 0 || e.Signatures[0].Params[1].TypeText != "number|string" {
 		t.Errorf("extcmd parameter types = %+v", e)
 	}
-	if e := c.Lookup("ord"); e == nil || len(e.Signatures) == 0 || len(e.Signatures[0].Returns) != 1 || e.Signatures[0].Returns[0].TypeText != "number|nil" {
-		t.Errorf("ord return type = %+v", e)
+	if e := c.Lookup("ord"); e == nil || len(e.Signatures) == 0 || len(e.Signatures[0].Returns) != 1 || e.Signatures[0].Returns[0].TypeText != "number|nil" ||
+		e.Signatures[0].Params[0].TypeText != "any" {
+		t.Errorf("ord signature = %+v", e)
+	}
+	if e := c.Lookup("sub"); e == nil || len(e.Signatures) == 0 || e.Signatures[0].Params[2].TypeText != "number|string|boolean" {
+		t.Errorf("sub pos1 type = %+v", e)
+	}
+	for _, name := range []string{"btn", "btnp"} {
+		e := c.Lookup(name)
+		if e == nil || len(e.Signatures) == 0 || !e.Signatures[0].Params[0].Optional || e.Signatures[0].Returns[0].TypeText != "number|boolean" {
+			t.Errorf("%s signature = %+v", name, e)
+		}
 	}
 	if note := c.Lookup("pico8.stat").Notes; !strings.Contains(note, "30 keyboard") || !strings.Contains(note, "110 frame-by-frame") {
 		t.Errorf("pico8.stat notes missing code meanings: %q", note)

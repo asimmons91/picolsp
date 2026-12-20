@@ -13,19 +13,35 @@ import (
 )
 
 func (u *Unit) flatOffsetsForOrigin(uri string, offset int) []int {
-	if u == nil || u.Assembled == nil || u.Assembled.Map == nil {
+	if u == nil || u.Assembled == nil || u.Assembled.Map == nil || u.Symbols == nil {
 		return nil
 	}
 	origin := u.OriginSources[uri]
 	originLen := len(origin)
-	segs := u.Assembled.Map.SegmentsForOrigin(uri)
-	if len(segs) == 0 {
-		if originLen == 0 && offset == 0 && u.Kind == UnitStandalone && u.Symbols != nil {
-			return []int{0}
-		}
+	if offset < 0 || offset > originLen {
 		return nil
 	}
-	if offset < 0 || offset > originLen {
+	segs := u.Assembled.Map.SegmentsForOrigin(uri)
+	if len(segs) == 0 {
+		if offset == 0 || offset == originLen {
+			if uri == u.RootURI && u.Kind == UnitStandalone && onlyLineEndings(origin) {
+				return []int{0}
+			}
+			if uri == u.RootURI && u.Kind == UnitCart && u.Cart != nil {
+				for _, region := range u.Cart.CodeRegions {
+					if offset >= region.PayloadSpan.Start && offset <= region.PayloadSpan.End {
+						return []int{0}
+					}
+				}
+			}
+			if uri != u.RootURI && originLen == 0 && offset == 0 {
+				for _, contributor := range u.Assembled.Contributors {
+					if contributor.URI == uri && len(contributor.Spans) > 0 {
+						return []int{contributor.Spans[0].Start}
+					}
+				}
+			}
+		}
 		return nil
 	}
 	var out []int
@@ -50,18 +66,44 @@ func (u *Unit) flatOffsetsForOrigin(uri string, offset int) []int {
 			}
 		}
 	}
-	if len(out) == 0 && u.Kind == UnitStandalone && uri == u.RootURI && offset == originLen &&
-		originLen > 0 && origin[originLen-1] == '\n' {
-		// Root standalone assembly strips one final newline; the empty line
-		// after it still maps to the end of the flat program for completion
-		// context, while origin-prefix scanning keeps the replacement there.
+	if len(out) == 0 && uri == u.RootURI && offset == originLen {
+		// Root assembly strips one final newline; the empty line after it
+		// still maps to the end of the flat program for completion context,
+		// while origin-prefix scanning keeps the replacement there.
 		last := segs[len(segs)-1]
-		if last.OriginEnd == originLen-1 {
+		if last.OriginEnd >= 0 && last.OriginEnd <= originLen && strippedFinalNewlineTail(origin[last.OriginEnd:originLen]) {
 			add(last.FlatEnd)
 		}
 	}
 	sort.Ints(out)
 	return out
+}
+
+func onlyLineEndings(src []byte) bool {
+	for _, c := range src {
+		if c != '\n' && c != '\r' {
+			return false
+		}
+	}
+	return true
+}
+
+func strippedFinalNewlineTail(tail []byte) bool {
+	if len(tail) == 1 && (tail[0] == '\n' || tail[0] == '\r') {
+		return true
+	}
+	return len(tail) == 2 && tail[0] == '\r' && tail[1] == '\n'
+}
+
+func (u *Unit) afterStrippedFinalNewline(uri string, offset int) bool {
+	if u == nil || uri != u.RootURI {
+		return false
+	}
+	origin := u.OriginSources[uri]
+	if offset <= 0 || offset != len(origin) {
+		return false
+	}
+	return origin[offset-1] == '\n' || origin[offset-1] == '\r'
 }
 
 func (u *Unit) flatOffsetForOriginByte(uri string, offset int) (int, bool) {
@@ -115,6 +157,9 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	}
 	prefix := string(origin[prefixStart:offset])
 	triggerOriginPos := prefixStart - 1
+	for triggerOriginPos >= 0 && isOriginWhitespace(origin[triggerOriginPos]) {
+		triggerOriginPos--
+	}
 	isMember := false
 	triggerChar := byte(0)
 	if triggerOriginPos >= 0 {
@@ -127,8 +172,9 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 		}
 	}
 	replaceSpan := source.Span{Start: prefixStart, End: offset}
+	afterFinalNewline := u.afterStrippedFinalNewline(uri, offset)
 	for _, flatOff := range flatOffsets {
-		res := u.Symbols.completeAt(flatOff, uri, prefix, replaceSpan, isMember, triggerOriginPos, triggerChar)
+		res := u.Symbols.completeAt(flatOff, uri, prefix, replaceSpan, isMember, triggerOriginPos, triggerChar, afterFinalNewline)
 		if len(res.Items) > 0 {
 			return res
 		}
@@ -137,7 +183,11 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	return empty
 }
 
-func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSpan source.Span, isMember bool, triggerOriginPos int, triggerChar byte) *CompletionResult {
+func isOriginWhitespace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\v' || c == '\f'
+}
+
+func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSpan source.Span, isMember bool, triggerOriginPos int, triggerChar byte, afterFinalNewline bool) *CompletionResult {
 	res := &CompletionResult{IsIncomplete: false, Items: []CompletionItem{}}
 	if idx == nil || idx.Unit == nil {
 		return res
@@ -149,7 +199,7 @@ func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSp
 	if idx.Unit.isFlatSuppressed(flatOffset) {
 		return res
 	}
-	if codeSuppressedAt(flat, idx.Unit.Tree.Tokens, flatOffset) {
+	if codeSuppressedAt(flat, idx.Unit.Tree.Tokens, flatOffset, afterFinalNewline) {
 		return res
 	}
 	replaceURI := uri
@@ -169,7 +219,7 @@ func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSp
 	return res
 }
 
-func codeSuppressedAt(flat []byte, tokens []lexer.Token, offset int) bool {
+func codeSuppressedAt(flat []byte, tokens []lexer.Token, offset int, afterFinalNewline bool) bool {
 	if offset < 0 || offset > len(flat) {
 		return true
 	}
@@ -182,14 +232,19 @@ func codeSuppressedAt(flat []byte, tokens []lexer.Token, offset int) bool {
 	}
 	if offset > 0 {
 		prev := tokenContaining(tokens, offset-1)
-		if prev != nil && prev.Kind == lexer.TokenLineComment && offset == prev.Span.End {
-			return true
+		if prev != nil && prev.Span.End == offset {
+			if prev.Kind == lexer.TokenLineComment && !afterFinalNewline {
+				return true
+			}
+			if prev.Invalid && (prev.Kind == lexer.TokenString || prev.Kind == lexer.TokenLongString || prev.Kind == lexer.TokenLongComment) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func inCommentAt(flat []byte, tokens []lexer.Token, offset int) bool {
+func inCommentAt(flat []byte, tokens []lexer.Token, offset int, afterFinalNewline bool) bool {
 	if tok := tokenContaining(tokens, offset); tok != nil {
 		if tok.Kind == lexer.TokenLineComment || tok.Kind == lexer.TokenLongComment {
 			return true
@@ -197,14 +252,13 @@ func inCommentAt(flat []byte, tokens []lexer.Token, offset int) bool {
 	}
 	if offset > 0 {
 		prev := tokenContaining(tokens, offset-1)
-		if prev != nil && prev.Kind == lexer.TokenLineComment && offset == prev.Span.End {
-			return true
-		}
-		if prev != nil && prev.Kind == lexer.TokenLongComment && offset == prev.Span.End {
-			// Caret immediately after a long-comment closer is outside the
-			// comment; only interior positions are comments.
-			_ = flat
-			return false
+		if prev != nil && prev.Span.End == offset {
+			if prev.Kind == lexer.TokenLineComment && !afterFinalNewline {
+				return true
+			}
+			if prev.Kind == lexer.TokenLongComment && prev.Invalid {
+				return true
+			}
 		}
 	}
 	return false
@@ -442,18 +496,13 @@ func (idx *SymbolIndex) resolveReceiverBefore(tokens []lexer.Token, receiverEnd 
 		if len(inner) == 1 {
 			return idx.resolveReceiverBefore(tokens, tokens[inner[0]].Span.End)
 		}
-		if tokens[inner[0]].Kind == lexer.TokenOperator && tokens[inner[0]].Text == "(" &&
-			tokens[inner[len(inner)-1]].Kind == lexer.TokenOperator && tokens[inner[len(inner)-1]].Text == ")" &&
-			matchOpenParen(tokens, inner[len(inner)-1]) == inner[0] {
-			return idx.resolveReceiverBefore(tokens, tokens[inner[len(inner)-1]].Span.End)
-		}
-		baseIdx, keys, ok := parseChainEndingAt(tokens, inner[len(inner)-1])
-		if !ok || baseIdx != inner[0] {
+		baseIdx, startIdx, keys, ok := parseChainEndingAt(tokens, inner[len(inner)-1])
+		if !ok || startIdx != inner[0] {
 			return nil, false, false
 		}
 		return idx.resolveChainBase(tokens, baseIdx, keys, receiverEnd)
 	}
-	baseIdx, keys, ok := parseChainEndingAt(tokens, tokIdx)
+	baseIdx, _, keys, ok := parseChainEndingAt(tokens, tokIdx)
 	if !ok {
 		return nil, false, false
 	}
@@ -491,9 +540,9 @@ func (idx *SymbolIndex) resolveChainBase(tokens []lexer.Token, baseIdx int, keys
 	return nil, false, false
 }
 
-func parseChainEndingAt(tokens []lexer.Token, idx int) (int, []string, bool) {
+func parseChainEndingAt(tokens []lexer.Token, idx int) (int, int, []string, bool) {
 	if idx < 0 || idx >= len(tokens) {
-		return -1, nil, false
+		return -1, -1, nil, false
 	}
 	var revKeys []string
 	cur := idx
@@ -502,57 +551,73 @@ func parseChainEndingAt(tokens []lexer.Token, idx int) (int, []string, bool) {
 		if t.Kind == lexer.TokenOperator && t.Text == "]" {
 			openIdx := matchOpenBracket(tokens, cur)
 			if openIdx < 0 {
-				return -1, nil, false
+				return -1, -1, nil, false
 			}
 			inner := sigTokenIndices(tokens, openIdx+1, cur)
 			if len(inner) != 1 {
-				return -1, nil, false
+				return -1, -1, nil, false
 			}
 			key, _, ok := stringTokenContent(tokens[inner[0]])
 			if !ok {
-				return -1, nil, false
+				return -1, -1, nil, false
 			}
 			revKeys = append(revKeys, key)
 			prev := prevSigTokenIdx(tokens, tokens[openIdx].Span.Start)
 			if prev < 0 {
-				return -1, nil, false
+				return -1, -1, nil, false
 			}
-			if tokens[prev].Kind == lexer.TokenIdentifier {
+			if tokens[prev].Kind == lexer.TokenIdentifier ||
+				(tokens[prev].Kind == lexer.TokenOperator && (tokens[prev].Text == "]" || tokens[prev].Text == ")")) {
 				cur = prev
 				continue
 			}
-			if tokens[prev].Kind == lexer.TokenOperator && tokens[prev].Text == "]" {
-				cur = prev
-				continue
+			return -1, -1, nil, false
+		}
+		if t.Kind == lexer.TokenOperator && t.Text == ")" {
+			openIdx := matchOpenParen(tokens, cur)
+			if openIdx < 0 {
+				return -1, -1, nil, false
 			}
-			return -1, nil, false
+			inner := sigTokenIndices(tokens, openIdx+1, cur)
+			if len(inner) == 0 {
+				return -1, -1, nil, false
+			}
+			innerBase, innerStart, innerKeys, ok := parseChainEndingAt(tokens, inner[len(inner)-1])
+			if !ok || innerStart != inner[0] {
+				return -1, -1, nil, false
+			}
+			keys := make([]string, 0, len(innerKeys)+len(revKeys))
+			keys = append(keys, innerKeys...)
+			for i := len(revKeys) - 1; i >= 0; i-- {
+				keys = append(keys, revKeys[i])
+			}
+			return innerBase, openIdx, keys, true
 		}
 		if t.Kind != lexer.TokenIdentifier {
-			return -1, nil, false
+			return -1, -1, nil, false
 		}
 		prev := prevSigTokenIdx(tokens, t.Span.Start)
 		if prev >= 0 && tokens[prev].Kind == lexer.TokenOperator && tokens[prev].Text == "." &&
-			tokensJoinedBySpaces(tokens, prev, cur) {
+			tokensJoinedByTrivia(tokens, prev, cur) {
 			prev2 := prevSigTokenIdx(tokens, tokens[prev].Span.Start)
-			if prev2 < 0 || !tokensJoinedBySpaces(tokens, prev2, prev) {
-				return -1, nil, false
+			if prev2 < 0 || !tokensJoinedByTrivia(tokens, prev2, prev) {
+				return -1, -1, nil, false
 			}
 			if tokens[prev2].Kind == lexer.TokenIdentifier ||
-				(tokens[prev2].Kind == lexer.TokenOperator && tokens[prev2].Text == "]") {
+				(tokens[prev2].Kind == lexer.TokenOperator && (tokens[prev2].Text == "]" || tokens[prev2].Text == ")")) {
 				revKeys = append(revKeys, t.Text)
 				cur = prev2
 				continue
 			}
-			return -1, nil, false
+			return -1, -1, nil, false
 		}
 		keys := make([]string, len(revKeys))
 		for i := range revKeys {
 			keys[i] = revKeys[len(revKeys)-1-i]
 		}
-		return cur, keys, true
+		return cur, cur, keys, true
 	}
 }
-
 func matchOpenBracket(tokens []lexer.Token, closeIdx int) int {
 	depth := 0
 	for i := closeIdx; i >= 0; i-- {
@@ -586,12 +651,12 @@ func prevSigTokenIdx(tokens []lexer.Token, beforeOffset int) int {
 	return -1
 }
 
-func tokensJoinedBySpaces(tokens []lexer.Token, leftIdx, rightIdx int) bool {
+func tokensJoinedByTrivia(tokens []lexer.Token, leftIdx, rightIdx int) bool {
 	if leftIdx < 0 || rightIdx < 0 || leftIdx >= rightIdx || rightIdx >= len(tokens) {
 		return false
 	}
 	for i := leftIdx + 1; i < rightIdx; i++ {
-		if tokens[i].Kind != lexer.TokenWhitespace {
+		if !tokens[i].Kind.IsTrivia() {
 			return false
 		}
 	}
@@ -938,7 +1003,11 @@ func formatDocTag(tag luacats.DocTag) string {
 		}
 	case "return":
 		if ann, err := luacats.ParseReturnTag(tag); err == nil {
-			line := fmt.Sprintf("- **@return** `%s`", ann.TypeText)
+			typeText := ann.TypeText
+			if ann.Variadic {
+				typeText = "... " + typeText
+			}
+			line := fmt.Sprintf("- **@return** `%s`", typeText)
 			if ann.Description != "" {
 				line += ": " + ann.Description
 			}
@@ -989,8 +1058,9 @@ func (u *Unit) SignatureHelpAt(uri string, offset int) *SignatureHelpResult {
 	if u == nil || u.Symbols == nil {
 		return nil
 	}
+	afterFinalNewline := u.afterStrippedFinalNewline(uri, offset)
 	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
-		if res := u.Symbols.signatureHelpAt(flatOff); res != nil {
+		if res := u.Symbols.signatureHelpAt(flatOff, afterFinalNewline); res != nil {
 			return res
 		}
 	}
@@ -1003,7 +1073,7 @@ type delimFrame struct {
 	isCall  bool
 }
 
-func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
+func (idx *SymbolIndex) signatureHelpAt(flatOffset int, afterFinalNewline bool) *SignatureHelpResult {
 	if idx == nil || idx.Unit == nil || idx.Unit.Tree == nil {
 		return nil
 	}
@@ -1015,7 +1085,7 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
 	// Suppress inside comments (short/long, including the caret at the end of
 	// a line comment). Strings are allowed because signature help is useful
 	// while typing a string argument.
-	if idx.Unit.isFlatSuppressed(flatOffset) || inCommentAt(flat, tokens, flatOffset) {
+	if idx.Unit.isFlatSuppressed(flatOffset) || inCommentAt(flat, tokens, flatOffset, afterFinalNewline) {
 		return nil
 	}
 	// String-call sugar (f"x" / f[[x]]) has no delimiter frame; when the caret
@@ -1207,7 +1277,7 @@ func isCallParen(tokens []lexer.Token, openIdx int) bool {
 		// Exclude function declaration/definition parameter lists.
 		beforeName := prevSigTokenIdx(tokens, pt.Span.Start)
 		if beforeName >= 0 && tokens[beforeName].Kind == lexer.TokenKeyword && tokens[beforeName].Text == "function" &&
-			tokensJoinedBySpaces(tokens, beforeName, prev) {
+			tokensJoinedByTrivia(tokens, beforeName, prev) {
 			return false
 		}
 		return true
@@ -1244,7 +1314,7 @@ func (idx *SymbolIndex) resolveCallTarget(tokens []lexer.Token, openIdx int) (*c
 		return nil, ""
 	}
 	beforeName := prevSigTokenIdx(tokens, pt.Span.Start)
-	joined := beforeName >= 0 && tokensJoinedBySpaces(tokens, beforeName, prev)
+	joined := beforeName >= 0 && tokensJoinedByTrivia(tokens, beforeName, prev)
 	// Method call form: receiver : name (...)
 	if joined && tokens[beforeName].Kind == lexer.TokenOperator && tokens[beforeName].Text == ":" {
 		colonPos := tokens[beforeName].Span.Start
@@ -1636,12 +1706,29 @@ func (u *Unit) BindingsInScopeAt(uri string, offset int) []*Binding {
 	}
 	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
 		scope := u.Symbols.scopeAtOffset(flatOff)
-		visible := u.Symbols.visibleLocals(scope, flatOff)
-		out := make([]*Binding, 0, len(visible))
-		for _, bind := range visible {
-			out = append(out, bind)
+		seen := map[string]bool{}
+		var out []*Binding
+		for s := scope; s != nil; s = s.Parent {
+			localBest := map[string]*Binding{}
+			for _, bind := range s.Bindings {
+				if !bind.IsLocal || bind.ImplicitSelf || bind.VisibleFrom < 0 || bind.VisibleFrom > flatOff {
+					continue
+				}
+				if prev := localBest[bind.Name]; prev == nil || bind.Order > prev.Order {
+					localBest[bind.Name] = bind
+				}
+			}
+			var group []*Binding
+			for name, bind := range localBest {
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
+				group = append(group, bind)
+			}
+			sort.SliceStable(group, func(i, j int) bool { return group[i].Order < group[j].Order })
+			out = append(out, group...)
 		}
-		sort.SliceStable(out, func(i, j int) bool { return out[i].Order < out[j].Order })
 		return out
 	}
 	return nil

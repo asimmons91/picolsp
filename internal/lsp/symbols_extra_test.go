@@ -251,3 +251,108 @@ function t:m() end
 		t.Fatalf("exit = %d", code)
 	}
 }
+
+func TestLSPUTF16SymbolRangesAndMultiDefinitions(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "unicode.lua")
+	text := "local s = \"😀\"; local x = 1\nglobal = 1\nglobal = 2\nprint(x, global)\nprint(\"hi\", "
+	writeTestFile(t, path, text)
+	docURI := source.FileURI(path)
+	codec := NewPositionCodec([]byte(text), EncodingUTF16)
+	s := startSession(t)
+	s.initialize(root, []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16}, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(docURI), LanguageID: "pico8-lua", Version: 1, Text: text,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(docURI, 1)
+
+	// Hover range after a non-BMP emoji uses UTF-16 columns.
+	xStart := strings.Index(text, "x = 1")
+	xEnd := xStart + 1
+	hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+			Position:     codec.OffsetToPosition(xStart),
+		},
+	})
+	if err != nil || hover == nil {
+		t.Fatalf("hover = %+v, %v", hover, err)
+	}
+	if hover.Range == nil {
+		t.Fatalf("hover missing range: %+v", hover)
+	}
+	wantRange := codec.RangeForSpan(xStart, xEnd)
+	if *hover.Range != wantRange {
+		t.Fatalf("hover range = %+v, want %+v", *hover.Range, wantRange)
+	}
+	if hover.Range.Start.Character >= uint32(xStart) {
+		t.Fatalf("hover range start character = %d looks byte-based (byte col %d)", hover.Range.Start.Character, xStart)
+	}
+
+	// Definition returns multiple sorted locations for repeated global assignments.
+	def, err := s.srv.Definition(s.ctx, &protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+			Position:     codec.OffsetToPosition(strings.Index(text, "global)") + 1),
+		},
+	})
+	if err != nil || def == nil {
+		t.Fatalf("definition = %+v, %v", def, err)
+	}
+	locs, ok := def.(protocol.LocationSlice)
+	if !ok || len(locs) != 2 {
+		t.Fatalf("definition result = %#v", def)
+	}
+	if locs[0].Range.Start.Line != 1 || locs[1].Range.Start.Line != 2 || locs[0].Range.Start.Line > locs[1].Range.Start.Line {
+		t.Fatalf("multi-location definition order = %+v", locs)
+	}
+	for _, loc := range locs {
+		if string(loc.URI) != docURI {
+			t.Fatalf("definition URI = %q", loc.URI)
+		}
+	}
+
+	// Document symbol selection ranges use UTF-16 columns after the emoji.
+	symsRes, err := s.srv.DocumentSymbol(s.ctx, &protocol.DocumentSymbolParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+	})
+	if err != nil || symsRes == nil {
+		t.Fatalf("documentSymbol = %+v, %v", symsRes, err)
+	}
+	syms, ok := symsRes.(protocol.DocumentSymbolSlice)
+	if !ok {
+		t.Fatalf("documentSymbol result = %T", symsRes)
+	}
+	var xSym *protocol.DocumentSymbol
+	for i := range syms {
+		if syms[i].Name == "x" {
+			xSym = &syms[i]
+		}
+	}
+	if xSym == nil {
+		t.Fatalf("document symbols missing x: %+v", syms)
+	}
+	wantSel := codec.RangeForSpan(xStart, xEnd)
+	if xSym.SelectionRange != wantSel {
+		t.Fatalf("x selection range = %+v, want %+v", xSym.SelectionRange, wantSel)
+	}
+
+	// Signature help request position after the emoji and multi-byte context.
+	sh, err := s.srv.SignatureHelp(s.ctx, &protocol.SignatureHelpParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+			Position:     codec.OffsetToPosition(len(text)),
+		},
+	})
+	if err != nil || sh == nil {
+		t.Fatalf("signature help = %+v, %v", sh, err)
+	}
+	if v, ok := sh.ActiveParameter.Get(); !ok || v == 0 {
+		t.Fatalf("signature active parameter = %v,%v", v, ok)
+	}
+	if code := s.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}

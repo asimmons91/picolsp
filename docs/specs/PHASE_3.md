@@ -78,7 +78,8 @@ byte/line positions via Phase 2 conversion.
     Phase 4 reuse, and string-method association.
 - Manifest schema fields: `schemaVersion: 1`, `pico8Version: "0.2.7"`,
   `entries`: object keyed by canonical symbol name with `{category, manualURL,
-  callback?, variadicReturns?, stringMethod?, deprecated?, notes?}`. Every
+  callback?, variadicReturns?, stringMethod?, deprecated?, notes?, examples?}`.
+  Every
   catalog definition must have a manifest entry and vice versa; validation
   tests fail on mismatch, missing summary/manual URL, duplicate names, invalid
   category, unresolved type/alias references, or malformed signatures.

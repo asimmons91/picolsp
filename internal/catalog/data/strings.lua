@@ -20,19 +20,19 @@ function tonum(val, format_flags) end
 ---@return string Concatenated characters.
 function chr(val, ...) end
 
---- Return one or more character codes from a string starting at an optional
+--- Return one or more character codes from a value starting at an optional
 --- index, or nil when the index is out of range.
----@param str string Source string (non-string values are coerced via tostr).
+---@param str any Source value (non-string values are coerced via tostr).
 ---@param index? number 1-based character index.
 ---@param num_results? number Number of results to return.
 ---@return number|nil Character code; repeated num_results times when requested, or nil out of range.
 function ord(str, index, num_results) end
 
---- Extract a substring between two include positions, or one character when
---- the end argument is non-numeric.
+--- Extract a substring between two include positions; in PICO-8 0.2.7 a
+--- non-numeric end position returns the remainder from POS0.
 ---@param str string Source string.
 ---@param pos0 number Start position; negative counts from the end.
----@param pos1? number|boolean Inclusive end position, or a non-number for a single character.
+---@param pos1? number|string|boolean Inclusive end position; non-numeric values behave like an omitted end in 0.2.7.
 ---@return string Extracted substring.
 function sub(str, pos0, pos1) end
 

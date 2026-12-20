@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/asimmons91/picolsp/internal/luacats"
 )
 
 func minimalCatalogBase() fstest.MapFS {
@@ -159,8 +161,20 @@ function bad(x) end
 			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": validURL})
 		}},
 		{"unresolved class field type", func(t *testing.T, m fstest.MapFS) {
-			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- A class.\n---@class Bad\n---@field x missing.type\n")}
-			addManifestEntry(t, m, "Bad", map[string]any{"category": "types", "manualURL": validURL})
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- A class.\n---@class bad\n---@field x missing.type\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "types", "manualURL": validURL})
+		}},
+		{"unresolved class parent", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- A child class.\n---@class child : missingparent\n")}
+			addManifestEntry(t, m, "child", map[string]any{"category": "types", "manualURL": validURL})
+		}},
+		{"unresolved enum field type", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- An enum.\n---@enum state\n---@field idle missing.type\n")}
+			addManifestEntry(t, m, "state", map[string]any{"category": "types", "manualURL": validURL})
+		}},
+		{"duplicate overload parameter", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\n---@param x number\n---@overload fun(x: number, x: string)\nfunction bad(x) end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": validURL})
 		}},
 		{"alias missing type", func(t *testing.T, m fstest.MapFS) {
 			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad alias.\n---@alias bad.alias\n")}
@@ -243,6 +257,87 @@ function string:upper(s) end
 			t.Errorf("string method registered as global symbol")
 		}
 	})
+	t.Run("qualified manifest key", func(t *testing.T) {
+		m := minimalCatalogBase()
+		m["strings.lua"] = &fstest.MapFile{Data: []byte(`---@meta
+
+--- Upper cases a string.
+---@param s string Input string.
+---@return string Uppercased string.
+function string:upper(s) end
+`)}
+		url := "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SUB"
+		addManifestEntry(t, m, "string:upper", map[string]any{"category": "strings", "manualURL": url, "stringMethod": true})
+		c, err := LoadFS(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e := c.LookupStringMethod("upper"); e == nil || e.Kind != KindMethod {
+			t.Fatalf("qualified-key string method = %+v", e)
+		}
+	})
+}
+
+func TestCatalogEnumAndClassParentLoading(t *testing.T) {
+	m := minimalCatalogBase()
+	m["types.lua"] = &fstest.MapFile{Data: []byte(`---@meta
+
+--- An alias.
+---@alias x.alias number
+
+--- Parent class.
+---@class parent
+
+--- Child class.
+---@class child : parent
+
+--- State enum.
+---@enum state
+---@field idle number Idle state.
+---@field run number Running state.
+`)}
+	url := "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Graphics"
+	for _, name := range []string{"parent", "child", "state"} {
+		addManifestEntry(t, m, name, map[string]any{"category": "types", "manualURL": url})
+	}
+	c, err := LoadFS(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := c.Lookup("child")
+	if child == nil || child.Kind != KindClass || child.ClassParent != "parent" {
+		t.Fatalf("child class = %+v", child)
+	}
+	enum := c.Lookup("state")
+	if enum == nil || enum.Kind != KindEnum || len(enum.Fields) != 2 || enum.Fields[0].Name != "idle" {
+		t.Fatalf("state enum = %+v", enum)
+	}
+	md := c.HoverMarkdown(enum)
+	if !strings.Contains(md, "---@enum state") || !strings.Contains(md, "State enum.") {
+		t.Fatalf("enum hover markdown = %q", md)
+	}
+}
+
+func TestValidateSignatureShapesErrors(t *testing.T) {
+	typ := &luacats.TypeExpr{Kind: luacats.TypeNamed, Name: "number", Raw: "number"}
+	cases := []struct {
+		name string
+		sigs []Signature
+	}{
+		{"duplicate parameter", []Signature{{Params: []Param{
+			{Name: "x", TypeText: "number", Type: typ},
+			{Name: "x", TypeText: "number", Type: typ},
+		}}}},
+		{"vararg not last", []Signature{{Params: []Param{
+			{Name: "...", Vararg: true, TypeText: "any", Type: &luacats.TypeExpr{Kind: luacats.TypeNamed, Name: "any", Raw: "any"}},
+			{Name: "x", TypeText: "number", Type: typ},
+		}}}},
+	}
+	for _, tc := range cases {
+		if err := validateSignatureShapes(tc.sigs); err == nil {
+			t.Errorf("%s accepted", tc.name)
+		}
+	}
 }
 
 func TestProbeFixtureMetadata(t *testing.T) {

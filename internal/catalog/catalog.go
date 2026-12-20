@@ -235,11 +235,21 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 			if definedNames[def.Name] {
 				return nil, fmt.Errorf("duplicate catalog definition %q", def.Name)
 			}
-			definedNames[def.Name] = true
-			m, ok := man.Entries[def.Name]
+			manifestKey := def.Name
+			qualifiedKey := def.ClassName + ":" + def.Name
+			m, ok := man.Entries[manifestKey]
+			if !ok && def.Kind == luacats.DefMethod {
+				if qm, qok := man.Entries[qualifiedKey]; qok {
+					m, ok, manifestKey = qm, true, qualifiedKey
+				}
+			}
 			if !ok {
 				return nil, fmt.Errorf("catalog definition %q has no manifest entry", def.Name)
 			}
+			if manifestKey != def.Name {
+				definedNames[manifestKey] = true
+			}
+			definedNames[def.Name] = true
 			if def.Kind == luacats.DefMethod {
 				if def.ClassName != "string" {
 					return nil, fmt.Errorf("catalog method %q: only string methods are supported", def.Name)
@@ -255,6 +265,11 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 				entry.StringMethod = true
 				entry.Receiver = "string"
 				cat.StringMethods[def.Name] = entry
+				if manifestKey != def.Name {
+					// Account for the qualified manifest key whose entry is stored
+					// under the canonical method name in StringMethods.
+					definedNames[manifestKey] = true
+				}
 				continue
 			}
 			if m.StringMethod {
@@ -373,10 +388,10 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 	}
 
 	for name, m := range man.Entries {
-		if !definedNames[name] && !m.StringMethod {
+		if !definedNames[name] {
 			return nil, fmt.Errorf("manifest entry %q has no catalog definition", name)
 		}
-		if m.StringMethod && cat.StringMethods[name] == nil {
+		if m.StringMethod && cat.StringMethods[name] == nil && cat.StringMethods[strings.TrimPrefix(name, "string:")] == nil {
 			return nil, fmt.Errorf("manifest entry %q marks stringMethod but no string method definition exists", name)
 		}
 	}
@@ -674,6 +689,11 @@ func validateEntry(cat *Catalog, e *Entry) error {
 	if e.Kind != KindMethod && e.StringMethod {
 		return fmt.Errorf("stringMethod marker is only valid on method entries")
 	}
+	if e.Kind == KindClass && e.ClassParent != "" {
+		if err := validateNamedType(cat, e.ClassParent); err != nil {
+			return fmt.Errorf("class parent: %w", err)
+		}
+	}
 	if e.Kind == KindAlias {
 		if e.AliasType == nil {
 			return fmt.Errorf("alias missing type")
@@ -729,16 +749,22 @@ func validateTypeRefs(cat *Catalog, expr *luacats.TypeExpr) error {
 		return nil
 	}
 	for _, name := range expr.NamedTypes() {
-		if luacats.IsPrimitiveType(name) {
-			continue
+		if err := validateNamedType(cat, name); err != nil {
+			return err
 		}
-		if entry, ok := cat.Symbols[name]; ok &&
-			(entry.Kind == KindAlias || entry.Kind == KindClass || entry.Kind == KindEnum) {
-			continue
-		}
-		return fmt.Errorf("unresolved type reference %q", name)
 	}
 	return nil
+}
+
+func validateNamedType(cat *Catalog, name string) error {
+	if luacats.IsPrimitiveType(name) {
+		return nil
+	}
+	if entry, ok := cat.Symbols[name]; ok &&
+		(entry.Kind == KindAlias || entry.Kind == KindClass || entry.Kind == KindEnum) {
+		return nil
+	}
+	return fmt.Errorf("unresolved type reference %q", name)
 }
 
 // Lookup returns the catalog entry for the exact canonical name (case-sensitive

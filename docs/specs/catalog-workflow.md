@@ -32,15 +32,17 @@ and a validated JSON manifest:
   `string` type class.
 - `manifest.json` (`schemaVersion: 1`, `pico8Version: "0.2.7"`) has an
   `entries` map keyed by canonical symbol name (case-sensitive; original
-  lowercase names canonical; declared methods use qualified names). Each entry
+  lowercase names canonical; string-method entries use the method name, with
+  `Class:method` accepted for `function Class:method` declarations). Each entry
   has required `category` and `manualURL` (absolute manual URL with section
   anchor such as `#SPR`), plus optional `callback`, `variadicReturns`,
   `stringMethod`, `deprecated`, `notes`, and `examples` (array of Phase 1-valid
   Lua source snippets).
 
 Every catalog definition has exactly one manifest entry and every manifest
-entry has a matching definition (except string-method manifest keys must match
-fields on the `string` class). Categories are `system`, `graphics`, `tables`,
+entry has a matching definition (string-method manifests must carry
+`stringMethod: true` and correspond to a `string`-class field or method
+declaration). Categories are `system`, `graphics`, `tables`,
 `input`, `audio`, `map`, `memory`, `math`, `menu`, `strings`, `cartdata`,
 `gpio`, `lua`, `callbacks`, and `types`.
 
