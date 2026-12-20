@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "completions": [
+    {
+      "file": "main.lua",
+      "line": 7,
+      "character": 4,
+      "items": [
+        {
+          "label": "i",
+          "kind": "variable",
+          "sortPrefix": "1:",
+          "detailContains": "loop variable"
+        },
+        {
+          "label": "inner",
+          "kind": "variable",
+          "sortPrefix": "1:",
+          "detailContains": "local"
+        },
+        {
+          "label": "forward",
+          "kind": "function",
+          "sortPrefix": "3:",
+          "detailContains": "forward()"
+        }
+      ]
+    }
+  ],
+  "hovers": [
+    {
+      "file": "main.lua",
+      "line": 24,
+      "character": 12,
+      "contains": [
+        "function t:method(self, x)",
+        "Method"
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 14,
+      "character": 2,
+      "contains": [
+        "function forward()"
+      ]
+    }
+  ],
+  "definitions": [
+    {
+      "file": "main.lua",
+      "line": 18,
+      "character": 16,
+      "locations": [
+        {
+          "file": "main.lua",
+          "start": 285,
+          "end": 291
+        }
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 14,
+      "character": 2,
+      "locations": [
+        {
+          "file": "main.lua",
+          "start": 267,
+          "end": 274
+        }
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 11,
+      "character": 11,
+      "locations": [
+        {
+          "file": "main.lua",
+          "start": 193,
+          "end": 201
+        }
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 12,
+      "character": 12,
+      "locations": [
+        {
+          "file": "main.lua",
+          "start": 50,
+          "end": 56
+        }
+      ]
+    }
+  ],
+  "documentSymbols": [
+    {
+      "file": "main.lua",
+      "tree": [
+        {
+          "name": "top",
+          "kind": "variable",
+          "detail": "local"
+        },
+        {
+          "name": "outer",
+          "kind": "function",
+          "detail": "outer(param)"
+        },
+        {
+          "name": "forward",
+          "kind": "function",
+          "detail": "forward()",
+          "children": [
+            {
+              "name": "child",
+              "kind": "function",
+              "detail": "child()"
+            }
+          ]
+        },
+        {
+          "name": "t",
+          "kind": "variable",
+          "detail": "local",
+          "children": [
+            {
+              "name": "lit",
+              "kind": "field",
+              "detail": "field"
+            },
+            {
+              "name": "assigned",
+              "kind": "field",
+              "detail": "field"
+            },
+            {
+              "name": "method",
+              "kind": "method",
+              "detail": "method(self, x)"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

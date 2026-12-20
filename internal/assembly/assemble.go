@@ -454,27 +454,12 @@ func (b *builder) processDirective(site DirectiveSite, lineSpan, filenameSpan so
 		}
 	}
 	if target.isP8 {
-		before := len(b.includes)
-		b.includeP8(site, lineSpan, target, targetPath, uri, label, data)
-		if len(b.includes) == before {
-			model := cart.Parse(data)
-			info := IncludeInfo{DirectiveSpan: lineSpan, FilenameSpan: filenameSpan, TargetURI: uri}
-			if model.HasLua() {
-				idx := 0
-				if target.hasTab {
-					if n, err := strconv.Atoi(target.tabSuffix); err == nil {
-						idx = n
-					}
-				}
-				if idx >= 0 && idx < len(model.Tabs) {
-					info.TargetSpan = model.Tabs[idx].AnchorSpan
-					info.HasTarget = true
-				} else if len(model.CodeRegions) > 0 {
-					info.TargetSpan = model.CodeRegions[0].DelimiterSpan
-					info.HasTarget = true
-				}
-			}
-			b.includes = append(b.includes, info)
+		ok, targetSpan, hasTarget := b.includeP8(site, lineSpan, target, targetPath, uri, label, data)
+		if ok {
+			b.includes = append(b.includes, IncludeInfo{
+				DirectiveSpan: lineSpan, FilenameSpan: filenameSpan,
+				TargetURI: uri, TargetSpan: targetSpan, HasTarget: hasTarget,
+			})
 		}
 		return
 	}
@@ -509,7 +494,7 @@ func (b *builder) includePlain(site DirectiveSite, lineSpan source.Span, targetP
 	b.appendSynthetic(2, key)
 }
 
-func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target includeTarget, targetPath, uri, label string, data []byte) {
+func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target includeTarget, targetPath, uri, label string, data []byte) (bool, source.Span, bool) {
 	model := cart.Parse(data)
 	var chunks []rawChunk
 	for _, r := range model.CodeRegions {
@@ -579,7 +564,7 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 			b.addDiagnostic("include-invalid-tab", source.SeverityError, b.root.URI, lineSpan,
 				"Invalid tab index '%s' for include '%s'", target.tabSuffix, site.Filename)
 			// Failed .p8 include removes the directive line without synthetic wrappers.
-			return
+			return false, source.Span{}, false
 		}
 	} else {
 		// All tabs mode: strip marker lines and the newline immediately before
@@ -602,7 +587,9 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 	// Contributor anchor: selected tab start or first __lua__ delimiter line.
 	anchor := source.Span{}
 	anchorURI := uri
+	hasTarget := false
 	if model.HasLua() {
+		hasTarget = true
 		if sel.tab >= 0 && sel.tab < len(model.Tabs) {
 			anchor = model.Tabs[sel.tab].AnchorSpan
 		} else if len(model.Tabs) > 0 {
@@ -652,4 +639,5 @@ func (b *builder) includeP8(site DirectiveSite, lineSpan source.Span, target inc
 		}
 	}
 	b.appendMapped(sel.data, sel.origins, SegmentIncludedCode, uri, key)
+	return true, anchor, hasTarget
 }

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "api-callbacks",
+  "description": "Headless PICO-8 0.2.7 probe confirming _init, _update, and _draw callback invocation names.",
+  "tags": [
+    "quirks",
+    "phase3",
+    "api-probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "rawOutput": "RUNNING: main.p8\nCBINIT\nCBUPDATE\nCBDRAW"
+  },
+  "notes": "Captured with official desktop PICO-8 0.2.7 linux-amd64 in headless mode: pico8 -home <temp> -x main.p8. stop() is called from _draw after all three callbacks print."
+}

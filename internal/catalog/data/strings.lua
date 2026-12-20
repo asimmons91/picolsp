@@ -21,11 +21,11 @@ function tonum(val, format_flags) end
 function chr(val, ...) end
 
 --- Return one or more character codes from a string starting at an optional
---- index.
----@param str string Source string.
+--- index, or nil when the index is out of range.
+---@param str string Source string (non-string values are coerced via tostr).
 ---@param index? number 1-based character index.
 ---@param num_results? number Number of results to return.
----@return number Character code; repeated num_results times when requested.
+---@return number|nil Character code; repeated num_results times when requested, or nil out of range.
 function ord(str, index, num_results) end
 
 --- Extract a substring between two include positions, or one character when

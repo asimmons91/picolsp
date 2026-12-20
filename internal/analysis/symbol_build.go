@@ -51,6 +51,14 @@ func buildSymbolIndex(u *Unit) *SymbolIndex {
 		}
 		return a.Kind < c.Kind
 	})
+	b.idx.refPrefixMaxEnd = make([]int, len(b.idx.Refs))
+	maxEnd := 0
+	for i, r := range b.idx.Refs {
+		if r.FlatSpan.End > maxEnd {
+			maxEnd = r.FlatSpan.End
+		}
+		b.idx.refPrefixMaxEnd[i] = maxEnd
+	}
 	return b.idx
 }
 
@@ -117,13 +125,15 @@ func (b *builder) processDocBlock(doc *luacats.DocBlock) {
 		switch tag.Name {
 		case "class":
 			if ann, err := luacats.ParseClassTag(tag); err == nil && ann.Parent != "" {
-				start := tag.ArgsOffset
-				if idx := strings.Index(tag.Args, ann.Parent); idx >= 0 {
-					start += idx
-					b.pending = append(b.pending, pendingRef{
-						kind: pType, flatSpan: source.Span{Start: start, End: start + len(ann.Parent)},
-						name: ann.Parent, inDoc: true,
-					})
+				if colon := strings.Index(tag.Args, ":"); colon >= 0 {
+					rest := tag.Args[colon+1:]
+					if idx := strings.Index(rest, ann.Parent); idx >= 0 {
+						start := tag.ArgsOffset + colon + 1 + idx
+						b.pending = append(b.pending, pendingRef{
+							kind: pType, flatSpan: source.Span{Start: start, End: start + len(ann.Parent)},
+							name: ann.Parent, inDoc: true,
+						})
+					}
 				}
 			}
 		case "alias":
@@ -204,6 +214,13 @@ func (b *builder) processTypeDeclaration(doc *luacats.DocBlock, tag luacats.DocT
 		if bind.Doc == nil {
 			bind.Doc = doc
 		}
+		if bind.Outline == nil {
+			bind.Outline = &OutlineDecl{Kind: tagKind, FullSpan: blockSpan, SelectionSpan: nameSpan, AllowTopLevel: true}
+		} else if bind.Outline.SelectionSpan != nameSpan {
+			bind.ExtraDecls = append(bind.ExtraDecls, &OutlineDecl{
+				Kind: tagKind, FullSpan: blockSpan, SelectionSpan: nameSpan, AllowTopLevel: true,
+			})
+		}
 	}
 	// Fields belong to class/enum type bindings.
 	for _, ft := range doc.TagsNamed("field") {
@@ -231,7 +248,7 @@ func (b *builder) processTypeDeclaration(doc *luacats.DocBlock, tag luacats.DocT
 					member.Outline.Kind = "field"
 				}
 			}
-			if ann.Description != "" && member.TypeAnnotation == "" {
+			if member.TypeAnnotation == "" {
 				member.TypeAnnotation = ann.TypeText
 			}
 			if typeIsString(ann.Type) {
@@ -552,39 +569,92 @@ func (b *builder) resolveLocal(scope *Scope, name string, offset int) *Binding {
 	return nil
 }
 
-func (b *builder) scopeAtOffset(offset int) *Scope {
-	scope := b.idx.RootScope
-	if scope == nil {
-		return nil
-	}
-	for {
-		var next *Scope
-		for _, child := range scope.Children {
-			if offset >= child.Span.Start && offset <= child.Span.End {
-				if next == nil || child.Depth > next.Depth ||
-					(child.Depth == next.Depth && child.Span.Len() < next.Span.Len()) {
-					next = child
-				}
-			}
+func (b *builder) prevSignificantTokenBefore(offset int) (int, bool) {
+	for i := len(b.tree.Tokens) - 1; i >= 0; i-- {
+		tok := b.tree.Tokens[i]
+		if tok.Span.Start >= offset {
+			continue
 		}
-		if next == nil {
-			return scope
+		if tok.Kind.IsTrivia() {
+			continue
 		}
-		scope = next
+		return i, true
 	}
+	return -1, false
+}
+
+func (b *builder) nextSignificantTokenAtOrAfter(offset int) (int, bool) {
+	for i, tok := range b.tree.Tokens {
+		if tok.Span.Start < offset {
+			continue
+		}
+		if tok.Kind.IsTrivia() {
+			continue
+		}
+		return i, true
+	}
+	return -1, false
+}
+
+// blockInteriorSpan computes the lexical scope span for a block inside a
+// control-flow or function statement, including leading/trailing blank or
+// whitespace lines up to the enclosing header and delimiter tokens.
+func (b *builder) blockInteriorSpan(block, stmt *parser.Node) source.Span {
+	if stmt == nil {
+		if block == nil {
+			return source.Span{}
+		}
+		return block.Span
+	}
+	fallback := stmt.Span
+	if block == nil {
+		return fallback
+	}
+	firstIdx := b.firstTokenIdx(block)
+	searchBefore := block.Span.Start
+	if firstIdx >= 0 {
+		searchBefore = b.token(firstIdx).Span.Start
+	}
+	start := fallback.Start
+	if prevIdx, ok := b.prevSignificantTokenBefore(searchBefore); ok {
+		prev := b.token(prevIdx)
+		if prev.Span.Start >= fallback.Start && prev.Span.End <= fallback.End {
+			start = prev.Span.End
+		}
+	}
+	searchAfter := block.Span.End
+	if searchAfter < block.Span.Start {
+		searchAfter = block.Span.Start
+	}
+	if block.Span.Start == block.Span.End && firstIdx < 0 {
+		searchAfter = start
+	}
+	end := len(b.flat) + 1
+	if nextIdx, ok := b.nextSignificantTokenAtOrAfter(searchAfter); ok {
+		next := b.token(nextIdx)
+		if next.Span.Start <= fallback.End {
+			end = next.Span.Start
+		}
+	}
+	if start > end {
+		start = end
+	}
+	return source.Span{Start: start, End: end}
 }
 
 func (b *builder) funcScope(span source.Span, parent *Scope, target *Binding, params *parser.Node, paramsList []paramDecl) *Scope {
-	if span.End < span.Start || span.Start == span.End {
-		if target != nil && target.Owner != nil {
-			span = target.FullSpan
-		}
+	if span.End < span.Start {
+		span.End = span.Start
+	}
+	if span.Start == span.End && target != nil && target.Owner != nil {
+		span = target.FullSpan
 	}
 	scope := b.addScope(parent, span)
 	scope.Span = span
 	if target != nil {
 		target.IsFunction = true
 		target.Params = nil
+		target.Vararg = false
 		if target.IsMethod {
 			// Implicit self parameter.
 			selfSpan := target.NameSpan
@@ -662,12 +732,8 @@ func (b *builder) buildBlock(block *parser.Node, scope *Scope, currentFunc *Bind
 	}
 }
 
-func (b *builder) childScope(block *parser.Node, parent *Scope, fallback source.Span) *Scope {
-	span := fallback
-	if block != nil && (block.Span.Start != 0 || block.Span.End != 0) {
-		span = block.Span
-	}
-	return b.addScope(parent, span)
+func (b *builder) childScope(block *parser.Node, parent *Scope, stmt *parser.Node) *Scope {
+	return b.addScope(parent, b.blockInteriorSpan(block, stmt))
 }
 
 func (b *builder) buildStmt(stmt *parser.Node, scope *Scope, currentFunc *Binding) {
@@ -702,7 +768,7 @@ func (b *builder) buildStmt(stmt *parser.Node, scope *Scope, currentFunc *Bindin
 	case parser.NodeDoStmt:
 		for _, child := range stmt.Children() {
 			if child.Kind == parser.NodeBlock {
-				cs := b.childScope(child, scope, stmt.Span)
+				cs := b.childScope(child, scope, stmt)
 				b.buildBlock(child, cs, currentFunc)
 			}
 		}
@@ -724,7 +790,7 @@ func (b *builder) walkErrorExprs(n *parser.Node, scope *Scope, currentFunc *Bind
 		if isExprNode(child.Kind) {
 			b.evalExpr(child, scope, currentFunc)
 		} else if child.Kind == parser.NodeBlock {
-			cs := b.childScope(child, scope, n.Span)
+			cs := b.childScope(child, scope, n)
 			b.buildBlock(child, cs, currentFunc)
 		} else {
 			b.walkErrorExprs(child, scope, currentFunc)
@@ -773,7 +839,7 @@ func (b *builder) buildLocalDecl(stmt *parser.Node, scope *Scope, currentFunc *B
 		}
 		bind := b.newBinding(scope, BindLocal, tok.Text, tok.Span, stmt.Span)
 		bind.IsLocal = true
-		bind.VisibleFrom = stmt.Span.End + 1
+		bind.VisibleFrom = stmt.Span.End
 		b.pending = append(b.pending, pendingRef{
 			kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: bind,
 		})
@@ -791,11 +857,7 @@ func (b *builder) buildLocalDecl(stmt *parser.Node, scope *Scope, currentFunc *B
 		b.evalAssignedValue(r, target, scope, currentFunc)
 	}
 	for i, bind := range bindings {
-		if i < len(rhs) && isStringLiteralNode(rhs[i]) {
-			bind.StringValue = true
-		} else {
-			bind.StringValue = false
-		}
+		bind.setStringAt(stmt.Span.End, i < len(rhs) && isStringLiteralNode(rhs[i]))
 	}
 }
 
@@ -845,7 +907,7 @@ func (b *builder) buildLocalFunction(stmt *parser.Node, scope *Scope, currentFun
 		}
 	}
 	paramsList := b.paramDecls(paramsNode)
-	fscope := b.funcScope(functionScopeSpan(body, stmt.Span), scope, bind, paramsNode, paramsList)
+	fscope := b.funcScope(b.blockInteriorSpan(body, stmt), scope, bind, paramsNode, paramsList)
 	bind.DeclSnippet = "local function " + bind.Name + "(" + paramDisplay(bind.Params, bind.Vararg) + ")"
 	b.buildBlock(body, fscope, bind)
 }
@@ -871,28 +933,6 @@ func (b *builder) paramDecls(paramsNode *parser.Node) []paramDecl {
 		}
 	}
 	return out
-}
-
-func functionBodySpan(body *parser.Node, fallback source.Span) source.Span {
-	if body != nil && (body.Span.Start != 0 || body.Span.End != 0) {
-		return body.Span
-	}
-	return fallback
-}
-
-func functionScopeSpan(body *parser.Node, stmtSpan source.Span) source.Span {
-	start := stmtSpan.Start
-	end := stmtSpan.End
-	if body != nil && (body.Span.Start != 0 || body.Span.End != 0) {
-		start = body.Span.Start
-		if body.Span.End > end {
-			end = body.Span.End
-		}
-	}
-	if start > end {
-		start = end
-	}
-	return source.Span{Start: start, End: end}
 }
 
 func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc *Binding) {
@@ -968,8 +1008,12 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 			base = b.ensureGlobalForMemberBase(baseTok.Text, baseTok.Span)
 		}
 		if base == nil {
-			// Still walk the body for references.
-			fscope := b.addScope(scope, functionBodySpan(body, stmt.Span))
+			// Catalog built-ins cannot own static members, but the declaration
+			// body still has lexical parameters and the base token is a reference.
+			b.pending = append(b.pending, pendingRef{
+				kind: pName, flatSpan: baseTok.Span, name: baseTok.Text, scope: scope, atOffset: baseTok.Span.Start,
+			})
+			fscope := b.funcScope(b.blockInteriorSpan(body, stmt), scope, nil, paramsNode, paramsList)
 			b.buildBlock(body, fscope, currentFunc)
 			return
 		}
@@ -1006,16 +1050,19 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 					if isMethod {
 						member.Kind = BindMethod
 						member.IsMethod = true
-					} else if member.Kind != BindMethod {
+					} else {
 						member.Kind = BindFunction
+						member.IsMethod = false
 					}
 					member.IsFunction = true
 					if member.Doc == nil {
 						member.Doc = doc
 					}
-					if member.Outline != nil && currentFunc != nil && currentFunc.Outline != nil {
-						member.Outline.ParentFunc = currentFunc
-						member.Outline.ParentOwner = nil
+					if currentFunc != nil && currentFunc.Outline != nil {
+						if member.Outline != nil {
+							member.Outline.ParentFunc = currentFunc
+							member.Outline.ParentOwner = nil
+						}
 					}
 					b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: member})
 				}
@@ -1026,7 +1073,7 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 		}
 	}
 	if target == nil {
-		fscope := b.addScope(scope, functionScopeSpan(body, stmt.Span))
+		fscope := b.funcScope(b.blockInteriorSpan(body, stmt), scope, nil, paramsNode, paramsList)
 		b.buildBlock(body, fscope, currentFunc)
 		return
 	}
@@ -1034,31 +1081,37 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 	if isMethod {
 		target.Kind = BindMethod
 		target.IsMethod = true
+	} else if len(chain) == 1 {
+		target.Kind = BindFunction
+		target.IsMethod = false
 	}
 	if target.Doc == nil {
 		target.Doc = doc
 	}
 	b.applyDoc(target, doc)
-	if target.Outline == nil {
-		full := stmt.Span
-		target.Outline = &OutlineDecl{
-			FullSpan: full, SelectionSpan: target.NameSpan,
-			ParentFunc: currentFunc, AllowTopLevel: currentFunc == nil,
+	parentFunc := currentFunc
+	allowTop := currentFunc == nil
+	if currentFunc != nil && currentFunc.Outline == nil {
+		parentFunc = nil
+		allowTop = true
+	}
+	declSelection := target.NameSpan
+	if len(chain) > 0 {
+		declSelection = b.token(chain[len(chain)-1].nameTok).Span
+	}
+	decl := &OutlineDecl{
+		FullSpan: stmt.Span, SelectionSpan: declSelection,
+		ParentFunc: parentFunc, AllowTopLevel: allowTop,
+	}
+	b.addExtraOutline(target, decl)
+	if len(chain) == 1 {
+		tok := b.token(chain[0].nameTok)
+		if target.NameSpan.Start == target.NameSpan.End {
+			target.NameSpan = tok.Span
 		}
-		if currentFunc != nil && currentFunc.Outline != nil {
-			target.Outline.ParentFunc = currentFunc
-			target.Outline.AllowTopLevel = false
-		}
 	}
-	if target.IsLocal || target.IsGlobal {
-		target.DeclSnippet = "function " + chainName(b, chain) + "(" + paramDisplay(nil, false) + ")"
-	}
-	fscope := b.funcScope(functionScopeSpan(body, stmt.Span), scope, target, paramsNode, paramsList)
-	if target.IsMethod {
-		target.DeclSnippet = "function " + chainName(b, chain) + "(" + paramDisplay(target.Params, target.Vararg) + ")"
-	} else {
-		target.DeclSnippet = "function " + chainName(b, chain) + "(" + paramDisplay(target.Params, target.Vararg) + ")"
-	}
+	fscope := b.funcScope(b.blockInteriorSpan(body, stmt), scope, target, paramsNode, paramsList)
+	target.DeclSnippet = "function " + chainName(b, chain) + "(" + paramDisplay(target.Params, target.Vararg) + ")"
 	b.buildBlock(body, fscope, target)
 }
 
@@ -1105,12 +1158,12 @@ func (b *builder) buildAssign(stmt *parser.Node, scope *Scope, currentFunc *Bind
 		}
 		b.evalAssignedValue(r, bind, scope, currentFunc)
 		if bind != nil {
-			bind.StringValue = isStringLiteralNode(r)
+			bind.setStringAt(stmt.Span.End, isStringLiteralNode(r))
 		}
 	}
 	for i := len(rhs); i < len(targetBindings); i++ {
 		if targetBindings[i] != nil {
-			targetBindings[i].StringValue = false
+			targetBindings[i].setStringAt(stmt.Span.End, false)
 		}
 	}
 }
@@ -1131,7 +1184,7 @@ func (b *builder) buildCompoundAssign(stmt *parser.Node, scope *Scope, currentFu
 		b.evalExpr(rhs, scope, currentFunc)
 	}
 	if bind != nil {
-		bind.StringValue = false
+		bind.setStringAt(stmt.Span.End, false)
 	}
 }
 
@@ -1162,8 +1215,8 @@ func (b *builder) assignTarget(target *parser.Node, stmt *parser.Node, scope *Sc
 			if bind.NameSpan.Start == bind.NameSpan.End {
 				bind.NameSpan = tok.Span
 			}
-			if bind.Outline == nil && currentFunc == nil && !docDeclaresType(doc, bind.Name) {
-				bind.Outline = &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true}
+			if currentFunc == nil && !docDeclaresType(doc, bind.Name) {
+				b.addExtraOutline(bind, &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true})
 			}
 		}
 		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: bind})
@@ -1301,7 +1354,9 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 		base = b.ensureGlobalForMemberBase(baseTok.Text, baseTok.Span)
 	}
 	if base == nil {
-		// Evaluate dynamic keys and values for references.
+		b.pending = append(b.pending, pendingRef{
+			kind: pName, flatSpan: baseTok.Span, name: baseTok.Text, scope: scope, atOffset: baseTok.Span.Start,
+		})
 		for _, seg := range segs {
 			if seg.dynamic && seg.node != nil {
 				b.evalExpr(seg.node, scope, currentFunc)
@@ -1324,8 +1379,11 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 			if seg.node != nil {
 				b.evalExpr(seg.node, scope, currentFunc)
 			}
-			// Evaluate any subsequent static key expressions (none) and stop.
-			return nil
+			owner = nil
+			continue
+		}
+		if owner == nil {
+			continue
 		}
 		if seg.name == "" {
 			return nil
@@ -1483,7 +1541,7 @@ func (b *builder) evalTableExpr(expr *parser.Node, scope *Scope, currentFunc *Bi
 		if valueNode != nil {
 			if member != nil {
 				b.evalAssignedValue(valueNode, member, scope, currentFunc)
-				member.StringValue = isStringLiteralNode(valueNode)
+				member.setStringAt(field.Span.End, isStringLiteralNode(valueNode))
 			} else {
 				b.evalAssignedValue(valueNode, nil, scope, currentFunc)
 			}
@@ -1505,12 +1563,11 @@ func (b *builder) evalFunctionExpr(expr *parser.Node, scope *Scope, currentFunc 
 	}
 	if target != nil {
 		target.IsFunction = true
-		if target.Kind != BindMethod && target.Kind != BindFunction {
-			target.Kind = BindFunction
-		}
+		target.Kind = BindFunction
+		target.IsMethod = false
 	}
 	paramsList := b.paramDecls(paramsNode)
-	fscope := b.funcScope(functionScopeSpan(body, expr.Span), scope, target, paramsNode, paramsList)
+	fscope := b.funcScope(b.blockInteriorSpan(body, expr), scope, target, paramsNode, paramsList)
 	if target != nil && target.DeclSnippet == "" {
 		target.DeclSnippet = target.Name + "(" + paramDisplay(target.Params, target.Vararg) + ")"
 	}
@@ -1645,7 +1702,7 @@ func (b *builder) buildIf(stmt *parser.Node, scope *Scope, currentFunc *Binding)
 		if part.Node != nil {
 			switch part.Node.Kind {
 			case parser.NodeBlock:
-				cs := b.childScope(part.Node, scope, stmt.Span)
+				cs := b.childScope(part.Node, scope, stmt)
 				b.buildBlock(part.Node, cs, currentFunc)
 			default:
 				b.evalExpr(part.Node, scope, currentFunc)
@@ -1660,7 +1717,7 @@ func (b *builder) buildWhile(stmt *parser.Node, scope *Scope, currentFunc *Bindi
 			continue
 		}
 		if part.Node.Kind == parser.NodeBlock {
-			cs := b.childScope(part.Node, scope, stmt.Span)
+			cs := b.childScope(part.Node, scope, stmt)
 			b.buildBlock(part.Node, cs, currentFunc)
 		} else {
 			b.evalExpr(part.Node, scope, currentFunc)
@@ -1705,10 +1762,7 @@ func (b *builder) buildNumericFor(stmt *parser.Node, scope *Scope, currentFunc *
 		}
 		_ = seenDo
 	}
-	loopScope := b.addScope(scope, functionBodySpan(body, stmt.Span))
-	if body != nil {
-		loopScope.Span = body.Span
-	}
+	loopScope := b.addScope(scope, b.blockInteriorSpan(body, stmt))
 	if varTokIdx >= 0 {
 		tok := b.token(varTokIdx)
 		if tok.Kind == lexer.TokenIdentifier {
@@ -1759,10 +1813,7 @@ func (b *builder) buildGenericFor(stmt *parser.Node, scope *Scope, currentFunc *
 	for _, e := range exprs {
 		b.evalExpr(e, scope, currentFunc)
 	}
-	loopScope := b.addScope(scope, functionBodySpan(body, stmt.Span))
-	if body != nil {
-		loopScope.Span = body.Span
-	}
+	loopScope := b.addScope(scope, b.blockInteriorSpan(body, stmt))
 	for _, vIdx := range vars {
 		tok := b.token(vIdx)
 		if tok.Kind == lexer.TokenIdentifier {
@@ -1776,7 +1827,6 @@ func (b *builder) buildGenericFor(stmt *parser.Node, scope *Scope, currentFunc *
 }
 
 func (b *builder) buildRepeat(stmt *parser.Node, scope *Scope, currentFunc *Binding) {
-	repeatScope := b.addScope(scope, stmt.Span)
 	var body, cond *parser.Node
 	seenUntil := false
 	for _, part := range stmt.Parts {
@@ -1795,6 +1845,14 @@ func (b *builder) buildRepeat(stmt *parser.Node, scope *Scope, currentFunc *Bind
 			}
 		}
 	}
+	scopeSpan := b.blockInteriorSpan(body, stmt)
+	if cond != nil && cond.Span.End > scopeSpan.End {
+		scopeSpan.End = cond.Span.End
+	}
+	if stmt.Span.End > scopeSpan.End {
+		scopeSpan.End = stmt.Span.End
+	}
+	repeatScope := b.addScope(scope, scopeSpan)
 	b.buildBlock(body, repeatScope, currentFunc)
 	if cond != nil {
 		b.evalExpr(cond, repeatScope, currentFunc)
@@ -1903,7 +1961,7 @@ func (b *builder) resolveReceiver(node *parser.Node, scope *Scope, atOffset int)
 		if bind == nil {
 			return nil, false, false
 		}
-		if bind.StringValue || bind.StringAnnotated {
+		if bind.isStringAt(tok.Span.Start) {
 			return bind, true, true
 		}
 		return bind, false, true
@@ -1939,7 +1997,7 @@ func (b *builder) resolveReceiver(node *parser.Node, scope *Scope, atOffset int)
 		if member == nil {
 			return nil, false, false
 		}
-		if member.StringValue || member.StringAnnotated {
+		if member.isStringAt(atOffset) {
 			return member, true, true
 		}
 		return member, false, true
@@ -1960,7 +2018,7 @@ func (b *builder) resolveReceiver(node *parser.Node, scope *Scope, atOffset int)
 		if member == nil {
 			return nil, false, false
 		}
-		if member.StringValue || member.StringAnnotated {
+		if member.isStringAt(atOffset) {
 			return member, true, true
 		}
 		return member, false, true
@@ -1972,86 +2030,38 @@ func (b *builder) resolveReceiver(node *parser.Node, scope *Scope, atOffset int)
 // --- outline construction ---
 
 func (b *builder) buildOutline() {
-	type nodePair struct {
-		bind *Binding
-		sym  *OutlineSymbol
-	}
-	var all []nodePair
+	var all []*OutlineSymbol
 	for _, bind := range b.idx.Bindings {
-		if bind.Outline == nil {
-			continue
+		var decls []*OutlineDecl
+		if bind.Outline != nil {
+			decls = append(decls, bind.Outline)
 		}
-		sym := b.outlineForBinding(bind)
-		all = append(all, nodePair{bind: bind, sym: sym})
-	}
-	symByBind := map[*Binding]*OutlineSymbol{}
-	for _, p := range all {
-		symByBind[p.bind] = p.sym
-	}
-	var roots []*OutlineSymbol
-	for _, p := range all {
-		bind := p.bind
-		decl := bind.Outline
-		var parent *OutlineSymbol
-		if decl.ParentOwner != nil {
-			parent = symByBind[decl.ParentOwner]
-		}
-		if parent == nil && decl.ParentFunc != nil {
-			parent = symByBind[decl.ParentFunc]
-		}
-		if parent != nil && parent != p.sym {
-			parent.Children = append(parent.Children, p.sym)
-			continue
-		}
-		if decl.AllowTopLevel || decl.Kind == "class" || decl.Kind == "type" || decl.Kind == "enum" {
-			roots = append(roots, p.sym)
+		decls = append(decls, bind.ExtraDecls...)
+		for _, decl := range decls {
+			if decl == nil {
+				continue
+			}
+			all = append(all, b.outlineForBindingDecl(bind, decl))
 		}
 	}
-	b.sortOutline(roots)
-	for _, r := range roots {
-		expandOutlineRanges(r)
-	}
-	b.idx.Outline = roots
-}
-
-func expandOutlineRanges(sym *OutlineSymbol) {
-	if sym == nil {
-		return
-	}
-	for _, child := range sym.Children {
-		expandOutlineRanges(child)
-		if child.URI != sym.URI {
-			continue
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].FlatStart != all[j].FlatStart {
+			return all[i].FlatStart < all[j].FlatStart
 		}
-		if child.FullSpan.Start < sym.FullSpan.Start {
-			sym.FullSpan.Start = child.FullSpan.Start
+		if all[i].Order != all[j].Order {
+			return all[i].Order < all[j].Order
 		}
-		if child.FullSpan.End > sym.FullSpan.End {
-			sym.FullSpan.End = child.FullSpan.End
-		}
-	}
-}
-
-func (b *builder) sortOutline(nodes []*OutlineSymbol) {
-	sort.SliceStable(nodes, func(i, j int) bool {
-		if nodes[i].FlatStart != nodes[j].FlatStart {
-			return nodes[i].FlatStart < nodes[j].FlatStart
-		}
-		return nodes[i].Order < nodes[j].Order
+		return all[i].Name < all[j].Name
 	})
-	for _, n := range nodes {
-		b.sortOutline(n.Children)
-	}
+	b.idx.OutlineAll = all
 }
 
-func (b *builder) outlineForBinding(bind *Binding) *OutlineSymbol {
-	decl := bind.Outline
+func (b *builder) outlineForBindingDecl(bind *Binding, decl *OutlineDecl) *OutlineSymbol {
 	selLoc, ok := b.locForFlatSpan(decl.SelectionSpan)
 	if !ok {
 		selLoc, ok = b.locForFlatSpan(bind.NameSpan)
 	}
 	if !ok {
-		// Fall back to root origin with raw span.
 		selLoc = SourceLocation{URI: b.u.RootURI, Span: decl.SelectionSpan}
 	}
 	fullLoc, okFull := b.locForFlatSpan(decl.FullSpan)
@@ -2061,15 +2071,28 @@ func (b *builder) outlineForBinding(bind *Binding) *OutlineSymbol {
 	}
 	kind := decl.Kind
 	if kind == "" {
-		switch {
-		case bind.IsMethod:
-			kind = "method"
-		case bind.IsFunction:
-			kind = "function"
-		case bind.Kind == BindTableMember:
-			kind = "field"
-		default:
-			kind = "variable"
+		if bind.IsType {
+			switch bind.TypeTag {
+			case "class":
+				kind = "class"
+			case "enum":
+				kind = "enum"
+			case "alias":
+				kind = "type"
+			default:
+				kind = "type"
+			}
+		} else {
+			switch {
+			case bind.IsMethod:
+				kind = "method"
+			case bind.IsFunction:
+				kind = "function"
+			case bind.Kind == BindTableMember:
+				kind = "field"
+			default:
+				kind = "variable"
+			}
 		}
 	}
 	name := bind.Name
@@ -2078,10 +2101,15 @@ func (b *builder) outlineForBinding(bind *Binding) *OutlineSymbol {
 			name = bind.QualifiedName
 		}
 	}
+	parentBinding := decl.ParentOwner
+	if parentBinding == nil {
+		parentBinding = decl.ParentFunc
+	}
 	return &OutlineSymbol{
 		Name: name, Detail: b.bindingDetail(bind), Kind: kind,
 		URI: selLoc.URI, FullSpan: fullSpan, Selection: selLoc.Span,
-		FlatStart: decl.SelectionSpan.Start, Binding: bind, Order: bind.Order,
+		FlatStart: decl.SelectionSpan.Start, Binding: bind, Order: bind.Order + decl.SelectionSpan.Start,
+		ParentBinding: parentBinding,
 	}
 }
 

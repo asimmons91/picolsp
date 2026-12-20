@@ -431,7 +431,7 @@ Documentation comments (shared scanner):
   include-directive target metadata for include-filename definition.
 - **Open decisions resolved:**
   - Catalog content/coverage: full documented PICO-8 0.2.7 manual API
-    (121 manifest entries: 112 functions/callbacks including documented
+    (121 manifest entries: 112 global functions including documented
     `select`, 4 fixed callbacks, 4 `pico8.*` pseudo-enum aliases, and the
     non-runtime `string` type class); `testdata/catalog-coverage.txt` is the
     golden manual checklist (symbols plus stat codes/extcmd commands/buttons/
@@ -444,7 +444,8 @@ Documentation comments (shared scanner):
     `callback`, `variadicReturns`, `stringMethod`, `deprecated`, `notes`,
     `examples`.
   - Probe gates: `API-001`..`API-005` verified with real PICO-8 0.2.7
-    (`testdata/probes/api-0-2-7/`) and recorded in [quirks.md](quirks.md):
+    (`testdata/probes/{api-semantics,api-callbacks,api-callbacks-60,api-string-method-error}/`)
+    and recorded in [quirks.md](quirks.md):
     strings have no metatable/methods/no `string` global; callbacks fixed to
     `_init`/`_update`/`_update60`/`_draw`; optional forms/defaults and return
     arity observed (including `print`'s two numeric returns noted in manifest);
@@ -456,10 +457,12 @@ Documentation comments (shared scanner):
     `? print`); hover Markdown format with signature code block, kind/location,
     doc prose/tags; optional `#include` filename go-to-definition implemented.
 - **Fixtures/tests:** catalog loader/validation/coverage/example-parse tests;
-  `testdata/symbols/multi-tab/` and `testdata/symbols/signature-string/` golden
-  fixtures for completion ranks/kinds/replacement, hover Markdown snapshots,
-  signature help active signature/parameter, cross-file definitions
-  (`{file,start,end}`) and document-symbol trees; analysis unit tests for
+  `testdata/symbols/` golden fixtures (`multi-tab`, `signature-string`,
+  `scopes-shadowing`, `completion-contexts`) for completion
+  ranks/kinds/replacement, hover Markdown snapshots, signature help active
+  signature/parameter, cross-file definitions (`{file,start,end}`),
+  scope/shadowing/loop/repeat/outline behavior, suppression and case
+  sensitivity, and document-symbol trees; analysis unit tests for
   scopes/shadowing/forward globals/table members/string receivers/suppression/
   UTF-8 replacement; LSP integration tests for capabilities, multi-tab cart
   includes, hover precedence, unopened definition targets, `.p8:N` tab

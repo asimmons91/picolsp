@@ -126,8 +126,11 @@ a new release):
 
 ## 5. Probe records
 
-`testdata/probes/api-0-2-7/` records the Phase 3 headless probe script and
-captured output used for `API-001`..`API-005` (string methods/metatable,
-callbacks, optional forms/defaults, return arity/types, and stock Lua globals).
-Probe changes update `quirks.md`, manifest notes, catalog tests, and any
-affected catalog definition in the same change.
+Phase 3 probe fixtures live under `testdata/probes/` with conventional
+`main.lua`/`main.p8` entry points and `expected.rawOutput` captures:
+`api-semantics/` (string metatable/methods, stock Lua globals, optional
+forms/defaults, and return arity/types), `api-callbacks/` and
+`api-callbacks-60/` (callback invocation names), and
+`api-string-method-error/` (colon string-method runtime failure). Probe
+changes update `quirks.md`, manifest notes, catalog tests, and any affected
+catalog definition in the same change.

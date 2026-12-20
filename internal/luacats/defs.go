@@ -203,6 +203,7 @@ func parseDefinitionDeclaration(line string) (*funcDecl, bool, error) {
 			isMethod = true
 			className = strings.Join(nameParts, ".")
 			nameParts = []string{sig[i+1].Text}
+			i += 2
 			break
 		}
 		nameParts = append(nameParts, sig[i+1].Text)

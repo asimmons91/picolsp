@@ -54,6 +54,11 @@ type OutlineDecl struct {
 	AllowTopLevel bool
 }
 
+type stringState struct {
+	Offset   int
+	IsString bool
+}
+
 // Binding is one lexical/global/member/type symbol binding.
 type Binding struct {
 	ID              int
@@ -69,6 +74,7 @@ type Binding struct {
 	Builtin         *catalog.Entry
 	Owner           *Binding
 	Outline         *OutlineDecl
+	ExtraDecls      []*OutlineDecl
 	VisibleFrom     int
 	IsLocal         bool
 	IsGlobal        bool
@@ -81,9 +87,40 @@ type Binding struct {
 	TypeAnnotation  string
 	StringAnnotated bool
 	StringValue     bool
+	StringHistory   []stringState
 	ImplicitSelf    bool
 	DeclSnippet     string
+	DeclaredIn      string
 	Order           int
+}
+
+func (b *Binding) setStringAt(offset int, isString bool) {
+	if b == nil {
+		return
+	}
+	b.StringValue = isString
+	b.StringHistory = append(b.StringHistory, stringState{Offset: offset, IsString: isString})
+}
+
+func (b *Binding) isStringAt(offset int) bool {
+	if b == nil {
+		return false
+	}
+	if b.StringAnnotated {
+		return true
+	}
+	state := false
+	bestOffset := -1
+	for _, h := range b.StringHistory {
+		if h.Offset <= offset && h.Offset >= bestOffset {
+			bestOffset = h.Offset
+			state = h.IsString
+		}
+	}
+	if bestOffset >= 0 {
+		return state
+	}
+	return b.StringValue && len(b.StringHistory) == 0
 }
 
 // RefKind classifies a reference occurrence.
@@ -108,28 +145,32 @@ type Ref struct {
 
 // OutlineSymbol is one document-summary node in flat/origin coordinates.
 type OutlineSymbol struct {
-	Name      string
-	Detail    string
-	Kind      string // function, method, variable, field, class, type, enum, enum-member
-	URI       string
-	FullSpan  source.Span // origin
-	Selection source.Span // origin
-	FlatStart int
-	Children  []*OutlineSymbol
-	Binding   *Binding
-	Order     int
+	Name          string
+	Detail        string
+	Kind          string // function, method, variable, field, class, type, enum, enum-member
+	URI           string
+	FullSpan      source.Span // origin
+	Selection     source.Span // origin
+	FlatStart     int
+	Children      []*OutlineSymbol
+	Parent        *OutlineSymbol
+	ParentBinding *Binding
+	Binding       *Binding
+	Order         int
 }
 
 // SymbolIndex is the immutable symbol analysis over one Unit.
 type SymbolIndex struct {
-	Unit      *Unit
-	RootScope *Scope
-	Scopes    []*Scope
-	Globals   map[string]*Binding
-	Types     map[string]*Binding
-	Bindings  []*Binding
-	Refs      []Ref
-	Outline   []*OutlineSymbol
+	Unit            *Unit
+	RootScope       *Scope
+	Scopes          []*Scope
+	Globals         map[string]*Binding
+	Types           map[string]*Binding
+	Bindings        []*Binding
+	Refs            []Ref
+	Outline         []*OutlineSymbol
+	OutlineAll      []*OutlineSymbol
+	refPrefixMaxEnd []int
 }
 
 // CompletionItem is an LSP-neutral completion candidate.
@@ -299,6 +340,25 @@ func (b *builder) memberSetFor(bind *Binding) *MemberSet {
 	return bind.MemberSet
 }
 
+func (b *builder) addExtraOutline(bind *Binding, decl *OutlineDecl) {
+	if bind == nil || decl == nil {
+		return
+	}
+	if bind.Outline == nil {
+		bind.Outline = decl
+		return
+	}
+	if bind.Outline.SelectionSpan == decl.SelectionSpan && bind.Outline.FullSpan == decl.FullSpan {
+		return
+	}
+	for _, existing := range bind.ExtraDecls {
+		if existing.SelectionSpan == decl.SelectionSpan && existing.FullSpan == decl.FullSpan {
+			return
+		}
+	}
+	bind.ExtraDecls = append(bind.ExtraDecls, decl)
+}
+
 func (b *builder) ensureGlobal(name string) *Binding {
 	if bind, ok := b.idx.Globals[name]; ok {
 		return bind
@@ -344,8 +404,10 @@ func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan so
 		if existing.FullSpan.Start == existing.FullSpan.End && fullSpan.Start != fullSpan.End {
 			existing.FullSpan = fullSpan
 		}
-		if existing.Outline == nil && allowTop {
+		if existing.Outline == nil && (allowTop || owner.Outline != nil) {
 			existing.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: allowTop}
+		} else if existing.Outline != nil && nameSpan.Start != nameSpan.End && existing.Outline.SelectionSpan != nameSpan {
+			b.addExtraOutline(existing, &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: owner, AllowTopLevel: allowTop})
 		}
 		if existing.QualifiedName == "" {
 			existing.QualifiedName = qualifiedMemberName(owner, name)

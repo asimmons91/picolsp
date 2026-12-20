@@ -11,9 +11,12 @@ testdata/<category>/<slug>/
 
 - Categories: `counting/`, `carts/`, `parser/`, `includes/`, `quirks/`
   (raw loader/behavior probe carts), `symbols/` (Phase 3 golden completion/
-  hover/signature/definition/document-symbol fixtures with
-  `symbols.golden.json`), and `probes/` (Phase 3 `api-0-2-7/` headless API
-  semantics probe and captured output; later phases add more). Phase 1 flat
+  hover/signature/definition/document-symbol fixtures: `main.p8`/`main.lua`
+  plus `symbols.golden.json` with 0-based line/character queries), and
+  `probes/` (Phase 3 headless API probes with `main.lua`/`main.p8` plus
+  `meta.json` carrying captured `expected.rawOutput`; includes
+  `api-semantics`, callback invocation probes, and the string-method runtime
+  failure probe; later phases add more). Phase 1 flat
   counting/parser fixtures use `main.lua` plus `meta.json`; counting fixtures
   also carry `capture.p8` with the real PICO-8 capture cart, and
   rejection/recovery parser fixtures include `diagnostics.golden.json`.

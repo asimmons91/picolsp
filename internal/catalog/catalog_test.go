@@ -61,6 +61,20 @@ func TestEmbeddedCatalogLoadsAndValidates(t *testing.T) {
 	if e := c.Lookup("peek"); e == nil || !e.VariadicReturns {
 		t.Fatalf("peek variadic metadata = %+v", e)
 	}
+	for _, name := range []string{"band", "bor", "bxor", "bnot", "shl", "shr", "lshr", "rotl", "rotr"} {
+		if e := c.Lookup(name); e == nil || !strings.HasSuffix(e.ManualURL, "#Bitwise_Operations") {
+			t.Errorf("bitwise manual URL for %s = %+v", name, e)
+		}
+	}
+	if e := c.Lookup("extcmd"); e == nil || len(e.Signatures) == 0 || e.Signatures[0].Params[1].TypeText != "number|string" {
+		t.Errorf("extcmd parameter types = %+v", e)
+	}
+	if e := c.Lookup("ord"); e == nil || len(e.Signatures) == 0 || len(e.Signatures[0].Returns) != 1 || e.Signatures[0].Returns[0].TypeText != "number|nil" {
+		t.Errorf("ord return type = %+v", e)
+	}
+	if note := c.Lookup("pico8.stat").Notes; !strings.Contains(note, "30 keyboard") || !strings.Contains(note, "110 frame-by-frame") {
+		t.Errorf("pico8.stat notes missing code meanings: %q", note)
+	}
 	// Every entry carries original summary, valid category, and manual URL.
 	for _, e := range c.Ordered {
 		if e.Summary == "" || e.ManualURL == "" || e.Category == "" {
@@ -107,7 +121,7 @@ func TestCoverageChecklistMatchesCatalog(t *testing.T) {
 	if len(sections["stat-codes"]) == 0 || len(sections["extcmd-commands"]) == 0 || len(sections["buttons"]) == 0 || len(sections["colors"]) == 0 {
 		t.Fatal("coverage checklist missing required sub-lists")
 	}
-	// Extcmd commands are string literals.
+	// Extcmd commands are string literals; the checklist must match exactly.
 	ext := c.Lookup("pico8.extcmd")
 	if ext == nil || ext.AliasType == nil {
 		t.Fatal("missing pico8.extcmd alias")
@@ -124,6 +138,10 @@ func TestCoverageChecklistMatchesCatalog(t *testing.T) {
 		if !got[cmd] {
 			t.Errorf("extcmd alias missing command %q", cmd)
 		}
+		delete(got, cmd)
+	}
+	for cmd := range got {
+		t.Errorf("extcmd alias has undocumented extra command %q", cmd)
 	}
 }
 
@@ -147,9 +165,16 @@ func checkAliasLiterals(t *testing.T, c *Catalog, aliasName string, want []strin
 			got[m.Literal] = true
 		}
 	}
+	wantSet := map[string]bool{}
 	for _, v := range want {
+		wantSet[v] = true
 		if !got[v] {
 			t.Errorf("%s alias missing literal %q", aliasName, v)
+		}
+	}
+	for v := range got {
+		if !wantSet[v] {
+			t.Errorf("%s alias has undocumented extra literal %q", aliasName, v)
 		}
 	}
 }

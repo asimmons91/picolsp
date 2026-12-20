@@ -59,15 +59,15 @@
     },
     "band": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#BAND"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "bnot": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#BNOT"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "bor": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#BOR"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "btn": {
       "category": "input",
@@ -82,7 +82,7 @@
     },
     "bxor": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#BXOR"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "camera": {
       "category": "graphics",
@@ -171,7 +171,7 @@
     "extcmd": {
       "category": "system",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#EXTCMD",
-      "notes": "Commands: pause, reset, go_back, label, screen, rec, rec_frames, video, audio_rec, audio_end, shutdown, folder, set_filename, set_title. screen/video accept scale and folder flags; audio_end accepts a folder flag."
+      "notes": "Commands: pause, reset, go_back, label, screen, rec, rec_frames, video, audio_rec, audio_end, shutdown, folder, set_filename, set_title. Some commands take optional numeric parameters (screen/video scale and folder flags; audio_end folder flag); set_filename and set_title take string parameters."
     },
     "fget": {
       "category": "graphics",
@@ -224,7 +224,7 @@
     },
     "lshr": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#LSHR"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "map": {
       "category": "map",
@@ -269,6 +269,7 @@
     "ord": {
       "category": "strings",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ORD",
+      "notes": "Returns nil for out-of-range indices (and multiple nils when NUM_RESULTS requests more than remain); probe API-004 observed ord(1) == 49 because non-string values are coerced via tostr in 0.2.7.",
       "variadicReturns": true
     },
     "oval": {
@@ -329,7 +330,7 @@
     "pico8.stat": {
       "category": "types",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#STAT",
-      "notes": "See stat documentation and the PICO-8 manual for each code's meaning."
+      "notes": "0 memory usage, 1 CPU fraction, 4 clipboard text, 6 parameter string, 7 framerate, 16..26 legacy audio mixer state, 30 keyboard availability, 31 keyboard character, 32/33 mouse position, 34 mouse buttons, 36 mouse wheel, 38/39 relative mouse motion, 46..49 playing sfx per channel, 50..53 note per channel, 54 current pattern, 55 patterns played, 56 ticks in pattern, 57 music playing, 80..85 UTC time, 90..95 local time, 100 breadcrumb label, 110 frame-by-frame mode, 120/121 dropped file/image available."
     },
     "poke": {
       "category": "memory",
@@ -349,7 +350,7 @@
         "print(\"hello\", 0, 0, 7)"
       ],
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PRINT",
-      "notes": "Probe API-003 observed two numeric return values in 0.2.7; the documented primary return is the rightmost x position."
+      "notes": "Probe API-004 observed two numeric return values in 0.2.7 (4, -14 for print(\"x\", 0, -20)); the documented primary return is the rightmost x position."
     },
     "printh": {
       "category": "system",
@@ -405,11 +406,11 @@
     },
     "rotl": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ROTL"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "rotr": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ROTR"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "rrect": {
       "category": "graphics",
@@ -456,11 +457,11 @@
     },
     "shl": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SHL"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "shr": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SHR"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
     },
     "sin": {
       "category": "math",
@@ -515,7 +516,8 @@
     },
     "sub": {
       "category": "strings",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SUB"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SUB",
+      "notes": "Probe API-003 observed that in PICO-8 0.2.7 a non-numeric POS1 returns the remainder from POS0 (e.g. sub(\"abc\", 2, true) == \"bc\"), despite the manual describing a single-character result."
     },
     "t": {
       "category": "system",

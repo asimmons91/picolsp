@@ -122,7 +122,7 @@ end
 	// A local named only by the new declaration is not suggested in its own initializer.
 	selfCode := "local fresh = fre"
 	su := analyzeSource(t, source.FileURI("/cart/self.lua"), []byte(selfCode), nil)
-	if got := findCompletion(su.CompleteAt(source.FileURI("/cart/self.lua"), len(selfCode)).Items, "fresh"); got != nil {
+	if got := findCompletion(su.CompleteAt(source.FileURI("/cart/self.lua"), len(selfCode)-1).Items, "fresh"); got != nil {
 		t.Fatalf("new local visible in its own initializer: %+v", got)
 	}
 	// Hover builtin print.

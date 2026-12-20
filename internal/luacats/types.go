@@ -60,6 +60,8 @@ type TypeExpr struct {
 	Raw         string
 	Start       int
 	End         int
+	NameStart   int // TypeNamed identifier span (excluding generic arguments)
+	NameEnd     int
 }
 
 // TypeField is one field/indexer in a table/record type.
@@ -429,6 +431,8 @@ func (p *typeParser) parsePrimary() (*TypeExpr, error) {
 		}
 		e := p.makeExpr(TypeNamed, t.start, nil)
 		e.Name = t.text
+		e.NameStart = t.start
+		e.NameEnd = t.end
 		if p.cur().kind == tokPunct && p.cur().text == "<" {
 			p.next()
 			for {
@@ -452,6 +456,7 @@ func (p *typeParser) parsePrimary() (*TypeExpr, error) {
 		return e, nil
 	}
 	if t.kind == tokPunct && t.text == "(" {
+		start := t.start
 		p.next()
 		inner, err := p.parseUnion()
 		if err != nil {
@@ -460,6 +465,9 @@ func (p *typeParser) parsePrimary() (*TypeExpr, error) {
 		if err := p.expectPunct(")"); err != nil {
 			return nil, err
 		}
+		inner.Start = start
+		inner.End = p.prevEnd()
+		inner.Raw = strings.TrimSpace(p.src[inner.Start:inner.End])
 		return inner, nil
 	}
 	if t.kind == tokPunct && t.text == "{" {
@@ -673,7 +681,11 @@ func NamedTypeRefs(expr *TypeExpr) []TypeRef {
 		}
 		switch t.Kind {
 		case TypeNamed:
-			out = append(out, TypeRef{Name: t.Name, Start: t.Start, End: t.End})
+			start, end := t.NameStart, t.NameEnd
+			if end <= start {
+				start, end = t.Start, t.End
+			}
+			out = append(out, TypeRef{Name: t.Name, Start: start, End: end})
 			for _, a := range t.GenericArgs {
 				walk(a)
 			}

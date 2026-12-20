@@ -61,6 +61,40 @@ func TestParseTypes(t *testing.T) {
 	if len(refs) == 0 || refs[0].Name != "number" || refs[0].Start != 7 || refs[0].End != 13 {
 		t.Errorf("NamedTypeRefs = %+v", refs)
 	}
+	// Generic outer type span covers only the outer identifier; nested args
+	// retain their own name spans.
+	gen, err := ParseType("Outer<Inner, table<string, number>>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	genRefs := NamedTypeRefs(gen)
+	if len(genRefs) != 5 || genRefs[0].Name != "Outer" || genRefs[0].Start != 0 || genRefs[0].End != 5 ||
+		genRefs[1].Name != "Inner" || genRefs[1].Start != 6 || genRefs[1].End != 11 ||
+		genRefs[2].Name != "table" || genRefs[2].Start != 13 || genRefs[2].End != 18 ||
+		genRefs[3].Name != "string" || genRefs[4].Name != "number" {
+		t.Errorf("generic refs = %+v", genRefs)
+	}
+	if expr, rest, err := ParseTypePrefix("(number) Description"); err != nil || expr.Raw != "(number)" || rest != "Description" {
+		t.Errorf("parenthesized prefix = %+v rest=%q err=%v", expr, rest, err)
+	}
+	tbl, err := ParseType("{a: number, b?: string, [string]: boolean}")
+	if err != nil || len(tbl.Fields) != 3 || tbl.Fields[0].Name != "a" || tbl.Fields[1].Name != "b" ||
+		!tbl.Fields[1].Optional || !tbl.Fields[2].Indexer || tbl.Fields[2].Key.Name != "string" {
+		t.Errorf("table type = %+v err=%v", tbl, err)
+	}
+	gen2, err := ParseType("table<string, number>")
+	if err != nil || len(gen2.GenericArgs) != 2 || gen2.GenericArgs[0].Name != "string" || gen2.GenericArgs[1].Name != "number" {
+		t.Errorf("generic args = %+v err=%v", gen2, err)
+	}
+	litUnion, err := ParseType(`0x1.8|-2|"a"|true`)
+	if err != nil || len(litUnion.Members) != 4 || litUnion.Members[0].Literal != "0x1.8" || litUnion.Members[3].Literal != "true" {
+		t.Errorf("literal union = %+v err=%v", litUnion, err)
+	}
+	for _, bad := range []string{"{a:}", "{a number}", "fun(a:): number", "{[string]:}", "Outer<Inner"} {
+		if _, err := ParseType(bad); err == nil {
+			t.Errorf("malformed type %q accepted", bad)
+		}
+	}
 }
 
 func TestDocTagsAndDefinitions(t *testing.T) {
@@ -123,6 +157,20 @@ function add(a, b, ...) end
 	if ann, err := ParseParamTag(DocTag{Args: "x number? desc"}); err != nil || ann.Type.Raw != "number?" {
 		t.Errorf("type-optional param = %+v, %v", ann, err)
 	}
+	for _, tc := range []struct{ args, name, parent string }{
+		{"Child:Parent", "Child", "Parent"},
+		{"Child: Parent", "Child", "Parent"},
+		{"Child : Parent", "Child", "Parent"},
+		{"Child<T> : Parent", "Child", "Parent"},
+	} {
+		ca, err := ParseClassTag(DocTag{Args: tc.args})
+		if err != nil || ca.Name != tc.name || ca.Parent != tc.parent {
+			t.Errorf("ParseClassTag(%q) = %+v, %v", tc.args, ca, err)
+		}
+	}
+	if _, err := ParseClassTag(DocTag{Args: "Child:"}); err == nil {
+		t.Error("class tag with empty parent accepted")
+	}
 	// Class/field/alias/enum tags.
 	classTag, _ := file.Definitions[1].Doc.Tag("class")
 	ca, err := ParseClassTag(classTag)
@@ -138,6 +186,21 @@ function add(a, b, ...) end
 	}
 	if file.Definitions[3].Kind != DefEnum || file.Definitions[3].Enum.Name != "State" {
 		t.Errorf("enum def = %+v", file.Definitions[3])
+	}
+	methodFile, err := ParseDefinitionFile("methods.lua", []byte(`---@meta
+
+--- A method.
+function Foo:bar(a, b) end
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(methodFile.Definitions) != 1 {
+		t.Fatalf("method definitions = %+v", methodFile.Definitions)
+	}
+	md := methodFile.Definitions[0]
+	if md.Kind != DefMethod || md.Name != "bar" || md.ClassName != "Foo" || len(md.Params) != 2 || md.Params[0] != "a" {
+		t.Errorf("method definition = %+v", md)
 	}
 }
 

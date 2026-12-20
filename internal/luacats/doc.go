@@ -244,26 +244,55 @@ func ParseFieldTag(tag DocTag) (FieldAnnotation, error) {
 	return FieldAnnotation{Name: name, Optional: optional, Type: typ, TypeText: typ.Raw, Description: desc}, nil
 }
 
-// ParseClassTag parses `Name[: Parent]`.
+// ParseClassTag parses `Name[: Parent]`, tolerating spaces around the colon
+// and optional generic parameters on the class name.
 func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
-	args := strings.TrimSpace(tag.Args)
-	if args == "" {
+	s := strings.TrimSpace(tag.Args)
+	if s == "" {
 		return ClassAnnotation{}, fmt.Errorf("@class: missing class name")
 	}
-	// Drop generic parameters if present; they are parsed by Phase 4.
-	head := args
-	if idx := strings.IndexAny(head, " \t<"); idx >= 0 {
-		head = head[:idx]
+	i := 0
+	for i < len(s) && s[i] != ' ' && s[i] != '\t' && s[i] != ':' && s[i] != '<' {
+		i++
 	}
-	name, parent := head, ""
-	if idx := strings.Index(head, ":"); idx >= 0 {
-		name = head[:idx]
-		parent = head[idx+1:]
-	}
-	name = strings.TrimSpace(name)
-	parent = strings.TrimSpace(parent)
+	name := s[:i]
 	if name == "" {
 		return ClassAnnotation{}, fmt.Errorf("@class: missing class name")
+	}
+	j := i
+	if j < len(s) && s[j] == '<' {
+		depth := 0
+		for ; j < len(s); j++ {
+			switch s[j] {
+			case '<':
+				depth++
+			case '>':
+				depth--
+				if depth == 0 {
+					j++
+					goto genericDone
+				}
+			}
+		}
+	genericDone:
+	}
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+		j++
+	}
+	parent := ""
+	if j < len(s) && s[j] == ':' {
+		j++
+		for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+			j++
+		}
+		k := j
+		for k < len(s) && s[k] != ' ' && s[k] != '\t' {
+			k++
+		}
+		parent = s[j:k]
+		if parent == "" {
+			return ClassAnnotation{}, fmt.Errorf("@class %s: missing parent after ':'", name)
+		}
 	}
 	return ClassAnnotation{Name: name, Parent: parent}, nil
 }

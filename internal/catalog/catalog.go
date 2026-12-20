@@ -240,12 +240,29 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 			if !ok {
 				return nil, fmt.Errorf("catalog definition %q has no manifest entry", def.Name)
 			}
+			if def.Kind == luacats.DefMethod {
+				if def.ClassName != "string" {
+					return nil, fmt.Errorf("catalog method %q: only string methods are supported", def.Name)
+				}
+				if !m.StringMethod {
+					return nil, fmt.Errorf("string method %q must set stringMethod: true in manifest", def.Name)
+				}
+				entry, err := buildFunctionEntry(def, m)
+				if err != nil {
+					return nil, fmt.Errorf("catalog %q: %w", def.Name, err)
+				}
+				entry.Kind = KindMethod
+				entry.StringMethod = true
+				entry.Receiver = "string"
+				cat.StringMethods[def.Name] = entry
+				continue
+			}
+			if m.StringMethod {
+				return nil, fmt.Errorf("catalog function %q sets stringMethod but is not declared on the string class", def.Name)
+			}
 			entry, err := buildFunctionEntry(def, m)
 			if err != nil {
 				return nil, fmt.Errorf("catalog %q: %w", def.Name, err)
-			}
-			if def.Kind == luacats.DefMethod {
-				entry.Receiver = def.ClassName
 			}
 			if err := addEntry(cat, entry); err != nil {
 				return nil, err
@@ -266,7 +283,7 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 				Name: def.Name, Kind: KindAlias, Category: m.Category,
 				Summary: def.Doc.Summary(), ManualURL: m.ManualURL, Notes: m.Notes,
 				Deprecated: m.Deprecated, Examples: append([]string(nil), m.Examples...),
-				Doc: def.Doc,
+				Callback: m.Callback, StringMethod: m.StringMethod, Doc: def.Doc,
 			}
 			if def.Alias != nil {
 				entry.AliasType = def.Alias.Type
@@ -291,6 +308,7 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 				Name: def.Name, Kind: KindClass, Category: m.Category,
 				Summary: def.Doc.Summary(), ManualURL: m.ManualURL, Notes: m.Notes,
 				Deprecated: m.Deprecated, Examples: append([]string(nil), m.Examples...),
+				Callback: m.Callback, StringMethod: m.StringMethod,
 				Doc: def.Doc, Fields: append([]luacats.FieldAnnotation(nil), def.Fields...),
 			}
 			if def.Class != nil {
@@ -318,6 +336,7 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 				Name: def.Name, Kind: KindEnum, Category: m.Category,
 				Summary: def.Doc.Summary(), ManualURL: m.ManualURL, Notes: m.Notes,
 				Deprecated: m.Deprecated, Examples: append([]string(nil), m.Examples...),
+				Callback: m.Callback, StringMethod: m.StringMethod,
 				Doc: def.Doc, Fields: append([]luacats.FieldAnnotation(nil), def.Fields...),
 			}
 			if err := addEntry(cat, entry); err != nil {
@@ -498,6 +517,26 @@ func buildFunctionEntry(def luacats.Definition, m manifestEntry) (*Entry, error)
 	if err := validateSignatureShapes(sigs); err != nil {
 		return nil, err
 	}
+	// Reuse primary parameter documentation for overload parameters with the
+	// same name when the function type itself carries no prose.
+	primaryParamDocs := map[string]string{}
+	for _, p := range primary.Params {
+		if p.Description != "" {
+			primaryParamDocs[p.Name] = p.Description
+		}
+	}
+	for si := range sigs {
+		if si == 0 {
+			continue
+		}
+		for pi := range sigs[si].Params {
+			if sigs[si].Params[pi].Description == "" {
+				if d := primaryParamDocs[sigs[si].Params[pi].Name]; d != "" {
+					sigs[si].Params[pi].Description = d
+				}
+			}
+		}
+	}
 	depTag, hasDep := doc.Tag("deprecated")
 	entry := &Entry{
 		Name: def.Name, Category: m.Category, Summary: summary,
@@ -629,6 +668,12 @@ func validateEntry(cat *Catalog, e *Entry) error {
 	if err := validateManualURL(e.ManualURL); err != nil {
 		return err
 	}
+	if e.Kind != KindCallback && e.Callback {
+		return fmt.Errorf("callback marker is only valid on callback entries")
+	}
+	if e.Kind != KindMethod && e.StringMethod {
+		return fmt.Errorf("stringMethod marker is only valid on method entries")
+	}
 	if e.Kind == KindAlias {
 		if e.AliasType == nil {
 			return fmt.Errorf("alias missing type")
@@ -687,7 +732,8 @@ func validateTypeRefs(cat *Catalog, expr *luacats.TypeExpr) error {
 		if luacats.IsPrimitiveType(name) {
 			continue
 		}
-		if _, ok := cat.Symbols[name]; ok {
+		if entry, ok := cat.Symbols[name]; ok &&
+			(entry.Kind == KindAlias || entry.Kind == KindClass || entry.Kind == KindEnum) {
 			continue
 		}
 		return fmt.Errorf("unresolved type reference %q", name)

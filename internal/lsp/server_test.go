@@ -253,6 +253,8 @@ func TestInitializeCapabilitiesAndConfigPull(t *testing.T) {
 		t.Errorf("completionProvider = %+v", res.Capabilities.CompletionProvider)
 	}
 	if res.Capabilities.SignatureHelpProvider == nil ||
+		strings.Join(res.Capabilities.SignatureHelpProvider.TriggerCharacters, "") != "(," ||
+		strings.Join(res.Capabilities.SignatureHelpProvider.RetriggerCharacters, "") != "," ||
 		len(res.Capabilities.SignatureHelpProvider.TriggerCharacters) != 2 ||
 		len(res.Capabilities.SignatureHelpProvider.RetriggerCharacters) != 1 {
 		t.Errorf("signatureHelpProvider = %+v", res.Capabilities.SignatureHelpProvider)

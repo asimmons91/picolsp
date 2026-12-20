@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "completion-contexts",
+  "description": "Golden completion fixture for member/string/annotated/unknown receivers, comments, string literals, case sensitivity, and non-code cart sections.",
+  "tags": ["symbols", "phase3", "completion", "suppression", "case"],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "notes": "Synthetic Phase 3 golden fixture; 0-based line/character positions are ASCII offsets in main.p8."
+}

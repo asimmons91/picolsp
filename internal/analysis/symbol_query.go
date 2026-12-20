@@ -16,37 +16,76 @@ func (u *Unit) flatOffsetsForOrigin(uri string, offset int) []int {
 	if u == nil || u.Assembled == nil || u.Assembled.Map == nil {
 		return nil
 	}
-	m := u.Assembled.Map
-	if pts := m.OriginToFlat(uri, offset); len(pts) > 0 {
-		out := make([]int, 0, len(pts))
-		for _, p := range pts {
-			out = append(out, p.Offset)
-		}
-		return out
-	}
-	segs := m.SegmentsForOrigin(uri)
+	origin := u.OriginSources[uri]
+	originLen := len(origin)
+	segs := u.Assembled.Map.SegmentsForOrigin(uri)
 	if len(segs) == 0 {
+		if originLen == 0 && offset == 0 && u.Kind == UnitStandalone && u.Symbols != nil {
+			return []int{0}
+		}
 		return nil
 	}
-	// CRLF/NUL normalization and final-newline stripping can leave small gaps
-	// in origin coverage. Map a cursor at EOF or a dropped byte to the nearest
-	// segment boundary.
-	var nearest *int
+	if offset < 0 || offset > originLen {
+		return nil
+	}
+	var out []int
+	seen := map[int]bool{}
+	add := func(off int) {
+		if !seen[off] {
+			seen[off] = true
+			out = append(out, off)
+		}
+	}
 	for i := range segs {
 		seg := &segs[i]
-		if offset >= seg.OriginStart && offset <= seg.OriginEnd {
-			off := seg.FlatStart + (offset - seg.OriginStart)
-			return []int{off}
+		if offset >= seg.OriginStart && offset < seg.OriginEnd {
+			add(seg.FlatStart + (offset - seg.OriginStart))
+			continue
 		}
-		if offset > seg.OriginEnd && offset <= seg.OriginEnd+2 {
-			off := seg.FlatEnd
-			nearest = &off
+		if offset == seg.OriginEnd {
+			atEOF := offset == originLen
+			atNewline := offset < originLen && (origin[offset] == '\n' || origin[offset] == '\r')
+			if atEOF || atNewline {
+				add(seg.FlatEnd)
+			}
 		}
 	}
-	if nearest != nil {
-		return []int{*nearest}
+	if len(out) == 0 && u.Kind == UnitStandalone && uri == u.RootURI && offset == originLen &&
+		originLen > 0 && origin[originLen-1] == '\n' {
+		// Root standalone assembly strips one final newline; the empty line
+		// after it still maps to the end of the flat program for completion
+		// context, while origin-prefix scanning keeps the replacement there.
+		last := segs[len(segs)-1]
+		if last.OriginEnd == originLen-1 {
+			add(last.FlatEnd)
+		}
 	}
-	return nil
+	sort.Ints(out)
+	return out
+}
+
+func (u *Unit) flatOffsetForOriginByte(uri string, offset int) (int, bool) {
+	if u == nil || u.Assembled == nil || u.Assembled.Map == nil {
+		return 0, false
+	}
+	for _, seg := range u.Assembled.Map.SegmentsForOrigin(uri) {
+		if offset >= seg.OriginStart && offset < seg.OriginEnd {
+			return seg.FlatStart + (offset - seg.OriginStart), true
+		}
+	}
+	return 0, false
+}
+
+func (u *Unit) isFlatSuppressed(offset int) bool {
+	if u == nil || u.Assembled == nil {
+		return false
+	}
+	for _, sp := range u.Assembled.SuppressedSyntaxSpans {
+		if offset >= sp.Start && offset < sp.End {
+			return true
+		}
+	}
+	return false
 }
 
 func (u *Unit) originSpanForFlat(flat source.Span) (string, source.Span, bool) {
@@ -62,12 +101,34 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	if u == nil || u.Symbols == nil {
 		return empty
 	}
+	origin := u.OriginSources[uri]
+	if offset < 0 || offset > len(origin) {
+		return empty
+	}
 	flatOffsets := u.flatOffsetsForOrigin(uri, offset)
 	if len(flatOffsets) == 0 {
 		return empty
 	}
+	prefixStart := offset
+	for prefixStart > 0 && isIdentifierByte(origin[prefixStart-1]) {
+		prefixStart--
+	}
+	prefix := string(origin[prefixStart:offset])
+	triggerOriginPos := prefixStart - 1
+	isMember := false
+	triggerChar := byte(0)
+	if triggerOriginPos >= 0 {
+		c := origin[triggerOriginPos]
+		if c == '.' || c == ':' {
+			if !(triggerOriginPos > 0 && origin[triggerOriginPos-1] == c) {
+				isMember = true
+				triggerChar = c
+			}
+		}
+	}
+	replaceSpan := source.Span{Start: prefixStart, End: offset}
 	for _, flatOff := range flatOffsets {
-		res := u.Symbols.completeAt(flatOff, uri, offset)
+		res := u.Symbols.completeAt(flatOff, uri, prefix, replaceSpan, isMember, triggerOriginPos, triggerChar)
 		if len(res.Items) > 0 {
 			return res
 		}
@@ -76,7 +137,7 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	return empty
 }
 
-func (idx *SymbolIndex) completeAt(flatOffset int, uri string, originOffset int) *CompletionResult {
+func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSpan source.Span, isMember bool, triggerOriginPos int, triggerChar byte) *CompletionResult {
 	res := &CompletionResult{IsIncomplete: false, Items: []CompletionItem{}}
 	if idx == nil || idx.Unit == nil {
 		return res
@@ -85,33 +146,19 @@ func (idx *SymbolIndex) completeAt(flatOffset int, uri string, originOffset int)
 	if flatOffset < 0 || flatOffset > len(flat) {
 		return res
 	}
+	if idx.Unit.isFlatSuppressed(flatOffset) {
+		return res
+	}
 	if codeSuppressedAt(flat, idx.Unit.Tree.Tokens, flatOffset) {
 		return res
 	}
-	prefixStart := flatOffset
-	for prefixStart > 0 && isIdentifierByte(flat[prefixStart-1]) {
-		prefixStart--
-	}
-	prefix := string(flat[prefixStart:flatOffset])
-	triggerPos := prefixStart - 1
-	isMember := false
-	triggerChar := byte(0)
-	if triggerPos >= 0 {
-		c := flat[triggerPos]
-		if c == '.' || c == ':' {
-			if !(triggerPos > 0 && flat[triggerPos-1] == c) {
-				isMember = true
-				triggerChar = c
-			}
-		}
-	}
-	replaceURI, replaceSpan, ok := idx.Unit.originSpanForFlat(source.Span{Start: prefixStart, End: flatOffset})
-	if !ok || replaceURI == "" {
-		replaceURI = uri
-		replaceSpan = source.Span{Start: originOffset, End: originOffset}
-	}
+	replaceURI := uri
 	if isMember {
-		items := idx.memberCompletions(flat, triggerPos, triggerChar, prefix, replaceURI, replaceSpan)
+		triggerFlatPos, ok := idx.Unit.flatOffsetForOriginByte(uri, triggerOriginPos)
+		if !ok {
+			return res
+		}
+		items := idx.memberCompletions(flat, triggerFlatPos, triggerChar, prefix, replaceURI, replaceSpan)
 		sortCompletionItems(items)
 		res.Items = items
 		return res
@@ -137,6 +184,27 @@ func codeSuppressedAt(flat []byte, tokens []lexer.Token, offset int) bool {
 		prev := tokenContaining(tokens, offset-1)
 		if prev != nil && prev.Kind == lexer.TokenLineComment && offset == prev.Span.End {
 			return true
+		}
+	}
+	return false
+}
+
+func inCommentAt(flat []byte, tokens []lexer.Token, offset int) bool {
+	if tok := tokenContaining(tokens, offset); tok != nil {
+		if tok.Kind == lexer.TokenLineComment || tok.Kind == lexer.TokenLongComment {
+			return true
+		}
+	}
+	if offset > 0 {
+		prev := tokenContaining(tokens, offset-1)
+		if prev != nil && prev.Kind == lexer.TokenLineComment && offset == prev.Span.End {
+			return true
+		}
+		if prev != nil && prev.Kind == lexer.TokenLongComment && offset == prev.Span.End {
+			// Caret immediately after a long-comment closer is outside the
+			// comment; only interior positions are comments.
+			_ = flat
+			return false
 		}
 	}
 	return false
@@ -364,27 +432,35 @@ func (idx *SymbolIndex) resolveReceiverBefore(tokens []lexer.Token, receiverEnd 
 		if openIdx < 0 {
 			return nil, false, false
 		}
+		if isCallParen(tokens, openIdx) {
+			return nil, false, false
+		}
 		inner := sigTokenIndices(tokens, openIdx+1, tokIdx)
+		if len(inner) == 0 {
+			return nil, false, false
+		}
 		if len(inner) == 1 {
 			return idx.resolveReceiverBefore(tokens, tokens[inner[0]].Span.End)
 		}
-		if len(inner) == 0 {
-			return nil, false, false
+		if tokens[inner[0]].Kind == lexer.TokenOperator && tokens[inner[0]].Text == "(" &&
+			tokens[inner[len(inner)-1]].Kind == lexer.TokenOperator && tokens[inner[len(inner)-1]].Text == ")" &&
+			matchOpenParen(tokens, inner[len(inner)-1]) == inner[0] {
+			return idx.resolveReceiverBefore(tokens, tokens[inner[len(inner)-1]].Span.End)
 		}
 		baseIdx, keys, ok := parseChainEndingAt(tokens, inner[len(inner)-1])
 		if !ok || baseIdx != inner[0] {
 			return nil, false, false
 		}
-		return idx.resolveChainBase(tokens, baseIdx, keys)
+		return idx.resolveChainBase(tokens, baseIdx, keys, receiverEnd)
 	}
 	baseIdx, keys, ok := parseChainEndingAt(tokens, tokIdx)
 	if !ok {
 		return nil, false, false
 	}
-	return idx.resolveChainBase(tokens, baseIdx, keys)
+	return idx.resolveChainBase(tokens, baseIdx, keys, receiverEnd)
 }
 
-func (idx *SymbolIndex) resolveChainBase(tokens []lexer.Token, baseIdx int, keys []string) (*Binding, bool, bool) {
+func (idx *SymbolIndex) resolveChainBase(tokens []lexer.Token, baseIdx int, keys []string, atOffset int) (*Binding, bool, bool) {
 	if baseIdx < 0 || baseIdx >= len(tokens) || tokens[baseIdx].Kind != lexer.TokenIdentifier {
 		return nil, false, false
 	}
@@ -406,7 +482,7 @@ func (idx *SymbolIndex) resolveChainBase(tokens []lexer.Token, baseIdx int, keys
 	if bind == nil {
 		return nil, false, false
 	}
-	if bind.StringValue || bind.StringAnnotated {
+	if bind.isStringAt(atOffset) {
 		return bind, true, true
 	}
 	if bind.MemberSet != nil {
@@ -627,12 +703,30 @@ func (idx *SymbolIndex) hoverAt(flatOffset int) *HoverResult {
 }
 
 func (idx *SymbolIndex) refAt(flatOffset int) *Ref {
-	refs := idx.Refs
-	i := sort.Search(len(refs), func(i int) bool { return refs[i].FlatSpan.End > flatOffset })
-	if i < len(refs) && refs[i].FlatSpan.Start <= flatOffset && flatOffset < refs[i].FlatSpan.End {
-		return &refs[i]
+	if idx == nil || idx.Unit != nil && idx.Unit.isFlatSuppressed(flatOffset) {
+		return nil
 	}
-	return nil
+	refs := idx.Refs
+	if len(refs) == 0 {
+		return nil
+	}
+	i := sort.Search(len(refs), func(i int) bool { return refs[i].FlatSpan.Start > flatOffset }) - 1
+	var best *Ref
+	bestLen := 0
+	for ; i >= 0; i-- {
+		if i < len(idx.refPrefixMaxEnd) && idx.refPrefixMaxEnd[i] <= flatOffset {
+			break
+		}
+		r := &refs[i]
+		if r.FlatSpan.Start <= flatOffset && flatOffset < r.FlatSpan.End {
+			n := r.FlatSpan.End - r.FlatSpan.Start
+			if best == nil || n < bestLen {
+				best = r
+				bestLen = n
+			}
+		}
+	}
+	return best
 }
 
 func (idx *SymbolIndex) userHoverMarkdown(bind *Binding) string {
@@ -918,12 +1012,24 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
 	if flatOffset < 0 || flatOffset > len(flat) {
 		return nil
 	}
-	// Suppress inside comments and literals? Signature help is useful inside a
-	// string argument, so only suppress inside comments (which are trivia and
-	// would not affect token scanning anyway). Allow inside strings.
-	tokAt := tokenContaining(tokens, flatOffset)
-	if tokAt != nil && tokAt.Kind == lexer.TokenLineComment {
+	// Suppress inside comments (short/long, including the caret at the end of
+	// a line comment). Strings are allowed because signature help is useful
+	// while typing a string argument.
+	if idx.Unit.isFlatSuppressed(flatOffset) || inCommentAt(flat, tokens, flatOffset) {
 		return nil
+	}
+	// String-call sugar (f"x" / f[[x]]) has no delimiter frame; when the caret
+	// is inside a string literal directly following a callable prefix, that
+	// one-argument call is the innermost call context.
+	if tok := tokenContaining(tokens, flatOffset); tok != nil &&
+		(tok.Kind == lexer.TokenString || tok.Kind == lexer.TokenLongString) {
+		if prev := prevSigTokenIdx(tokens, tok.Span.Start); prev >= 0 && isCallablePrefixToken(tokens, prev) {
+			entry, _ := idx.resolveCallTarget(tokens, tokenIndexOf(tokens, tok))
+			if entry == nil || len(entry.Signatures) == 0 {
+				return nil
+			}
+			return buildSignatureHelp(entry, 0, 1)
+		}
 	}
 	var stack []delimFrame
 	for i := 0; i < len(tokens); i++ {
@@ -944,7 +1050,7 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
 		case "[":
 			stack = append(stack, delimFrame{openIdx: i, kind: '[', isCall: false})
 		case "{":
-			stack = append(stack, delimFrame{openIdx: i, kind: '{', isCall: false})
+			stack = append(stack, delimFrame{openIdx: i, kind: '{', isCall: isTableCallSugar(tokens, i)})
 		case ")", "]", "}":
 			want := byte('(')
 			if tok.Text == "]" {
@@ -962,7 +1068,7 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
 	}
 	var frame *delimFrame
 	for i := len(stack) - 1; i >= 0; i-- {
-		if stack[i].kind == '(' && stack[i].isCall {
+		if stack[i].isCall {
 			frame = &stack[i]
 			break
 		}
@@ -979,11 +1085,14 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
 		return nil
 	}
 	_ = methodName
+	if frame.kind == '{' {
+		// Table-call sugar is one argument at the value position.
+		return buildSignatureHelp(entry, 0, 1)
+	}
 	// Count top-level commas in this call's active argument list.
 	depth := 0
 	commas := 0
 	anyArgToken := false
-	lastWasComma := false
 	for i := frame.openIdx + 1; i < len(tokens); i++ {
 		tok := tokens[i]
 		if tok.Kind.IsTrivia() {
@@ -996,7 +1105,6 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
 			continue
 		}
 		anyArgToken = true
-		lastWasComma = false
 		if tok.Kind == lexer.TokenOperator {
 			switch tok.Text {
 			case "(", "[", "{":
@@ -1008,7 +1116,6 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
 			case ",":
 				if depth == 0 {
 					commas++
-					lastWasComma = true
 				}
 			}
 		}
@@ -1016,11 +1123,23 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int) *SignatureHelpResult {
 	activeParam := commas
 	argCount := 0
 	if anyArgToken {
-		if lastWasComma {
-			argCount = activeParam + 1
-		} else {
-			argCount = activeParam + 1
+		argCount = activeParam + 1
+	}
+	return buildSignatureHelp(entry, activeParam, argCount)
+}
+
+func tokenIndexOf(tokens []lexer.Token, target *lexer.Token) int {
+	for i := range tokens {
+		if &tokens[i] == target {
+			return i
 		}
+	}
+	return -1
+}
+
+func buildSignatureHelp(entry *catalog.Entry, activeParam, argCount int) *SignatureHelpResult {
+	if entry == nil || len(entry.Signatures) == 0 {
+		return nil
 	}
 	activeSig := 0
 	for i, sig := range entry.Signatures {
@@ -1093,10 +1212,26 @@ func isCallParen(tokens []lexer.Token, openIdx int) bool {
 		}
 		return true
 	}
-	if pt.Kind == lexer.TokenOperator && (pt.Text == ")" || pt.Text == "]" || pt.Text == "}") {
+	if pt.Kind == lexer.TokenOperator && (pt.Text == ")" || pt.Text == "]") {
 		return true
 	}
 	return false
+}
+
+func isCallablePrefixToken(tokens []lexer.Token, idx int) bool {
+	if idx < 0 || idx >= len(tokens) {
+		return false
+	}
+	tok := tokens[idx]
+	if tok.Kind == lexer.TokenIdentifier {
+		return true
+	}
+	return tok.Kind == lexer.TokenOperator && (tok.Text == ")" || tok.Text == "]")
+}
+
+func isTableCallSugar(tokens []lexer.Token, braceIdx int) bool {
+	prev := prevSigTokenIdx(tokens, tokens[braceIdx].Span.Start)
+	return prev >= 0 && isCallablePrefixToken(tokens, prev)
 }
 
 func (idx *SymbolIndex) resolveCallTarget(tokens []lexer.Token, openIdx int) (*catalog.Entry, string) {
@@ -1214,12 +1349,13 @@ func (u *Unit) DocumentSymbolsFor(uri string) []DocumentSymbol {
 	if u.Kind == UnitCart && uri == u.RootURI && u.Cart != nil {
 		return u.cartDocumentSymbols(uri)
 	}
-	var out []DocumentSymbol
-	for _, root := range u.Symbols.Outline {
-		out = append(out, u.filterOutlineForURI(root, uri)...)
+	var selected []*OutlineSymbol
+	for _, sym := range u.Symbols.OutlineAll {
+		if sym != nil && sym.URI == uri {
+			selected = append(selected, sym)
+		}
 	}
-	sortDocumentSymbols(out)
-	return out
+	return buildDocumentSymbols(selected)
 }
 
 func (u *Unit) cartDocumentSymbols(uri string) []DocumentSymbol {
@@ -1228,25 +1364,22 @@ func (u *Unit) cartDocumentSymbols(uri string) []DocumentSymbol {
 	}
 	var out []DocumentSymbol
 	for _, tab := range u.Cart.Tabs {
-		rangeStart := 0
-		rangeEnd := len(u.Cart.Source)
-		rangeStart = cartOriginAtCodeBoundary(u.Cart, tab.CodeSpan.Start, false)
-		rangeEnd = cartOriginAtCodeBoundary(u.Cart, tab.CodeSpan.End, true)
+		rangeStart := cartOriginAtCodeBoundary(u.Cart, tab.CodeSpan.Start, false)
+		rangeEnd := cartOriginAtCodeBoundary(u.Cart, tab.CodeSpan.End, true)
 		sel := tab.AnchorSpan
 		if tab.Ordinal == 0 {
 			sel = firstLineSpanIn(u.Cart.Source, rangeStart)
 		}
-		var children []DocumentSymbol
-		for _, root := range u.Symbols.Outline {
-			if root.URI != uri {
+		var selected []*OutlineSymbol
+		for _, sym := range u.Symbols.OutlineAll {
+			if sym == nil || sym.URI != uri {
 				continue
 			}
-			if root.Selection.Start >= rangeStart && root.Selection.Start <= rangeEnd {
-				for _, sym := range u.filterOutlineForURI(root, uri) {
-					children = append(children, sym)
-				}
+			if sym.Selection.Start >= rangeStart && sym.Selection.Start <= rangeEnd {
+				selected = append(selected, sym)
 			}
 		}
+		children := buildDocumentSymbols(selected)
 		if len(children) == 0 {
 			continue
 		}
@@ -1261,6 +1394,125 @@ func (u *Unit) cartDocumentSymbols(uri string) []DocumentSymbol {
 			Children: children,
 		})
 	}
+	return out
+}
+
+func buildDocumentSymbols(selected []*OutlineSymbol) []DocumentSymbol {
+	if len(selected) == 0 {
+		return nil
+	}
+	// Deduplicate repeated include expansions mapping to the same physical
+	// declaration in the origin document.
+	seenKey := map[string]bool{}
+	var unique []*OutlineSymbol
+	for _, sym := range selected {
+		key := sym.URI + "|" + itoa(sym.Selection.Start) + ":" + itoa(sym.Selection.End) + "|" +
+			itoa(sym.FullSpan.Start) + ":" + itoa(sym.FullSpan.End) + "|" + sym.Name + "|" + sym.Kind
+		if seenKey[key] {
+			continue
+		}
+		seenKey[key] = true
+		unique = append(unique, sym)
+	}
+	sort.SliceStable(unique, func(i, j int) bool {
+		if unique[i].Selection.Start != unique[j].Selection.Start {
+			return unique[i].Selection.Start < unique[j].Selection.Start
+		}
+		if unique[i].Selection.End != unique[j].Selection.End {
+			return unique[i].Selection.End < unique[j].Selection.End
+		}
+		return unique[i].Name < unique[j].Name
+	})
+	byBinding := map[*Binding][]*OutlineSymbol{}
+	for _, sym := range unique {
+		if sym.Binding != nil {
+			byBinding[sym.Binding] = append(byBinding[sym.Binding], sym)
+		}
+	}
+	nodeFor := map[*OutlineSymbol]*DocumentSymbol{}
+	for _, sym := range unique {
+		rng := sym.FullSpan
+		if rng.Start > sym.Selection.Start || rng.End < sym.Selection.End || (rng.Start == 0 && rng.End == 0) {
+			rng = sym.Selection
+		}
+		ds := &DocumentSymbol{
+			Name: sym.Name, Detail: sym.Detail, Kind: sym.Kind, URI: sym.URI,
+			Range: rng, SelectionRange: sym.Selection,
+		}
+		nodeFor[sym] = ds
+	}
+	parentOf := map[*OutlineSymbol]*OutlineSymbol{}
+	childrenOf := map[*OutlineSymbol][]*OutlineSymbol{}
+	var roots []*OutlineSymbol
+	for _, sym := range unique {
+		var parent *OutlineSymbol
+		if sym.ParentBinding != nil {
+			candidates := byBinding[sym.ParentBinding]
+			for _, c := range candidates {
+				if c == sym || c.URI != sym.URI {
+					continue
+				}
+				if c.Selection.Start <= sym.Selection.Start {
+					if parent == nil || c.Selection.Start > parent.Selection.Start {
+						parent = c
+					}
+				}
+			}
+			if parent == nil {
+				for _, c := range candidates {
+					if c != sym && c.URI == sym.URI {
+						parent = c
+						break
+					}
+				}
+			}
+		}
+		// Prevent cycles from malformed/self-referential annotations.
+		for p := parent; p != nil; p = parentOf[p] {
+			if p == sym {
+				parent = nil
+				break
+			}
+		}
+		if parent != nil {
+			parentOf[sym] = parent
+			childrenOf[parent] = append(childrenOf[parent], sym)
+		} else {
+			roots = append(roots, sym)
+		}
+	}
+	// Attach children in source order and expand parent ranges to cover them.
+	var attach func(sym *OutlineSymbol, stack map[*OutlineSymbol]bool) *DocumentSymbol
+	attach = func(sym *OutlineSymbol, stack map[*OutlineSymbol]bool) *DocumentSymbol {
+		ds := nodeFor[sym]
+		if ds == nil || stack[sym] {
+			return nil
+		}
+		stack[sym] = true
+		for _, candidate := range childrenOf[sym] {
+			if child := attach(candidate, stack); child != nil {
+				ds.Children = append(ds.Children, *child)
+				if child.URI == ds.URI {
+					if child.Range.Start < ds.Range.Start {
+						ds.Range.Start = child.Range.Start
+					}
+					if child.Range.End > ds.Range.End {
+						ds.Range.End = child.Range.End
+					}
+				}
+			}
+		}
+		delete(stack, sym)
+		sortDocumentSymbols(ds.Children)
+		return ds
+	}
+	var out []DocumentSymbol
+	for _, root := range roots {
+		if ds := attach(root, map[*OutlineSymbol]bool{}); ds != nil {
+			out = append(out, *ds)
+		}
+	}
+	sortDocumentSymbols(out)
 	return out
 }
 
@@ -1296,34 +1548,6 @@ func firstLineSpanIn(src []byte, start int) source.Span {
 	return source.Span{Start: start, End: end}
 }
 
-func (u *Unit) filterOutlineForURI(sym *OutlineSymbol, uri string) []DocumentSymbol {
-	if sym == nil {
-		return nil
-	}
-	if sym.URI != uri {
-		var out []DocumentSymbol
-		for _, child := range sym.Children {
-			out = append(out, u.filterOutlineForURI(child, uri)...)
-		}
-		return out
-	}
-	ds := DocumentSymbol{
-		Name: sym.Name, Detail: sym.Detail, Kind: sym.Kind, URI: sym.URI,
-		Range: sym.FullSpan, SelectionRange: sym.Selection,
-	}
-	if ds.SelectionRange.End < ds.SelectionRange.Start {
-		ds.SelectionRange = source.Span{Start: ds.SelectionRange.Start, End: ds.SelectionRange.Start}
-	}
-	if ds.Range.Start > ds.SelectionRange.Start || ds.Range.End < ds.SelectionRange.End {
-		ds.Range = ds.SelectionRange
-	}
-	for _, child := range sym.Children {
-		ds.Children = append(ds.Children, u.filterOutlineForURI(child, uri)...)
-	}
-	sortDocumentSymbols(ds.Children)
-	return []DocumentSymbol{ds}
-}
-
 func sortDocumentSymbols(syms []DocumentSymbol) {
 	sort.SliceStable(syms, func(i, j int) bool {
 		a, b := syms[i], syms[j]
@@ -1345,7 +1569,7 @@ func (idx *SymbolIndex) scopeAtOffset(offset int) *Scope {
 	for {
 		var next *Scope
 		for _, child := range scope.Children {
-			if offset >= child.Span.Start && offset <= child.Span.End {
+			if offset >= child.Span.Start && offset < child.Span.End {
 				if next == nil || child.Depth > next.Depth ||
 					(child.Depth == next.Depth && child.Span.Len() < next.Span.Len()) {
 					next = child
@@ -1388,4 +1612,64 @@ func (idx *SymbolIndex) bindingDetail(bind *Binding) string {
 		return bind.TypeTag
 	}
 	return ""
+}
+
+// ResolveSymbolAt returns the resolved reference at an origin document offset,
+// or nil when the offset is not on a known symbol reference.
+func (u *Unit) ResolveSymbolAt(uri string, offset int) *Ref {
+	if u == nil || u.Symbols == nil {
+		return nil
+	}
+	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
+		if ref := u.Symbols.refAt(flatOff); ref != nil {
+			return ref
+		}
+	}
+	return nil
+}
+
+// BindingsInScopeAt returns local/parameter/loop bindings visible at an origin
+// document offset, ordered from innermost scope outward and by declaration.
+func (u *Unit) BindingsInScopeAt(uri string, offset int) []*Binding {
+	if u == nil || u.Symbols == nil {
+		return nil
+	}
+	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
+		scope := u.Symbols.scopeAtOffset(flatOff)
+		visible := u.Symbols.visibleLocals(scope, flatOff)
+		out := make([]*Binding, 0, len(visible))
+		for _, bind := range visible {
+			out = append(out, bind)
+		}
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Order < out[j].Order })
+		return out
+	}
+	return nil
+}
+
+// MemberBindingsOf returns the statically collected members of a table binding.
+func (u *Unit) MemberBindingsOf(b *Binding) []*Binding {
+	if b == nil || b.MemberSet == nil {
+		return nil
+	}
+	out := make([]*Binding, 0, len(b.MemberSet.Members))
+	for _, member := range b.MemberSet.Members {
+		out = append(out, member)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// ReferencesOf returns all indexed references to a binding.
+func (u *Unit) ReferencesOf(b *Binding) []Ref {
+	if u == nil || u.Symbols == nil || b == nil {
+		return nil
+	}
+	var out []Ref
+	for _, ref := range u.Symbols.Refs {
+		if ref.Binding == b {
+			out = append(out, ref)
+		}
+	}
+	return out
 }

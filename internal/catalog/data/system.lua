@@ -79,6 +79,6 @@ function stat(x) end
 
 --- Invoke a host or system action identified by a command string.
 ---@param cmd_str pico8.extcmd Command name such as pause, reset, screen, or video.
----@param p1? number Optional first numeric command parameter.
----@param p2? number Optional second numeric command parameter.
+---@param p1? number|string Optional first command parameter (number or string depending on the command).
+---@param p2? number|string Optional second command parameter (number or string depending on the command).
 function extcmd(cmd_str, p1, p2) end
