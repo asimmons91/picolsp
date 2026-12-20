@@ -200,11 +200,13 @@
     },
     "fset": {
       "category": "graphics",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#FSET"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#FSET",
+      "notes": "Manual documents both fset(n, val) bitfield form and fset(n, f, val) single-flag form; modeled as primary three-argument signature plus @overload two-argument form."
     },
     "getmetatable": {
       "category": "lua",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#GETMETATABLE"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#GETMETATABLE",
+      "notes": "Probe API-001 observed getmetatable(\"\") returning nil in PICO-8 0.2.7."
     },
     "info": {
       "category": "system",
@@ -546,7 +548,8 @@
     },
     "yield": {
       "category": "lua",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#YIELD"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#YIELD",
+      "notes": "Probe API-004 observed yield(value) returning the value through coresume (true, 11)."
     }
   },
   "pico8Version": "0.2.7",

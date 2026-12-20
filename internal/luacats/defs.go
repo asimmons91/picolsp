@@ -218,7 +218,17 @@ func parseDefinitionDeclaration(line string) (*funcDecl, bool, error) {
 	}
 	i++
 	decl := &funcDecl{Name: name, ClassName: className, IsMethod: isMethod, LineText: line}
+	firstParam := true
 	for i < len(sig) && !(sig[i].Kind == lexer.TokenOperator && sig[i].Text == ")") {
+		if !firstParam {
+			if sig[i].Kind != lexer.TokenOperator || sig[i].Text != "," {
+				return nil, false, fmt.Errorf("malformed function declaration: expected ',' between parameters near %q", sig[i].Text)
+			}
+			i++
+			if i >= len(sig) || (sig[i].Kind == lexer.TokenOperator && sig[i].Text == ")") {
+				return nil, false, fmt.Errorf("malformed function declaration: expected parameter after ','")
+			}
+		}
 		switch {
 		case sig[i].Kind == lexer.TokenIdentifier:
 			decl.Params = append(decl.Params, sig[i].Text)
@@ -227,11 +237,10 @@ func parseDefinitionDeclaration(line string) (*funcDecl, bool, error) {
 			decl.Params = append(decl.Params, "...")
 			decl.Vararg = true
 			i++
-		case sig[i].Kind == lexer.TokenOperator && sig[i].Text == ",":
-			i++
 		default:
 			return nil, false, fmt.Errorf("malformed function declaration parameter near %q", sig[i].Text)
 		}
+		firstParam = false
 	}
 	if i >= len(sig) || sig[i].Text != ")" {
 		return nil, false, fmt.Errorf("malformed function declaration: expected ')'")

@@ -567,6 +567,11 @@ func (s *Server) Hover(_ context.Context, params *protocol.HoverParams) (*protoc
 	units := s.unitsForDocument(snap, docURI)
 	symHover := s.symbolHover(snap, docURI, offset, units)
 	budgetHover := func() string {
+		for _, u := range units {
+			if u.HoverSuppressedAt(docURI, offset) {
+				return ""
+			}
+		}
 		if root != nil && root.Kind != analysis.UnitUnsupported && root.HasBudget {
 			anchorLine := codec.OffsetToPosition(root.AnchorSpan.Start).Line
 			if pos.Line == anchorLine {

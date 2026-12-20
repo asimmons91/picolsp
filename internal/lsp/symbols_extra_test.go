@@ -457,7 +457,7 @@ func TestLSPIncludedNonASCIIUTF16Targets(t *testing.T) {
 	cartPath := filepath.Join(root, "game.p8")
 	libPath := filepath.Join(root, "lib.lua")
 	cartText := testCart("#include lib.lua\nlib_fn()\n")
-	libText := "local s = \"😀\"; function lib_fn(x)\n  return x\nend\n"
+	libText := "local s = \"😀\"; function lib_fn(x)\n  return x\nend\nlocal t = \"😀\"; pr"
 	writeTestFile(t, cartPath, cartText)
 	writeTestFile(t, libPath, libText)
 	cartURI := source.FileURI(cartPath)
@@ -507,6 +507,178 @@ func TestLSPIncludedNonASCIIUTF16Targets(t *testing.T) {
 	}
 	if fn == nil || fn.SelectionRange != wantRange {
 		t.Fatalf("included lib_fn symbol = %+v, want selection %+v", fn, wantRange)
+	}
+	// Included-file UTF-16 completion replacement range after a non-BMP char.
+	comp, err := s.srv.Completion(s.ctx, &protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)},
+			Position:     libCodec.OffsetToPosition(len(libText)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, ok := comp.(*protocol.CompletionList)
+	if !ok {
+		t.Fatalf("included completion = %T", comp)
+	}
+	var printItem *protocol.CompletionItem
+	for i := range cl.Items {
+		if cl.Items[i].Label == "print" {
+			printItem = &cl.Items[i]
+		}
+	}
+	if printItem == nil {
+		t.Fatalf("included UTF-16 completion missing print: %+v", cl.Items)
+	}
+	edit, ok := printItem.TextEdit.(*protocol.TextEdit)
+	if !ok {
+		t.Fatalf("included print edit = %#v", printItem.TextEdit)
+	}
+	wantEdit := libCodec.RangeForSpan(len(libText)-2, len(libText))
+	if edit.Range != wantEdit {
+		t.Fatalf("included UTF-16 print edit range = %+v, want %+v", edit.Range, wantEdit)
+	}
+	// Included-file symbol hover range after a non-BMP char.
+	tStart := strings.LastIndex(libText, "t =")
+	hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)},
+			Position:     libCodec.OffsetToPosition(tStart),
+		},
+	})
+	if err != nil || hover == nil || hover.Range == nil {
+		t.Fatalf("included UTF-16 hover = %+v, %v", hover, err)
+	}
+	wantHoverRange := libCodec.RangeForSpan(tStart, tStart+1)
+	if *hover.Range != wantHoverRange || hover.Range.Start.Character >= uint32(tStart) {
+		t.Fatalf("included UTF-16 hover range = %+v, want %+v", *hover.Range, wantHoverRange)
+	}
+	if code := s.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}
+
+func TestLSPStandaloneAnchorHoverSuppression(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "anchor.lua")
+	text := "local s = \"abc\" --[[x]] zzz\n"
+	writeTestFile(t, path, text)
+	docURI := source.FileURI(path)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(docURI), LanguageID: "pico8-lua", Version: 1, Text: text,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(docURI, 1)
+	for _, tc := range []struct {
+		name string
+		off  int
+	}{
+		{"string", strings.Index(text, `"abc"`) + 2},
+		{"comment", strings.Index(text, "--[[x]]") + 4},
+		{"unknown identifier", strings.Index(text, "zzz") + 1},
+	} {
+		hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{
+			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+				Position:     byteOffsetToPosition(text, tc.off),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hover != nil {
+			t.Errorf("hover inside %s = %+v, want nil", tc.name, hover)
+		}
+	}
+	// Whitespace on the anchor line still gets budget hover.
+	wsOff := strings.Index(text, " s")
+	hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+			Position:     byteOffsetToPosition(text, wsOff),
+		},
+	})
+	if err != nil || hover == nil {
+		t.Fatalf("anchor whitespace hover = %+v, %v", hover, err)
+	}
+	if mc, _ := hover.Contents.(*protocol.MarkupContent); mc == nil || !strings.Contains(mc.Value, "PICO-8 cart budget") {
+		t.Fatalf("anchor whitespace hover contents = %#v", hover.Contents)
+	}
+	if code := s.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}
+
+func TestLSPCartDocumentSymbolsUTF16Tabs(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "tabs.p8")
+	cartText := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nfunction first() end\n-->8\n-- logic\nlocal s = \"😀\"; function second() end\n"
+	writeTestFile(t, path, cartText)
+	cartURI := source.FileURI(path)
+	codec := NewPositionCodec([]byte(cartText), EncodingUTF16)
+	s := startSession(t)
+	s.initialize(root, []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16}, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(cartURI), LanguageID: "pico8", Version: 1, Text: cartText,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(cartURI, 1)
+	res, err := s.srv.DocumentSymbol(s.ctx, &protocol.DocumentSymbolParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)},
+	})
+	if err != nil || res == nil {
+		t.Fatalf("cart document symbols = %+v, %v", res, err)
+	}
+	syms, ok := res.(protocol.DocumentSymbolSlice)
+	if !ok || len(syms) != 2 {
+		t.Fatalf("cart document symbols = %#v", res)
+	}
+	var tab2 *protocol.DocumentSymbol
+	for i := range syms {
+		for _, ch := range syms[i].Children {
+			if ch.Name == "second" {
+				tab2 = &syms[i]
+			}
+		}
+	}
+	if tab2 == nil {
+		t.Fatalf("tab2 namespace missing: %+v", syms)
+	}
+	markerStart := strings.Index(cartText, "-->8")
+	if want := codec.RangeForSpan(markerStart, markerStart+len("-->8")); tab2.SelectionRange != want {
+		t.Fatalf("tab2 selection = %+v, want %+v", tab2.SelectionRange, want)
+	}
+	var second *protocol.DocumentSymbol
+	for i := range tab2.Children {
+		if tab2.Children[i].Name == "second" {
+			second = &tab2.Children[i]
+		}
+	}
+	if second == nil {
+		t.Fatalf("tab2 child second missing: %+v", tab2.Children)
+	}
+	secStart := strings.Index(cartText, "second")
+	wantSel := codec.RangeForSpan(secStart, secStart+len("second"))
+	if second.SelectionRange != wantSel || second.SelectionRange.Start.Character >= uint32(secStart) {
+		t.Fatalf("tab2 second selection = %+v, want %+v", second.SelectionRange, wantSel)
+	}
+	hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)},
+			Position:     codec.OffsetToPosition(secStart),
+		},
+	})
+	if err != nil || hover == nil || hover.Range == nil {
+		t.Fatalf("tab2 hover = %+v, %v", hover, err)
+	}
+	wantHover := codec.RangeForSpan(secStart, secStart+len("second"))
+	if *hover.Range != wantHover || hover.Range.Start.Character >= uint32(secStart) {
+		t.Fatalf("tab2 hover range = %+v, want %+v", *hover.Range, wantHover)
 	}
 	if code := s.close(); code != 0 {
 		t.Fatalf("exit = %d", code)

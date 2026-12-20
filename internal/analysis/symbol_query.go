@@ -72,8 +72,30 @@ func (u *Unit) flatOffsetsForOrigin(uri string, offset int) []int {
 			}
 		}
 	}
-	if len(out) == 0 && offset < segs[0].OriginStart && leadingBlankOffset(u, uri, offset, origin) {
-		add(segs[0].FlatStart)
+	if len(out) == 0 && leadingBlankOffset(u, uri, offset, origin) {
+		for i := range segs {
+			if segs[i].OriginStart > offset {
+				add(segs[i].FlatStart)
+				break
+			}
+		}
+	}
+	// Included origins can also end in loader-dropped NUL/bare-CR tails.
+	if len(out) == 0 && uri != u.RootURI && offset == originLen {
+		last := segs[len(segs)-1]
+		if last.OriginEnd >= 0 && last.OriginEnd < originLen {
+			tail := origin[last.OriginEnd:originLen]
+			hasNUL := false
+			for _, c := range tail {
+				if c == 0 {
+					hasNUL = true
+					break
+				}
+			}
+			if hasNUL || (len(tail) > 0 && tail[len(tail)-1] == '\r') {
+				add(last.FlatEnd)
+			}
+		}
 	}
 	sort.Ints(out)
 	return out
@@ -140,14 +162,14 @@ func onlyLineEndings(src []byte) bool {
 }
 
 func (u *Unit) afterStrippedFinalNewline(uri string, offset int) bool {
-	if u == nil || uri != u.RootURI {
+	if u == nil {
 		return false
 	}
 	origin := u.OriginSources[uri]
 	if offset <= 0 || offset != len(origin) {
 		return false
 	}
-	return origin[offset-1] == '\n'
+	return origin[offset-1] == '\n' || origin[offset-1] == '\r'
 }
 
 func (u *Unit) isFlatSuppressed(offset int) bool {
@@ -155,7 +177,36 @@ func (u *Unit) isFlatSuppressed(offset int) bool {
 		return false
 	}
 	for _, sp := range u.Assembled.SuppressedSyntaxSpans {
-		if offset >= sp.Start && offset <= sp.End {
+		if offset >= sp.Start && offset < sp.End {
+			return true
+		}
+		if offset == sp.End {
+			if offset >= len(u.Assembled.Text) {
+				return true
+			}
+			if c := u.Assembled.Text[offset]; c == '\n' || c == '\r' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HoverSuppressedAt reports whether an origin position lies on a token kind
+// that must not fall back to budget hover (comments, strings, numbers,
+// identifiers, or keywords).
+func (u *Unit) HoverSuppressedAt(uri string, offset int) bool {
+	if u == nil || u.Tree == nil {
+		return false
+	}
+	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
+		tok := tokenContaining(u.Tree.Tokens, flatOff)
+		if tok == nil {
+			continue
+		}
+		switch tok.Kind {
+		case lexer.TokenLineComment, lexer.TokenLongComment, lexer.TokenString, lexer.TokenLongString,
+			lexer.TokenNumber, lexer.TokenIdentifier, lexer.TokenKeyword:
 			return true
 		}
 	}
@@ -185,6 +236,9 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	}
 	prefixStart := offset
 	for prefixStart > 0 && isIdentifierByte(origin[prefixStart-1]) {
+		prefixStart--
+	}
+	if prefixStart == offset && prefixStart > 0 && origin[prefixStart-1] == '?' {
 		prefixStart--
 	}
 	prefix := string(origin[prefixStart:offset])
@@ -217,7 +271,7 @@ func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSp
 		return res
 	}
 	replaceURI := uri
-	isMember, triggerChar, triggerFlatPos := memberContextAt(flat, tokens, flatOffset, afterFinalNewline)
+	isMember, triggerChar, triggerFlatPos := memberContextAt(flat, tokens, flatOffset, prefix, afterFinalNewline)
 	if isMember {
 		items := idx.memberCompletions(flat, triggerFlatPos, triggerChar, prefix, replaceURI, replaceSpan)
 		sortCompletionItems(items)
@@ -230,14 +284,11 @@ func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSp
 	return res
 }
 
-func memberContextAt(flat []byte, tokens []lexer.Token, flatOffset int, afterFinalNewline bool) (bool, byte, int) {
+func memberContextAt(flat []byte, tokens []lexer.Token, flatOffset int, prefix string, afterFinalNewline bool) (bool, byte, int) {
 	if afterFinalNewline {
 		return false, 0, 0
 	}
-	prefixStart := flatOffset
-	for prefixStart > 0 && prefixStart <= len(flat) && isIdentifierByte(flat[prefixStart-1]) {
-		prefixStart--
-	}
+	prefixStart := flatOffset - len(prefix)
 	if prefixStart < 0 || prefixStart > len(flat) {
 		return false, 0, 0
 	}
@@ -274,7 +325,13 @@ func codeSuppressedAt(flat []byte, tokens []lexer.Token, offset int, afterFinalN
 			if prev.Kind == lexer.TokenLineComment && !afterFinalNewline {
 				return true
 			}
-			if prev.Invalid && (prev.Kind == lexer.TokenString || prev.Kind == lexer.TokenLongString || prev.Kind == lexer.TokenLongComment) {
+			if prev.Kind == lexer.TokenNumber && strings.HasSuffix(prev.Text, ".") {
+				return true
+			}
+			if prev.Invalid && !afterFinalNewline && (prev.Kind == lexer.TokenString || prev.Kind == lexer.TokenLongComment) {
+				return true
+			}
+			if prev.Invalid && prev.Kind == lexer.TokenLongString {
 				return true
 			}
 		}
@@ -294,7 +351,7 @@ func inCommentAt(flat []byte, tokens []lexer.Token, offset int, afterFinalNewlin
 			if prev.Kind == lexer.TokenLineComment && !afterFinalNewline {
 				return true
 			}
-			if prev.Kind == lexer.TokenLongComment && prev.Invalid {
+			if prev.Kind == lexer.TokenLongComment && prev.Invalid && !afterFinalNewline {
 				return true
 			}
 		}
@@ -495,10 +552,14 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 		}
 		return items
 	}
-	if receiver == nil || receiver.MemberSet == nil {
+	if receiver == nil {
 		return nil
 	}
-	for name, member := range receiver.MemberSet.Members {
+	mset := receiver.memberSetAt(triggerPos)
+	if mset == nil {
+		return nil
+	}
+	for name, member := range mset.Members {
 		if !strings.HasPrefix(name, prefix) {
 			continue
 		}
@@ -558,10 +619,14 @@ func (idx *SymbolIndex) resolveChainBase(tokens []lexer.Token, baseIdx int, keys
 	}
 	bind := base
 	for _, key := range keys {
-		if bind == nil || bind.MemberSet == nil {
+		if bind == nil {
 			return nil, false, false
 		}
-		bind = bind.MemberSet.Members[key]
+		mset := bind.memberSetAt(atOffset)
+		if mset == nil {
+			return nil, false, false
+		}
+		bind = mset.Members[key]
 		if bind == nil {
 			return nil, false, false
 		}
@@ -572,7 +637,7 @@ func (idx *SymbolIndex) resolveChainBase(tokens []lexer.Token, baseIdx int, keys
 	if bind.isStringAt(atOffset) {
 		return bind, true, true
 	}
-	if bind.MemberSet != nil {
+	if bind.memberSetAt(atOffset) != nil {
 		return bind, false, true
 	}
 	return nil, false, false
@@ -1129,8 +1194,11 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int, afterFinalNewline bool) 
 	// String-call sugar (f"x" / f[[x]]) has no delimiter frame; when the caret
 	// is inside a string literal directly following a callable prefix, that
 	// one-argument call is the innermost call context.
-	if tok := tokenContaining(tokens, flatOffset); tok != nil &&
-		(tok.Kind == lexer.TokenString || tok.Kind == lexer.TokenLongString) {
+	tok := tokenContaining(tokens, flatOffset)
+	if tok == nil {
+		tok = unterminatedStringEndingAt(tokens, flatOffset)
+	}
+	if tok != nil && (tok.Kind == lexer.TokenString || tok.Kind == lexer.TokenLongString) {
 		if prev := prevSigTokenIdx(tokens, tok.Span.Start); prev >= 0 && isCallablePrefixToken(tokens, prev) {
 			entry, _ := idx.resolveCallTarget(tokens, tokenIndexOf(tokens, tok))
 			if entry == nil || len(entry.Signatures) == 0 {
@@ -1234,6 +1302,18 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int, afterFinalNewline bool) 
 		argCount = activeParam + 1
 	}
 	return buildSignatureHelp(entry, activeParam, argCount)
+}
+
+func unterminatedStringEndingAt(tokens []lexer.Token, offset int) *lexer.Token {
+	if offset <= 0 || len(tokens) == 0 {
+		return nil
+	}
+	i := sort.Search(len(tokens), func(i int) bool { return tokens[i].Span.End >= offset })
+	if i < len(tokens) && tokens[i].Span.End == offset && tokens[i].Invalid &&
+		(tokens[i].Kind == lexer.TokenString || tokens[i].Kind == lexer.TokenLongString) {
+		return &tokens[i]
+	}
+	return nil
 }
 
 func tokenIndexOf(tokens []lexer.Token, target *lexer.Token) int {
@@ -1491,6 +1571,7 @@ func (u *Unit) cartDocumentSymbols(uri string) []DocumentSymbol {
 		if len(children) == 0 {
 			continue
 		}
+		clampDocumentSymbolRanges(children, rangeStart, rangeEnd)
 		sortDocumentSymbols(children)
 		name := tab.Name
 		if name == "" {
@@ -1656,6 +1737,30 @@ func firstLineSpanIn(src []byte, start int) source.Span {
 	return source.Span{Start: start, End: end}
 }
 
+func clampDocumentSymbolRanges(syms []DocumentSymbol, start, end int) {
+	for i := range syms {
+		if syms[i].Range.Start < start {
+			syms[i].Range.Start = start
+		}
+		if syms[i].Range.End > end {
+			syms[i].Range.End = end
+		}
+		if syms[i].Range.End < syms[i].Range.Start {
+			syms[i].Range.End = syms[i].Range.Start
+		}
+		if syms[i].SelectionRange.Start < start {
+			syms[i].SelectionRange.Start = start
+		}
+		if syms[i].SelectionRange.End > end {
+			syms[i].SelectionRange.End = end
+		}
+		if syms[i].SelectionRange.End < syms[i].SelectionRange.Start {
+			syms[i].SelectionRange.End = syms[i].SelectionRange.Start
+		}
+		clampDocumentSymbolRanges(syms[i].Children, start, end)
+	}
+}
+
 func sortDocumentSymbols(syms []DocumentSymbol) {
 	sort.SliceStable(syms, func(i, j int) bool {
 		a, b := syms[i], syms[j]
@@ -1673,11 +1778,15 @@ func (idx *SymbolIndex) scopeAtOffset(offset int) *Scope {
 	if idx == nil || idx.RootScope == nil {
 		return nil
 	}
+	flatLen := 0
+	if idx.Unit != nil && idx.Unit.Assembled != nil {
+		flatLen = len(idx.Unit.Assembled.Text)
+	}
 	scope := idx.RootScope
 	for {
 		var next *Scope
 		for _, child := range scope.Children {
-			if offset >= child.Span.Start && offset <= child.Span.End {
+			if offset >= child.Span.Start && (offset < child.Span.End || (offset == child.Span.End && offset < flatLen)) {
 				if next == nil || child.Depth > next.Depth ||
 					(child.Depth == next.Depth && child.Span.Len() < next.Span.Len()) {
 					next = child

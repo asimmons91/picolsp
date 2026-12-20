@@ -481,10 +481,19 @@ func (p *typeParser) parseTableType() (*TypeExpr, error) {
 	start := p.cur().start
 	p.next() // {
 	e := p.makeExpr(TypeTable, start, nil)
+	firstField := true
 	for p.cur().kind != tokEOF && !(p.cur().kind == tokPunct && p.cur().text == "}") {
-		if p.cur().kind == tokPunct && (p.cur().text == "," || p.cur().text == ";") {
-			p.next()
-			continue
+		if !firstField {
+			if p.cur().kind == tokPunct && (p.cur().text == "," || p.cur().text == ";") {
+				p.next()
+				if p.cur().kind == tokPunct && p.cur().text == "}" {
+					break
+				}
+			} else {
+				return nil, fmt.Errorf("expected ',' or ';' between table type fields near %q", p.cur().text)
+			}
+		} else if p.cur().kind == tokPunct && (p.cur().text == "," || p.cur().text == ";") {
+			return nil, fmt.Errorf("unexpected token %q in table type %q", p.cur().text, p.src)
 		}
 		var field TypeField
 		if p.cur().kind == tokPunct && p.cur().text == "[" {
@@ -524,6 +533,7 @@ func (p *typeParser) parseTableType() (*TypeExpr, error) {
 			return nil, fmt.Errorf("unexpected token %q in table type %q", p.cur().text, p.src)
 		}
 		e.Fields = append(e.Fields, field)
+		firstField = false
 	}
 	if err := p.expectPunct("}"); err != nil {
 		return nil, err

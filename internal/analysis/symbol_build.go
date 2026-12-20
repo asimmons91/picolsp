@@ -29,6 +29,10 @@ func buildSymbolIndex(u *Unit) *SymbolIndex {
 	b.idx = &SymbolIndex{
 		Unit: u, Globals: map[string]*Binding{}, Types: map[string]*Binding{},
 	}
+	b.userGlobals = map[string]bool{}
+	if u.Tree.Root != nil {
+		b.collectUserGlobals(u.Tree.Root)
+	}
 	b.idx.RootScope = b.addScope(nil, source.Span{Start: 0, End: len(b.flat)})
 	b.scanDocsAndTypes()
 	if u.Tree.Root != nil {
@@ -108,6 +112,292 @@ func (b *builder) scanDocsAndTypes() {
 		}
 		b.processDocBlock(doc)
 		i = lastIdx + 1
+	}
+}
+
+func (b *builder) collectUserGlobals(n *parser.Node) {
+	if n == nil {
+		return
+	}
+	b.collectGlobalsBlock(n, map[string]bool{})
+}
+
+func cloneLocalSet(in map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func (b *builder) collectGlobalsBlock(block *parser.Node, locals map[string]bool) {
+	if block == nil {
+		return
+	}
+	for _, child := range block.Children() {
+		b.collectGlobalsStmt(child, locals)
+	}
+}
+
+func (b *builder) collectGlobalsParams(paramsNode *parser.Node, locals map[string]bool) {
+	for _, pd := range b.paramDecls(paramsNode) {
+		if !pd.vararg {
+			locals[pd.name] = true
+		}
+	}
+}
+
+func (b *builder) collectGlobalsStmt(stmt *parser.Node, locals map[string]bool) {
+	if stmt == nil {
+		return
+	}
+	switch stmt.Kind {
+	case parser.NodeChunk, parser.NodeBlock:
+		b.collectGlobalsBlock(stmt, locals)
+	case parser.NodeLocalDeclStmt:
+		seenEq := false
+		var names []string
+		for _, part := range stmt.Parts {
+			if part.Node != nil {
+				if !seenEq && part.Node.Kind == parser.NodeNameExpr {
+					toks := part.Node.Tokens()
+					if len(toks) > 0 {
+						if tok := b.token(toks[0]); tok.Kind == lexer.TokenIdentifier {
+							names = append(names, tok.Text)
+						}
+					}
+					continue
+				}
+				b.collectGlobalsExpr(part.Node, locals)
+				continue
+			}
+			if part.Token >= 0 {
+				if tok := b.token(part.Token); tok.Kind == lexer.TokenOperator && tok.Text == "=" {
+					seenEq = true
+				}
+			}
+		}
+		for _, name := range names {
+			locals[name] = true
+		}
+	case parser.NodeLocalFunctionStmt:
+		var paramsNode, body *parser.Node
+		var name string
+		for _, part := range stmt.Parts {
+			if part.Node == nil {
+				continue
+			}
+			switch part.Node.Kind {
+			case parser.NodeNameExpr:
+				if name == "" {
+					toks := part.Node.Tokens()
+					if len(toks) > 0 {
+						if tok := b.token(toks[0]); tok.Kind == lexer.TokenIdentifier {
+							name = tok.Text
+						}
+					}
+				}
+			case parser.NodeFunctionParams:
+				paramsNode = part.Node
+			case parser.NodeBlock:
+				if body == nil {
+					body = part.Node
+				}
+			}
+		}
+		if name != "" {
+			locals[name] = true
+		}
+		child := cloneLocalSet(locals)
+		b.collectGlobalsParams(paramsNode, child)
+		b.collectGlobalsBlock(body, child)
+	case parser.NodeFunctionStmt:
+		var names []string
+		var paramsNode, body *parser.Node
+		for _, part := range stmt.Parts {
+			if part.Node != nil {
+				switch part.Node.Kind {
+				case parser.NodeNameExpr:
+					toks := part.Node.Tokens()
+					if len(toks) > 0 {
+						if tok := b.token(toks[0]); tok.Kind == lexer.TokenIdentifier {
+							names = append(names, tok.Text)
+						}
+					}
+				case parser.NodeFunctionParams:
+					paramsNode = part.Node
+				case parser.NodeBlock:
+					if body == nil {
+						body = part.Node
+					}
+				}
+			}
+		}
+		if len(names) == 1 && !locals[names[0]] {
+			b.userGlobals[names[0]] = true
+		}
+		child := cloneLocalSet(locals)
+		b.collectGlobalsParams(paramsNode, child)
+		b.collectGlobalsBlock(body, child)
+	case parser.NodeAssignStmt:
+		seenEq := false
+		for _, part := range stmt.Parts {
+			if part.Node != nil {
+				if !seenEq && part.Node.Kind == parser.NodeNameExpr {
+					toks := part.Node.Tokens()
+					if len(toks) > 0 {
+						if tok := b.token(toks[0]); tok.Kind == lexer.TokenIdentifier && !locals[tok.Text] {
+							b.userGlobals[tok.Text] = true
+						}
+					}
+				}
+				b.collectGlobalsExpr(part.Node, locals)
+				continue
+			}
+			if part.Token >= 0 {
+				if tok := b.token(part.Token); tok.Kind == lexer.TokenOperator && tok.Text == "=" {
+					seenEq = true
+				}
+			}
+		}
+	case parser.NodeIfStmt, parser.NodeShorthandIfStmt, parser.NodeWhileStmt, parser.NodeShorthandWhileStmt:
+		for _, part := range stmt.Parts {
+			if part.Node == nil {
+				continue
+			}
+			if part.Node.Kind == parser.NodeBlock {
+				b.collectGlobalsBlock(part.Node, cloneLocalSet(locals))
+			} else {
+				b.collectGlobalsExpr(part.Node, locals)
+			}
+		}
+	case parser.NodeNumericForStmt:
+		seenEquals := false
+		var body *parser.Node
+		child := cloneLocalSet(locals)
+		for _, part := range stmt.Parts {
+			if part.Node != nil {
+				switch part.Node.Kind {
+				case parser.NodeNameExpr:
+					toks := part.Node.Tokens()
+					if !seenEquals && len(toks) > 0 {
+						if tok := b.token(toks[0]); tok.Kind == lexer.TokenIdentifier {
+							child[tok.Text] = true
+						}
+					} else {
+						b.collectGlobalsExpr(part.Node, locals)
+					}
+				case parser.NodeBlock:
+					if body == nil {
+						body = part.Node
+					}
+				default:
+					b.collectGlobalsExpr(part.Node, locals)
+				}
+				continue
+			}
+			if part.Token >= 0 {
+				if tok := b.token(part.Token); tok.Kind == lexer.TokenOperator && tok.Text == "=" {
+					seenEquals = true
+				}
+			}
+		}
+		b.collectGlobalsBlock(body, child)
+	case parser.NodeGenericForStmt:
+		seenIn := false
+		var body *parser.Node
+		child := cloneLocalSet(locals)
+		for _, part := range stmt.Parts {
+			if part.Node != nil {
+				switch {
+				case part.Node.Kind == parser.NodeBlock && body == nil:
+					body = part.Node
+				case part.Node.Kind == parser.NodeNameExpr && !seenIn:
+					toks := part.Node.Tokens()
+					if len(toks) > 0 {
+						if tok := b.token(toks[0]); tok.Kind == lexer.TokenIdentifier {
+							child[tok.Text] = true
+						}
+					}
+				default:
+					b.collectGlobalsExpr(part.Node, locals)
+				}
+				continue
+			}
+			if part.Token >= 0 {
+				if tok := b.token(part.Token); tok.Kind == lexer.TokenKeyword && tok.Text == "in" {
+					seenIn = true
+				}
+			}
+		}
+		b.collectGlobalsBlock(body, child)
+	case parser.NodeRepeatStmt:
+		var body, cond *parser.Node
+		seenUntil := false
+		for _, part := range stmt.Parts {
+			if part.Node != nil {
+				if part.Node.Kind == parser.NodeBlock && !seenUntil {
+					body = part.Node
+				} else if seenUntil {
+					cond = part.Node
+				}
+				continue
+			}
+			if part.Token >= 0 {
+				if tok := b.token(part.Token); tok.Kind == lexer.TokenKeyword && tok.Text == "until" {
+					seenUntil = true
+				}
+			}
+		}
+		child := cloneLocalSet(locals)
+		b.collectGlobalsBlock(body, child)
+		b.collectGlobalsExpr(cond, child)
+	case parser.NodeDoStmt:
+		for _, child := range stmt.Children() {
+			if child.Kind == parser.NodeBlock {
+				b.collectGlobalsBlock(child, cloneLocalSet(locals))
+			} else {
+				b.collectGlobalsExpr(child, locals)
+			}
+		}
+	default:
+		for _, child := range stmt.Children() {
+			if child.Kind == parser.NodeBlock {
+				b.collectGlobalsBlock(child, cloneLocalSet(locals))
+			} else {
+				b.collectGlobalsExpr(child, locals)
+			}
+		}
+	}
+}
+
+func (b *builder) collectGlobalsExpr(expr *parser.Node, locals map[string]bool) {
+	if expr == nil {
+		return
+	}
+	if expr.Kind == parser.NodeFunctionExpr {
+		child := cloneLocalSet(locals)
+		var paramsNode, body *parser.Node
+		for _, ch := range expr.Children() {
+			switch ch.Kind {
+			case parser.NodeFunctionParams:
+				paramsNode = ch
+			case parser.NodeBlock:
+				if body == nil {
+					body = ch
+				}
+			}
+		}
+		b.collectGlobalsParams(paramsNode, child)
+		b.collectGlobalsBlock(body, child)
+		return
+	}
+	for _, child := range expr.Children() {
+		if child.Kind == parser.NodeBlock {
+			b.collectGlobalsBlock(child, cloneLocalSet(locals))
+		} else {
+			b.collectGlobalsExpr(child, locals)
+		}
 	}
 }
 
@@ -866,7 +1156,7 @@ func (b *builder) buildLocalDecl(stmt *parser.Node, scope *Scope, currentFunc *B
 			if tb := b.idx.Types[bind.Name]; tb != nil {
 				bind.OutlineAnchor = tb
 			}
-		} else if b.funcDepth == 0 && bind.Outline == nil {
+		} else if b.funcDepth == 0 && scope == b.idx.RootScope && bind.Outline == nil {
 			bind.Outline = &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true}
 		}
 		bindings = append(bindings, bind)
@@ -876,7 +1166,7 @@ func (b *builder) buildLocalDecl(stmt *parser.Node, scope *Scope, currentFunc *B
 		if i < len(bindings) {
 			target = bindings[i]
 		}
-		b.evalAssignedValue(r, target, scope, currentFunc)
+		b.evalAssignedValue(r, target, scope, currentFunc, stmt.Span.End)
 	}
 	for i, bind := range bindings {
 		bind.setStringAt(stmt.Span.End, i < len(rhs) && isStringLiteralNode(rhs[i]))
@@ -914,6 +1204,7 @@ func (b *builder) buildLocalFunction(stmt *parser.Node, scope *Scope, currentFun
 	}
 	tok := b.token(nameTokIdx)
 	bind := b.newBinding(scope, BindFunction, tok.Text, tok.Span, stmt.Span)
+	bind.BaseKind = BindLocal
 	bind.IsLocal = true
 	bind.IsFunction = true
 	bind.VisibleFrom = tok.Span.End
@@ -922,7 +1213,7 @@ func (b *builder) buildLocalFunction(stmt *parser.Node, scope *Scope, currentFun
 	})
 	b.applyDoc(bind, doc)
 	if bind.Outline == nil {
-		allowTop := b.funcDepth == 0
+		allowTop := b.funcDepth == 0 && scope == b.idx.RootScope
 		var parentFunc *Binding
 		if currentFunc != nil && currentFunc.Outline != nil {
 			parentFunc = currentFunc
@@ -1104,6 +1395,8 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 		return
 	}
 	target.IsFunction = true
+	target.MemberSet = nil
+	target.recordMemberSet(stmt.Span.End, nil)
 	if isMethod {
 		target.Kind = BindMethod
 		target.IsMethod = true
@@ -1188,7 +1481,7 @@ func (b *builder) buildAssign(stmt *parser.Node, scope *Scope, currentFunc *Bind
 		if i < len(targetBindings) {
 			bind = targetBindings[i]
 		}
-		b.evalAssignedValue(r, bind, scope, currentFunc)
+		b.evalAssignedValue(r, bind, scope, currentFunc, stmt.Span.End)
 		if bind != nil {
 			bind.setStringAt(stmt.Span.End, isStringLiteralNode(r))
 		}
@@ -1216,6 +1509,7 @@ func (b *builder) buildCompoundAssign(stmt *parser.Node, scope *Scope, currentFu
 		b.evalExpr(rhs, scope, currentFunc)
 	}
 	if bind != nil {
+		b.markNonTableValue(bind, stmt.Span.End)
 		bind.setStringAt(stmt.Span.End, false)
 	}
 }
@@ -1251,7 +1545,7 @@ func (b *builder) assignTarget(target *parser.Node, stmt *parser.Node, scope *Sc
 				if tb := b.idx.Types[bind.Name]; tb != nil {
 					bind.OutlineAnchor = tb
 				}
-			} else if b.funcDepth == 0 {
+			} else if b.funcDepth == 0 && bind.OutlineAnchor == nil {
 				b.addExtraOutline(bind, &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true})
 			}
 		}
@@ -1259,9 +1553,7 @@ func (b *builder) assignTarget(target *parser.Node, stmt *parser.Node, scope *Sc
 		if bind.Doc == nil {
 			b.applyDoc(bind, doc)
 		}
-		if bind.FullSpan.Start == bind.FullSpan.End {
-			bind.FullSpan = stmt.Span
-		}
+		bind.FullSpan = stmt.Span
 		return bind
 	case parser.NodeFieldExpr, parser.NodeIndexExpr:
 		return b.assignFieldChainTarget(target, stmt, scope, currentFunc, doc)
@@ -1463,6 +1755,9 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 	if dynamic {
 		return nil
 	}
+	if final != nil {
+		final.FullSpan = stmt.Span
+	}
 	return final
 }
 
@@ -1482,21 +1777,25 @@ func (b *builder) isIdentifierSpan(span source.Span) bool {
 	return true
 }
 
-func (b *builder) evalAssignedValue(n *parser.Node, target *Binding, scope *Scope, currentFunc *Binding) {
+func (b *builder) evalAssignedValue(n *parser.Node, target *Binding, scope *Scope, currentFunc *Binding, offset int) {
 	if n == nil {
 		return
 	}
 	switch n.Kind {
 	case parser.NodeTableExpr:
 		if target != nil {
+			b.clearFunctionMetadata(target)
 			b.memberSetFor(target)
 			b.evalTableExpr(n, scope, currentFunc, target)
+			target.recordMemberSet(offset, target.MemberSet)
 		} else {
 			b.evalTableExpr(n, scope, currentFunc, nil)
 		}
 	case parser.NodeFunctionExpr:
 		if target != nil {
-			if target.Kind == BindTableMember {
+			target.MemberSet = nil
+			target.recordMemberSet(offset, nil)
+			if target.Kind == BindTableMember || target.Kind == BindMethod || target.Kind == BindFunction {
 				target.Kind = BindFunction
 			}
 			b.evalFunctionExpr(n, scope, currentFunc, target)
@@ -1504,6 +1803,9 @@ func (b *builder) evalAssignedValue(n *parser.Node, target *Binding, scope *Scop
 			b.evalFunctionExpr(n, scope, currentFunc, nil)
 		}
 	default:
+		if target != nil {
+			b.markNonTableValue(target, offset)
+		}
 		b.evalExpr(n, scope, currentFunc)
 	}
 }
@@ -1587,10 +1889,10 @@ func (b *builder) evalTableExpr(expr *parser.Node, scope *Scope, currentFunc *Bi
 		}
 		if valueNode != nil {
 			if member != nil {
-				b.evalAssignedValue(valueNode, member, scope, currentFunc)
+				b.evalAssignedValue(valueNode, member, scope, currentFunc, field.Span.End)
 				member.setStringAt(field.Span.End, isStringLiteralNode(valueNode))
 			} else {
-				b.evalAssignedValue(valueNode, nil, scope, currentFunc)
+				b.evalAssignedValue(valueNode, nil, scope, currentFunc, field.Span.End)
 			}
 		}
 	}
@@ -1695,6 +1997,12 @@ func (b *builder) evalExpr(expr *parser.Node, scope *Scope, currentFunc *Binding
 		}
 		if len(children) > 1 {
 			b.evalExpr(children[1], scope, currentFunc)
+			if name, span, ok := b.resolveStaticStringNode(children[1]); ok && span.Start != span.End {
+				b.pending = append(b.pending, pendingRef{
+					kind: pField, flatSpan: span, name: name, scope: scope,
+					baseNode: children[0], atOffset: children[0].Span.Start,
+				})
+			}
 		}
 	case parser.NodeCallExpr:
 		for _, child := range expr.Children() {
@@ -1939,8 +2247,8 @@ func (b *builder) resolvePending() {
 			if isString || receiver == nil {
 				continue
 			}
-			if receiver.MemberSet != nil {
-				if member := receiver.MemberSet.Members[pr.name]; member != nil {
+			if mset := receiver.memberSetAt(pr.atOffset); mset != nil {
+				if member := mset.Members[pr.name]; member != nil {
 					b.idx.Refs = append(b.idx.Refs, Ref{
 						FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefField, Binding: member,
 					})
@@ -1959,11 +2267,13 @@ func (b *builder) resolvePending() {
 				}
 				continue
 			}
-			if receiver != nil && receiver.MemberSet != nil {
-				if member := receiver.MemberSet.Members[pr.name]; member != nil {
-					b.idx.Refs = append(b.idx.Refs, Ref{
-						FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefMethod, Binding: member,
-					})
+			if receiver != nil {
+				if mset := receiver.memberSetAt(pr.atOffset); mset != nil {
+					if member := mset.Members[pr.name]; member != nil {
+						b.idx.Refs = append(b.idx.Refs, Ref{
+							FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefMethod, Binding: member,
+						})
+					}
 				}
 			}
 		case pType:
@@ -2037,10 +2347,11 @@ func (b *builder) resolveReceiver(node *parser.Node, scope *Scope, atOffset int)
 				}
 			}
 		}
-		if fieldTokIdx < 0 || base.MemberSet == nil {
+		mset := base.memberSetAt(atOffset)
+		if fieldTokIdx < 0 || mset == nil {
 			return nil, false, false
 		}
-		member := base.MemberSet.Members[b.token(fieldTokIdx).Text]
+		member := mset.Members[b.token(fieldTokIdx).Text]
 		if member == nil {
 			return nil, false, false
 		}
@@ -2054,14 +2365,18 @@ func (b *builder) resolveReceiver(node *parser.Node, scope *Scope, atOffset int)
 			return nil, false, false
 		}
 		base, isString, ok := b.resolveReceiver(children[0], scope, atOffset)
-		if !ok || isString || base == nil || base.MemberSet == nil {
+		if !ok || isString || base == nil {
 			return nil, isString, ok
+		}
+		mset := base.memberSetAt(atOffset)
+		if mset == nil {
+			return nil, false, false
 		}
 		name, _, ok := b.resolveStaticStringNode(children[1])
 		if !ok {
 			return nil, false, false
 		}
-		member := base.MemberSet.Members[name]
+		member := mset.Members[name]
 		if member == nil {
 			return nil, false, false
 		}

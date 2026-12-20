@@ -108,9 +108,9 @@ overloads, `@cast`, `@diagnostic`, and meta files).
 ## Edge cases and quirks
 
 PICO-8-specific edges are tracked in [quirks.md](quirks.md): numeric literal
-forms (`NUM-*`), metatable support (`META-*`), and catalog/string-method
-typing (`API-*`); malformed annotations and shared-`.lua` context aggregation
-are finalized in Phase 4.
+forms (`NUM-*`), metatable support (`META-*`), and catalog typing (`API-*`;
+`API-001` established that 0.2.7 has no string methods); malformed annotations
+and shared-`.lua` context aggregation are finalized in Phase 4.
 
 ## Oracle evidence and fixtures
 
@@ -126,8 +126,9 @@ probes (`META-*`), and the full false-positive regression corpus.
 - Final Phase 4 grammar/semantics for the expanded LuaCATS tags and type
   system; the Phase 3 reference pin is recorded above and in
   [catalog-workflow.md](catalog-workflow.md).
-- Metatable support/metamethods (`META-*`), string-method/coroutine typing
-  details for Phase 4, and the full false-positive regression corpus.
+- Metatable support/metamethods (`META-*`), coroutine typing and any future
+  string-method catalog details for Phase 4, and the full false-positive
+  regression corpus.
 - Final code-name/message wording, overload/generic/variance edge rules, and
   performance caching approach.
 

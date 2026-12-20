@@ -240,3 +240,31 @@ func TestParseTypeMalformedNumbersAndFunctionCommas(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTypeTableSeparatorsAndMalformedDeclarations(t *testing.T) {
+	for _, bad := range []string{
+		"{a: number b: string}",
+		"{,a: number}",
+		"{a: number,,b: string}",
+	} {
+		if expr, err := ParseType(bad); err == nil {
+			t.Errorf("ParseType(%q) = %+v, want error", bad, expr)
+		}
+	}
+	if expr, err := ParseType("{a: number; b?: string, [string]: boolean}"); err != nil || len(expr.Fields) != 3 {
+		t.Errorf("valid table type = %+v err=%v", expr, err)
+	}
+	for _, bad := range []string{
+		"function bad(a b) end",
+		"function bad(a,,b) end",
+		"function bad(a,) end",
+	} {
+		src := "---@meta\n\n--- Bad.\n---@param a number\n---@param b number\n" + bad + "\n"
+		if _, err := ParseDefinitionFile("bad.lua", []byte(src)); err == nil {
+			t.Errorf("malformed declaration %q accepted", bad)
+		}
+	}
+	if _, err := ParseDefinitionFile("good.lua", []byte("---@meta\n\n--- Good.\nfunction good(a, b) end\n")); err != nil {
+		t.Errorf("valid declaration rejected: %v", err)
+	}
+}

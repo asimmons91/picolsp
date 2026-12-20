@@ -11,8 +11,7 @@ function load(filename, breadcrumb, param_str) end
 ---@param filename string Destination cartridge filename.
 function save(filename) end
 
---- Open the PICO-8 cartridge folder in the host operating system's file
---- browser.
+--- Reveal the active cartridge directory in the system file manager.
 function folder() end
 
 --- List cartridges and folders in a PICO-8 directory, or return them as a

@@ -59,10 +59,16 @@ type stringState struct {
 	IsString bool
 }
 
+type memberSetState struct {
+	Offset int
+	Set    *MemberSet
+}
+
 // Binding is one lexical/global/member/type symbol binding.
 type Binding struct {
 	ID              int
 	Kind            BindingKind
+	BaseKind        BindingKind
 	Name            string
 	QualifiedName   string
 	NameSpan        source.Span // flat
@@ -70,6 +76,7 @@ type Binding struct {
 	Scope           *Scope
 	DefinitionSites []SourceLocation
 	MemberSet       *MemberSet
+	MemberHistory   []memberSetState
 	Doc             *luacats.DocBlock
 	Builtin         *catalog.Entry
 	Owner           *Binding
@@ -122,6 +129,62 @@ func (b *Binding) isStringAt(offset int) bool {
 		return state
 	}
 	return b.StringValue && len(b.StringHistory) == 0
+}
+
+func (b *Binding) recordMemberSet(offset int, set *MemberSet) {
+	if b == nil || offset < 0 {
+		return
+	}
+	b.MemberHistory = append(b.MemberHistory, memberSetState{Offset: offset, Set: set})
+}
+
+func (b *Binding) memberSetAt(offset int) *MemberSet {
+	if b == nil {
+		return nil
+	}
+	best := -1
+	var set *MemberSet
+	found := false
+	for _, h := range b.MemberHistory {
+		if h.Offset <= offset && h.Offset >= best {
+			best = h.Offset
+			set = h.Set
+			found = true
+		}
+	}
+	if found {
+		return set
+	}
+	return b.MemberSet
+}
+
+func (b *builder) clearFunctionMetadata(bind *Binding) {
+	if bind == nil {
+		return
+	}
+	bind.IsFunction = false
+	bind.IsMethod = false
+	bind.DeclSnippet = ""
+	bind.Params = nil
+	bind.Vararg = false
+	if bind.BaseKind != "" {
+		bind.Kind = bind.BaseKind
+	} else if bind.IsLocal {
+		bind.Kind = BindLocal
+	} else if bind.IsGlobal {
+		bind.Kind = BindGlobal
+	} else if bind.Kind == BindFunction || bind.Kind == BindMethod {
+		bind.Kind = BindTableMember
+	}
+}
+
+func (b *builder) markNonTableValue(bind *Binding, offset int) {
+	if bind == nil {
+		return
+	}
+	b.clearFunctionMetadata(bind)
+	bind.MemberSet = nil
+	bind.recordMemberSet(offset, nil)
 }
 
 // RefKind classifies a reference occurrence.
@@ -270,6 +333,7 @@ type builder struct {
 	nextBindID  int
 	nextOrder   int
 	funcDepth   int
+	userGlobals map[string]bool
 }
 
 func (b *builder) addScope(parent *Scope, span source.Span) *Scope {
@@ -313,7 +377,7 @@ func (b *builder) addDefinitionSite(bind *Binding, flatSpan source.Span) {
 
 func (b *builder) newBinding(scope *Scope, kind BindingKind, name string, nameSpan, fullSpan source.Span) *Binding {
 	bind := &Binding{
-		ID: b.nextBindID, Kind: kind, Name: name, NameSpan: nameSpan,
+		ID: b.nextBindID, Kind: kind, BaseKind: kind, Name: name, NameSpan: nameSpan,
 		FullSpan: fullSpan, Scope: scope, VisibleFrom: -1, Order: b.nextOrder,
 	}
 	b.nextBindID++
@@ -365,7 +429,7 @@ func (b *builder) ensureGlobal(name string) *Binding {
 	if bind, ok := b.idx.Globals[name]; ok {
 		return bind
 	}
-	bind := &Binding{Kind: BindGlobal, Name: name, IsGlobal: true, VisibleFrom: -1, ID: b.nextBindID, Order: b.nextOrder}
+	bind := &Binding{Kind: BindGlobal, BaseKind: BindGlobal, Name: name, IsGlobal: true, VisibleFrom: -1, ID: b.nextBindID, Order: b.nextOrder}
 	b.nextBindID++
 	b.nextOrder++
 	b.idx.Bindings = append(b.idx.Bindings, bind)
@@ -378,8 +442,9 @@ func (b *builder) ensureGlobalForMemberBase(name string, baseSpan source.Span) *
 		b.ensureMemberBaseOutline(bind, baseSpan)
 		return bind
 	}
-	// Do not fabricate a user global that shadows a catalog built-in.
-	if e := b.catalog.Lookup(name); e != nil && (e.Kind == catalog.KindFunction || e.Kind == catalog.KindCallback) {
+	// Do not fabricate a user global that shadows a catalog built-in unless
+	// another direct global declaration/assignment exists in the unit.
+	if e := b.catalog.Lookup(name); e != nil && (e.Kind == catalog.KindFunction || e.Kind == catalog.KindCallback) && !b.userGlobals[name] {
 		return nil
 	}
 	bind := b.ensureGlobal(name)
@@ -395,6 +460,9 @@ func (b *builder) ensureGlobalForMemberBase(name string, baseSpan source.Span) *
 
 func (b *builder) ensureMemberBaseOutline(bind *Binding, baseSpan source.Span) {
 	if bind == nil || b.funcDepth != 0 || bind.Outline != nil || baseSpan.Start == baseSpan.End {
+		return
+	}
+	if bind.OutlineAnchor != nil && bind.OutlineAnchor.Outline != nil {
 		return
 	}
 	bind.Outline = &OutlineDecl{
@@ -442,7 +510,17 @@ func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan so
 	}
 	outlineOwner := b.outlineOwnerFor(owner)
 	ms := b.memberSetFor(owner)
-	if existing, ok := ms.Members[name]; ok {
+	var existing *Binding
+	if anchor := owner.OutlineAnchor; anchor != nil && anchor != owner && anchor.MemberSet != nil {
+		if m := anchor.MemberSet.Members[name]; m != nil {
+			existing = m
+			ms.Members[name] = m
+		}
+	}
+	if existing == nil {
+		existing = ms.Members[name]
+	}
+	if existing != nil {
 		if nameSpan.Start != nameSpan.End {
 			b.addDefinitionSite(existing, nameSpan)
 		}
@@ -455,18 +533,20 @@ func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan so
 		if existing.FullSpan.Start == existing.FullSpan.End && fullSpan.Start != fullSpan.End {
 			existing.FullSpan = fullSpan
 		}
+		ownedByType := existing.Owner != nil && existing.Owner.IsType
 		if existing.Outline == nil && (allowTop || outlineOwner.Outline != nil) {
 			existing.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: outlineOwner, AllowTopLevel: allowTop}
-		} else if existing.Outline != nil && nameSpan.Start != nameSpan.End && existing.Outline.SelectionSpan != nameSpan {
+		} else if existing.Outline != nil && !ownedByType && nameSpan.Start != nameSpan.End && existing.Outline.SelectionSpan != nameSpan {
 			b.addExtraOutline(existing, &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: outlineOwner, AllowTopLevel: allowTop})
 		}
 		if existing.QualifiedName == "" {
 			existing.QualifiedName = qualifiedMemberName(owner, name)
 		}
+		owner.recordMemberSet(fullSpan.End, ms)
 		return existing
 	}
 	member := &Binding{
-		Kind: kind, Name: name, QualifiedName: qualifiedMemberName(owner, name),
+		Kind: kind, BaseKind: BindTableMember, Name: name, QualifiedName: qualifiedMemberName(owner, name),
 		NameSpan: nameSpan, FullSpan: fullSpan, Owner: owner, Doc: doc,
 		VisibleFrom: -1, ID: b.nextBindID, Order: b.nextOrder,
 	}
@@ -482,6 +562,7 @@ func (b *builder) mergeMember(owner *Binding, name string, nameSpan, fullSpan so
 	} else if allowTop || outlineOwner.Outline != nil {
 		member.Outline = &OutlineDecl{FullSpan: fullSpan, SelectionSpan: nameSpan, ParentOwner: outlineOwner, AllowTopLevel: allowTop}
 	}
+	owner.recordMemberSet(fullSpan.End, ms)
 	return member
 }
 

@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/asimmons91/picolsp/internal/luacats"
+	"github.com/asimmons91/picolsp/internal/parser"
 )
 
 //go:embed data/*.lua data/manifest.json
@@ -182,6 +183,54 @@ func loadFS(fsys fs.FS, dir string) (*Catalog, error) {
 	return buildCatalog(names, ordered, manifestRaw)
 }
 
+func checkDuplicateJSONKeys(raw []byte) error {
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	return checkJSONValue(dec)
+}
+
+func checkJSONValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delim {
+	case '{':
+		seen := map[string]bool{}
+		for dec.More() {
+			keyTok, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyTok.(string)
+			if !ok {
+				return fmt.Errorf("invalid object key")
+			}
+			if seen[key] {
+				return fmt.Errorf("duplicate key %q", key)
+			}
+			seen[key] = true
+			if err := checkJSONValue(dec); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+		return err
+	case '[':
+		for dec.More() {
+			if err := checkJSONValue(dec); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+		return err
+	}
+	return nil
+}
+
 func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalog, error) {
 	var man manifest
 	dec := json.NewDecoder(strings.NewReader(string(manifestRaw)))
@@ -192,6 +241,9 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
 		return nil, fmt.Errorf("manifest.json: trailing data")
+	}
+	if err := checkDuplicateJSONKeys(manifestRaw); err != nil {
+		return nil, fmt.Errorf("manifest.json: %w", err)
 	}
 	if man.SchemaVersion != 1 {
 		return nil, fmt.Errorf("manifest.json: unsupported schemaVersion %d (want 1)", man.SchemaVersion)
@@ -726,6 +778,9 @@ func validateEntry(cat *Catalog, e *Entry) error {
 	for _, ex := range e.Examples {
 		if strings.TrimSpace(ex) == "" {
 			return fmt.Errorf("empty example snippet")
+		}
+		if tree := parser.Parse([]byte(ex)); len(tree.Diagnostics) != 0 {
+			return fmt.Errorf("example snippet has syntax errors: %q", ex)
 		}
 	}
 	return nil

@@ -7,7 +7,7 @@
 function setmetatable(tbl, m) end
 
 --- Return the metatable attached to a value, or nil when none exists.
----@param tbl table Value whose metatable is queried.
+---@param tbl any Value whose metatable is queried.
 ---@return table|nil Metatable or nil.
 function getmetatable(tbl) end
 
@@ -54,8 +54,9 @@ function coresume(c, ...) end
 function costatus(c) end
 
 --- Suspend the current coroutine and return control to its resumer.
+---@param val? any Optional value passed back through the resumer.
 ---@return any Values passed back in when the coroutine is resumed.
-function yield() end
+function yield(val) end
 
 --- Return the number of extra arguments, or all arguments after a starting
 --- index.

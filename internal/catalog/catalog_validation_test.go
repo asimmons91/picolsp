@@ -214,6 +214,29 @@ function bad(x) end
 			addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": validURL})
 			addManifestEntry(t, m, "bad", map[string]any{"category": "strings", "manualURL": validURL, "stringMethod": true, "callback": true})
 		}},
+		{"manifest entry without definition", func(t *testing.T, m fstest.MapFS) {
+			addManifestEntry(t, m, "ghost", map[string]any{"category": "system", "manualURL": validURL})
+		}},
+		{"invalid example snippet", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\nfunction bad() end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": validURL, "examples": []string{"function ("}})
+		}},
+		{"invalid string method example snippet", func(t *testing.T, m fstest.MapFS) {
+			m["str.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Strings.\n---@class string\n---@field bad fun(self: string): string\n")}
+			addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": validURL})
+			addManifestEntry(t, m, "bad", map[string]any{"category": "strings", "manualURL": validURL, "stringMethod": true, "examples": []string{"function ("}})
+		}},
+		{"duplicate manifest entry key", func(t *testing.T, m fstest.MapFS) {
+			raw := string(m["manifest.json"].Data)
+			const anchor = `"entries":{`
+			idx := strings.Index(raw, anchor)
+			if idx < 0 {
+				t.Fatalf("manifest missing entries object: %s", raw)
+			}
+			dup := `"x.alias":{"category":"types","manualURL":"https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Graphics"},`
+			raw = raw[:idx+len(anchor)] + dup + raw[idx+len(anchor):]
+			m["manifest.json"].Data = []byte(raw)
+		}},
 		{"alias missing type", func(t *testing.T, m fstest.MapFS) {
 			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad alias.\n---@alias bad.alias\n")}
 			addManifestEntry(t, m, "bad.alias", map[string]any{"category": "types", "manualURL": validURL})
@@ -250,13 +273,13 @@ func TestCatalogStringMethodLoading(t *testing.T) {
 `)}
 		url := "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SUB"
 		addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": url})
-		addManifestEntry(t, m, "sub", map[string]any{"category": "strings", "manualURL": url, "stringMethod": true, "variadicReturns": true})
+		addManifestEntry(t, m, "sub", map[string]any{"category": "strings", "manualURL": url, "stringMethod": true, "variadicReturns": true, "examples": []string{`sub("abc", 1, 2)`}})
 		c, err := LoadFS(m)
 		if err != nil {
 			t.Fatal(err)
 		}
 		e := c.LookupStringMethod("sub")
-		if e == nil || e.Kind != KindMethod || !e.StringMethod || e.Receiver != "string" || !e.VariadicReturns {
+		if e == nil || e.Kind != KindMethod || !e.StringMethod || e.Receiver != "string" || !e.VariadicReturns || len(e.Examples) != 1 {
 			t.Fatalf("string method = %+v", e)
 		}
 		if len(e.Signatures) != 1 || len(e.Signatures[0].Params) != 2 || e.Signatures[0].Params[0].Name != "pos0" || !e.Signatures[0].Params[1].Optional {

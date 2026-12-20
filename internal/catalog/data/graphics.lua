@@ -46,8 +46,9 @@ function fget(n, f) end
 --- Set one sprite flag or replace the full eight-flag bitfield for a
 --- sprite.
 ---@param n number Sprite index (0..255).
----@param f? number Flag index 0..7 when setting a single flag.
+---@param f number Flag index 0..7 when setting a single flag.
 ---@param val number|boolean Flag boolean or bitfield value.
+---@overload fun(n: number, val: number|boolean)
 function fset(n, f, val) end
 
 --- Draw text to the screen at an optional position and colour, returning
