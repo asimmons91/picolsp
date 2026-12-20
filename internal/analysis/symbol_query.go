@@ -169,7 +169,14 @@ func (u *Unit) afterStrippedFinalNewline(uri string, offset int) bool {
 	if offset <= 0 || offset != len(origin) {
 		return false
 	}
-	return origin[offset-1] == '\n' || origin[offset-1] == '\r'
+	if origin[offset-1] == '\n' || origin[offset-1] == '\r' {
+		return true
+	}
+	lineStart := offset
+	for lineStart > 0 && origin[lineStart-1] != '\n' && origin[lineStart-1] != '\r' {
+		lineStart--
+	}
+	return lineStart < offset && origin[lineStart] == 0
 }
 
 func (u *Unit) isFlatSuppressed(offset int) bool {
@@ -244,14 +251,24 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	prefix := string(origin[prefixStart:offset])
 	replaceSpan := source.Span{Start: prefixStart, End: offset}
 	afterFinalNewline := u.afterStrippedFinalNewline(uri, offset)
+	var merged []CompletionItem
+	seen := map[string]bool{}
 	for _, flatOff := range flatOffsets {
 		res := u.Symbols.completeAt(flatOff, uri, prefix, replaceSpan, afterFinalNewline)
-		if len(res.Items) > 0 {
-			return res
+		for _, item := range res.Items {
+			key := item.Label + "\x00" + item.Kind + "\x00" + item.SortText + "\x00" + item.Detail
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			merged = append(merged, item)
 		}
-		empty = res
 	}
-	return empty
+	if len(merged) == 0 {
+		return empty
+	}
+	sortCompletionItems(merged)
+	return &CompletionResult{IsIncomplete: false, Items: merged}
 }
 
 func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSpan source.Span, afterFinalNewline bool) *CompletionResult {
@@ -300,10 +317,21 @@ func memberContextAt(flat []byte, tokens []lexer.Token, flatOffset int, prefix s
 	if tok.Kind != lexer.TokenOperator || (tok.Text != "." && tok.Text != ":") {
 		return false, 0, 0
 	}
-	for i := tok.Span.End; i < prefixStart && i < len(flat); i++ {
-		if flat[i] == '\n' || flat[i] == '\r' {
-			return false, 0, 0
+	for i := triggerIdx + 1; i < len(tokens); i++ {
+		mid := tokens[i]
+		if mid.Span.Start >= prefixStart {
+			break
 		}
+		if mid.Kind == lexer.TokenLongComment {
+			continue
+		}
+		if mid.Kind.IsTrivia() {
+			if mid.Kind == lexer.TokenNewline {
+				return false, 0, 0
+			}
+			continue
+		}
+		return false, 0, 0
 	}
 	return true, tok.Text[0], tok.Span.Start
 }
@@ -325,7 +353,7 @@ func codeSuppressedAt(flat []byte, tokens []lexer.Token, offset int, afterFinalN
 			if prev.Kind == lexer.TokenLineComment && !afterFinalNewline {
 				return true
 			}
-			if prev.Kind == lexer.TokenNumber && strings.HasSuffix(prev.Text, ".") {
+			if prev.Kind == lexer.TokenNumber && strings.HasSuffix(prev.Text, ".") && !afterFinalNewline {
 				return true
 			}
 			if prev.Invalid && !afterFinalNewline && (prev.Kind == lexer.TokenString || prev.Kind == lexer.TokenLongComment) {
@@ -389,7 +417,7 @@ func (idx *SymbolIndex) nameCompletions(flatOffset int, prefix, replaceURI strin
 			continue
 		}
 		nameTaken[name] = true
-		items = append(items, idx.userCompletionItem(bind, name, 1, replaceURI, replaceSpan))
+		items = append(items, idx.userCompletionItem(bind, name, 1, replaceURI, replaceSpan, flatOffset))
 	}
 	// Cart globals (including forward declarations), excluding local shadows.
 	for name, bind := range idx.Globals {
@@ -397,7 +425,7 @@ func (idx *SymbolIndex) nameCompletions(flatOffset int, prefix, replaceURI strin
 			continue
 		}
 		nameTaken[name] = true
-		items = append(items, idx.userCompletionItem(bind, name, 3, replaceURI, replaceSpan))
+		items = append(items, idx.userCompletionItem(bind, name, 3, replaceURI, replaceSpan, flatOffset))
 	}
 	// Built-in API functions and callbacks, excluding user shadows.
 	for _, e := range cat.RuntimeEntries() {
@@ -464,18 +492,24 @@ func (idx *SymbolIndex) visibleLocals(scope *Scope, offset int) map[string]*Bind
 	return out
 }
 
-func (idx *SymbolIndex) userCompletionItem(bind *Binding, name string, group int, replaceURI string, replaceSpan source.Span) CompletionItem {
+func (idx *SymbolIndex) userCompletionItem(bind *Binding, name string, group int, replaceURI string, replaceSpan source.Span, offset int) CompletionItem {
+	state := bind.functionStateAt(offset)
 	kind := "variable"
-	if bind.IsMethod {
+	isMethod, isFunction := bind.IsMethod, bind.IsFunction
+	bindKind := bind.Kind
+	if state != nil {
+		isMethod, isFunction, bindKind = state.IsMethod, state.IsFunction, state.Kind
+	}
+	if isMethod {
 		kind = "method"
-	} else if bind.IsFunction {
+	} else if isFunction {
 		kind = "function"
-	} else if bind.Kind == BindTableMember {
+	} else if bindKind == BindTableMember {
 		kind = "field"
 	}
 	sortText := fmt.Sprintf("%d:%s:%s", group, strings.ToLower(name), name)
 	return CompletionItem{
-		Label: name, Kind: kind, Detail: idx.bindingDetail(bind),
+		Label: name, Kind: kind, Detail: idx.bindingDetailAt(bind, offset),
 		Documentation: idx.userCompletionMarkdown(bind),
 		SortText:      sortText, FilterText: name, InsertText: name,
 		InsertTextFormat: "plaintext", ReplaceURI: replaceURI, ReplaceSpan: replaceSpan,
@@ -563,7 +597,7 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 		if !strings.HasPrefix(name, prefix) {
 			continue
 		}
-		item := idx.userCompletionItem(member, name, 2, replaceURI, replaceSpan)
+		item := idx.userCompletionItem(member, name, 2, replaceURI, replaceSpan, triggerPos)
 		items = append(items, item)
 	}
 	return items
@@ -835,12 +869,30 @@ func (u *Unit) HoverAt(uri string, offset int) *HoverResult {
 		return nil
 	}
 	flatOffsets := u.flatOffsetsForOrigin(uri, offset)
+	var result *HoverResult
+	seen := false
 	for _, flatOff := range flatOffsets {
-		if h := u.Symbols.hoverAt(flatOff); h != nil {
-			return h
+		h := u.Symbols.hoverAt(flatOff)
+		if !seen {
+			result = h
+			seen = true
+			continue
+		}
+		if !hoverResultsEqual(result, h) {
+			return nil
 		}
 	}
-	return nil
+	if !seen {
+		return nil
+	}
+	return result
+}
+
+func hoverResultsEqual(a, b *HoverResult) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Markdown == b.Markdown && a.URI == b.URI && a.Span == b.Span && a.HasRange == b.HasRange
 }
 
 func (idx *SymbolIndex) hoverAt(flatOffset int) *HoverResult {
@@ -854,7 +906,7 @@ func (idx *SymbolIndex) hoverAt(flatOffset int) *HoverResult {
 	uri, span, ok := idx.Unit.originSpanForFlat(ref.FlatSpan)
 	result := &HoverResult{URI: uri, Span: span, HasRange: ok && uri != ""}
 	if ref.Binding != nil {
-		result.Markdown = idx.userHoverMarkdown(ref.Binding)
+		result.Markdown = idx.userHoverMarkdownAt(ref.Binding, ref.FlatSpan.Start)
 		if result.Markdown == "" {
 			return nil
 		}
@@ -897,11 +949,15 @@ func (idx *SymbolIndex) refAt(flatOffset int) *Ref {
 	return best
 }
 
-func (idx *SymbolIndex) userHoverMarkdown(bind *Binding) string {
+func (idx *SymbolIndex) userHoverMarkdownAt(bind *Binding, offset int) string {
 	if bind == nil {
 		return ""
 	}
+	state := bind.functionStateAt(offset)
 	header := bind.DeclSnippet
+	if state != nil {
+		header = state.DeclSnippet
+	}
 	if header == "" && bind.IsType {
 		switch bind.TypeTag {
 		case "class":
@@ -915,7 +971,7 @@ func (idx *SymbolIndex) userHoverMarkdown(bind *Binding) string {
 		}
 	}
 	if header == "" {
-		header = idx.declarationSnippet(bind)
+		header = idx.declarationSnippetAt(bind, state)
 	}
 	var b strings.Builder
 	if header != "" {
@@ -923,7 +979,7 @@ func (idx *SymbolIndex) userHoverMarkdown(bind *Binding) string {
 		b.WriteString(header)
 		b.WriteString("\n```\n\n")
 	}
-	b.WriteString("**" + userKindLabel(bind) + "**")
+	b.WriteString("**" + userKindLabelAt(bind, state) + "**")
 	if loc := idx.primaryDefinitionLabel(bind); loc != "" {
 		b.WriteString(" — defined at `" + loc + "`")
 	}
@@ -934,7 +990,7 @@ func (idx *SymbolIndex) userHoverMarkdown(bind *Binding) string {
 	return b.String()
 }
 
-func userKindLabel(bind *Binding) string {
+func userKindLabelAt(bind *Binding, state *functionState) string {
 	if bind == nil {
 		return ""
 	}
@@ -946,6 +1002,28 @@ func userKindLabel(bind *Binding) string {
 			return "Enum"
 		default:
 			return "Type alias"
+		}
+	}
+	if state != nil {
+		if state.IsMethod {
+			return "Method"
+		}
+		if state.IsFunction {
+			return "Function"
+		}
+		switch state.Kind {
+		case BindLocal:
+			return "Local variable"
+		case BindParameter:
+			return "Parameter"
+		case BindLoopVariable:
+			return "Loop variable"
+		case BindGlobal:
+			return "Global variable"
+		case BindTableMember:
+			return "Table field"
+		default:
+			return string(state.Kind)
 		}
 	}
 	if bind.IsMethod {
@@ -970,15 +1048,27 @@ func userKindLabel(bind *Binding) string {
 	}
 }
 
-func (idx *SymbolIndex) declarationSnippet(bind *Binding) string {
+func (idx *SymbolIndex) declarationSnippetAt(bind *Binding, state *functionState) string {
 	if bind == nil {
 		return ""
 	}
-	if bind.DeclSnippet != "" {
-		return bind.DeclSnippet
+	declSnippet := bind.DeclSnippet
+	isFunction, isMethod := bind.IsFunction, bind.IsMethod
+	params, vararg := bind.Params, bind.Vararg
+	kind := bind.Kind
+	fullSpan := bind.FullSpan
+	if state != nil {
+		declSnippet = state.DeclSnippet
+		isFunction, isMethod = state.IsFunction, state.IsMethod
+		params, vararg = state.Params, state.Vararg
+		kind = state.Kind
+		fullSpan = state.FullSpan
 	}
-	if bind.IsFunction || bind.IsMethod {
-		return bind.Name + "(" + paramDisplay(bind.Params, bind.Vararg) + ")"
+	if declSnippet != "" {
+		return declSnippet
+	}
+	if isFunction || isMethod {
+		return bind.Name + "(" + paramDisplay(params, vararg) + ")"
 	}
 	if bind.IsType {
 		switch bind.TypeTag {
@@ -990,9 +1080,9 @@ func (idx *SymbolIndex) declarationSnippet(bind *Binding) string {
 			return "---@alias " + bind.Name
 		}
 	}
-	if bind.Kind == BindTableMember || bind.Kind == BindLocal || bind.Kind == BindGlobal {
+	if kind == BindTableMember || kind == BindLocal || kind == BindGlobal {
 		if idx != nil && idx.Unit != nil && idx.Unit.Assembled != nil {
-			span := bind.FullSpan
+			span := fullSpan
 			if span.Start >= 0 && span.End <= len(idx.Unit.Assembled.Text) && span.End > span.Start {
 				text := strings.TrimSpace(string(idx.Unit.Assembled.Text[span.Start:span.End]))
 				if nl := strings.IndexAny(text, "\r\n"); nl >= 0 {
@@ -1007,7 +1097,7 @@ func (idx *SymbolIndex) declarationSnippet(bind *Binding) string {
 			}
 		}
 	}
-	if bind.Kind == BindParameter || bind.Kind == BindLoopVariable {
+	if kind == BindParameter || kind == BindLoopVariable {
 		return bind.Name
 	}
 	return bind.Name
@@ -1162,12 +1252,45 @@ func (u *Unit) SignatureHelpAt(uri string, offset int) *SignatureHelpResult {
 		return nil
 	}
 	afterFinalNewline := u.afterStrippedFinalNewline(uri, offset)
-	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
-		if res := u.Symbols.signatureHelpAt(flatOff, afterFinalNewline); res != nil {
-			return res
+	flatOffsets := u.flatOffsetsForOrigin(uri, offset)
+	var first *SignatureHelpResult
+	seen := false
+	for _, flatOff := range flatOffsets {
+		res := u.Symbols.signatureHelpAt(flatOff, afterFinalNewline)
+		if !seen {
+			first = res
+			seen = true
+			continue
+		}
+		if !signatureHelpResultsEqual(first, res) {
+			return nil
 		}
 	}
-	return nil
+	if !seen {
+		return nil
+	}
+	return first
+}
+
+func signatureHelpResultsEqual(a, b *SignatureHelpResult) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	if a.ActiveSignature != b.ActiveSignature || a.ActiveParameter != b.ActiveParameter || len(a.Signatures) != len(b.Signatures) {
+		return false
+	}
+	for i := range a.Signatures {
+		sa, sb := a.Signatures[i], b.Signatures[i]
+		if sa.Label != sb.Label || sa.Documentation != sb.Documentation || len(sa.Parameters) != len(sb.Parameters) {
+			return false
+		}
+		for j := range sa.Parameters {
+			if sa.Parameters[j] != sb.Parameters[j] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 type delimFrame struct {
@@ -1800,17 +1923,26 @@ func (idx *SymbolIndex) scopeAtOffset(offset int) *Scope {
 	}
 }
 
-func (idx *SymbolIndex) bindingDetail(bind *Binding) string {
+func (idx *SymbolIndex) bindingDetailAt(bind *Binding, offset int) string {
 	if bind == nil {
 		return ""
 	}
-	if bind.IsFunction || bind.IsMethod {
-		return bind.Name + "(" + paramDisplay(bind.Params, bind.Vararg) + ")"
+	state := bind.functionStateAt(offset)
+	isFunction, isMethod := bind.IsFunction, bind.IsMethod
+	params, vararg := bind.Params, bind.Vararg
+	kind := bind.Kind
+	if state != nil {
+		isFunction, isMethod = state.IsFunction, state.IsMethod
+		params, vararg = state.Params, state.Vararg
+		kind = state.Kind
+	}
+	if isFunction || isMethod {
+		return bind.Name + "(" + paramDisplay(params, vararg) + ")"
 	}
 	if bind.TypeAnnotation != "" {
 		return bind.TypeAnnotation
 	}
-	switch bind.Kind {
+	switch kind {
 	case BindLocal:
 		return "local"
 	case BindParameter:

@@ -684,3 +684,151 @@ func TestLSPCartDocumentSymbolsUTF16Tabs(t *testing.T) {
 		t.Fatalf("exit = %d", code)
 	}
 }
+
+func TestLSPRootlessIncludedHoverSuppression(t *testing.T) {
+	root := t.TempDir()
+	cartPath := filepath.Join(root, "game.p8")
+	libPath := filepath.Join(root, "lib.lua")
+	libText := "local s = \"abc\" -- comment\n"
+	writeTestFile(t, cartPath, testCart("#include lib.lua\n"))
+	writeTestFile(t, libPath, libText)
+	cartURI := source.FileURI(cartPath)
+	libURI := source.FileURI(libPath)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	// Open only the cart so lib.lua is resolved as a cart-included file.
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(cartURI), LanguageID: "pico8", Version: 1, Text: testCart("#include lib.lua\n"),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(cartURI, 1)
+	for _, tc := range []struct {
+		name string
+		off  int
+	}{
+		{"string", strings.Index(libText, `"abc"`) + 2},
+		{"comment", strings.Index(libText, "-- comment") + 3},
+		{"keyword", strings.Index(libText, "local") + 1},
+	} {
+		hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{
+			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)},
+				Position:     byteOffsetToPosition(libText, tc.off),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hover != nil {
+			t.Errorf("rootless included hover inside %s = %+v, want nil", tc.name, hover)
+		}
+	}
+	// Whitespace on line 0 still gets parent budget hover.
+	wsOff := strings.Index(libText, " s")
+	hover, err := s.srv.Hover(s.ctx, &protocol.HoverParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(libURI)},
+			Position:     byteOffsetToPosition(libText, wsOff),
+		},
+	})
+	if err != nil || hover == nil {
+		t.Fatalf("rootless included whitespace hover = %+v, %v", hover, err)
+	}
+	if mc, _ := hover.Contents.(*protocol.MarkupContent); mc == nil || !strings.Contains(mc.Value, "PICO-8 cart budget") {
+		t.Fatalf("rootless included whitespace hover = %#v", hover.Contents)
+	}
+	if code := s.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}
+
+func TestLSPMethodCompletionKindAndMultiParentDefinitionUnion(t *testing.T) {
+	root := t.TempDir()
+	methodPath := filepath.Join(root, "method.lua")
+	methodText := "local t = {}\nfunction t:m() end\nt."
+	writeTestFile(t, methodPath, methodText)
+	methodURI := source.FileURI(methodPath)
+	s := startSession(t)
+	s.initialize(root, nil, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(methodURI), LanguageID: "pico8-lua", Version: 1, Text: methodText,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(methodURI, 1)
+	comp, err := s.srv.Completion(s.ctx, &protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(methodURI)},
+			Position:     byteOffsetToPosition(methodText, len(methodText)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, ok := comp.(*protocol.CompletionList)
+	if !ok {
+		t.Fatalf("method completion = %T", comp)
+	}
+	var methodItem *protocol.CompletionItem
+	for i := range cl.Items {
+		if cl.Items[i].Label == "m" {
+			methodItem = &cl.Items[i]
+		}
+	}
+	if methodItem == nil || methodItem.Kind != protocol.CompletionItemKindMethod {
+		t.Fatalf("method completion item = %+v", methodItem)
+	}
+	if code := s.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+
+	// Two parent carts define the same global and share a helper definition.
+	aPath := filepath.Join(root, "a.p8")
+	bPath := filepath.Join(root, "b.p8")
+	sharedPath := filepath.Join(root, "shared2.lua")
+	sharedText := "common()\nhelper()\nfunction helper() end\n"
+	writeTestFile(t, aPath, testCart("#include shared2.lua\nfunction common() end\n"))
+	writeTestFile(t, bPath, testCart("#include shared2.lua\nfunction common() end\n"))
+	writeTestFile(t, sharedPath, sharedText)
+	aURI := source.FileURI(aPath)
+	bURI := source.FileURI(bPath)
+	sharedURI := source.FileURI(sharedPath)
+	s2 := startSession(t)
+	s2.initialize(root, nil, false, false, false)
+	if err := s2.srv.DidOpen(s2.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(sharedURI), LanguageID: "lua", Version: 1, Text: sharedText,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s2.waitDiagVersion(sharedURI, 1)
+	def, err := s2.srv.Definition(s2.ctx, &protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(sharedURI)},
+			Position:     byteOffsetToPosition(sharedText, strings.Index(sharedText, "common")+1),
+		},
+	})
+	if err != nil || def == nil {
+		t.Fatalf("common definition = %+v, %v", def, err)
+	}
+	locs, ok := def.(protocol.LocationSlice)
+	if !ok || len(locs) != 2 || string(locs[0].URI) != aURI || string(locs[1].URI) != bURI {
+		t.Fatalf("common definition locations = %#v", def)
+	}
+	def, err = s2.srv.Definition(s2.ctx, &protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(sharedURI)},
+			Position:     byteOffsetToPosition(sharedText, strings.Index(sharedText, "helper()")+1),
+		},
+	})
+	if err != nil || def == nil {
+		t.Fatalf("helper definition = %+v, %v", def, err)
+	}
+	locs, ok = def.(protocol.LocationSlice)
+	if !ok || len(locs) != 1 || string(locs[0].URI) != sharedURI {
+		t.Fatalf("helper definition locations = %#v", def)
+	}
+	if code := s2.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}

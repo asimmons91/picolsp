@@ -82,13 +82,13 @@ func TestEmbeddedCatalogLoadsAndValidates(t *testing.T) {
 			t.Errorf("%s signature = %+v", name, e)
 		}
 	}
-	if e := c.Lookup("yield"); e == nil || len(e.Signatures) == 0 || len(e.Signatures[0].Params) != 1 || !e.Signatures[0].Params[0].Optional || e.Signatures[0].Params[0].TypeText != "any" {
+	if e := c.Lookup("yield"); e == nil || len(e.Signatures) == 0 || len(e.Signatures[0].Params) != 1 || !e.Signatures[0].Params[0].Vararg || e.Signatures[0].Params[0].TypeText != "any" || !e.VariadicReturns {
 		t.Errorf("yield signature = %+v", e)
 	}
 	if e := c.Lookup("getmetatable"); e == nil || len(e.Signatures) == 0 || e.Signatures[0].Params[0].TypeText != "any" {
 		t.Errorf("getmetatable signature = %+v", e)
 	}
-	if e := c.Lookup("fset"); e == nil || len(e.Signatures) != 2 || e.Signatures[0].Params[1].Optional || !e.Signatures[1].Overload || len(e.Signatures[1].Params) != 2 {
+	if e := c.Lookup("fset"); e == nil || len(e.Signatures) != 2 || e.Signatures[0].Params[1].Optional || !e.Signatures[1].Overload || len(e.Signatures[1].Params) != 2 || e.Signatures[1].Params[1].TypeText != "number" {
 		t.Errorf("fset signatures = %+v", e)
 	}
 	if note := c.Lookup("pico8.stat").Notes; !strings.Contains(note, "30 keyboard") || !strings.Contains(note, "110 frame-by-frame") {

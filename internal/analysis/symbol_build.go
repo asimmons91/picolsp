@@ -969,6 +969,7 @@ func (b *builder) funcScope(span source.Span, parent *Scope, target *Binding, pa
 			self.ImplicitSelf = true
 			if target.Owner != nil {
 				self.MemberSet = b.memberSetFor(target.Owner)
+				self.recordMemberSet(scope.Span.Start, self.MemberSet)
 			}
 			target.Params = append(target.Params, "self")
 		}
@@ -1170,6 +1171,7 @@ func (b *builder) buildLocalDecl(stmt *parser.Node, scope *Scope, currentFunc *B
 	}
 	for i, bind := range bindings {
 		bind.setStringAt(stmt.Span.End, i < len(rhs) && isStringLiteralNode(rhs[i]))
+		bind.recordFunctionState(stmt.Span.End)
 	}
 }
 
@@ -1228,6 +1230,7 @@ func (b *builder) buildLocalFunction(stmt *parser.Node, scope *Scope, currentFun
 	paramsList := b.paramDecls(paramsNode)
 	fscope := b.funcScope(b.blockInteriorSpan(body, stmt), scope, bind, paramsNode, paramsList)
 	bind.DeclSnippet = "local function " + bind.Name + "(" + paramDisplay(bind.Params, bind.Vararg) + ")"
+	bind.recordFunctionState(stmt.Span.End)
 	b.buildFunctionBody(body, fscope, bind)
 }
 
@@ -1346,7 +1349,7 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 		}
 		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: baseTok.Span, name: baseTok.Text, binding: base})
 		owner := base
-		allowTop := b.funcDepth == 0
+		allowTop := b.memberAllowTop(base)
 		for i := 1; i < len(chain); i++ {
 			seg := chain[i]
 			tok := b.token(seg.nameTok)
@@ -1409,6 +1412,9 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 	}
 	b.applyDoc(target, doc)
 	allowTop := b.funcDepth == 0
+	if len(chain) > 1 {
+		allowTop = b.memberAllowTop(target.Owner)
+	}
 	parentFunc := currentFunc
 	if parentFunc != nil && parentFunc.Outline == nil {
 		parentFunc = nil
@@ -1437,6 +1443,7 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 	}
 	fscope := b.funcScope(b.blockInteriorSpan(body, stmt), scope, target, paramsNode, paramsList)
 	target.DeclSnippet = "function " + chainName(b, chain) + "(" + paramDisplay(target.Params, target.Vararg) + ")"
+	target.recordFunctionState(stmt.Span.End)
 	b.buildFunctionBody(body, fscope, target)
 }
 
@@ -1487,8 +1494,9 @@ func (b *builder) buildAssign(stmt *parser.Node, scope *Scope, currentFunc *Bind
 		}
 	}
 	for i := len(rhs); i < len(targetBindings); i++ {
-		if targetBindings[i] != nil {
-			targetBindings[i].setStringAt(stmt.Span.End, false)
+		if bind := targetBindings[i]; bind != nil {
+			b.markNonTableValue(bind, stmt.Span.End)
+			bind.setStringAt(stmt.Span.End, false)
 		}
 	}
 }
@@ -1713,7 +1721,7 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 	owner := base
 	var final *Binding
 	dynamic := false
-	allowTop := b.funcDepth == 0
+	allowTop := b.memberAllowTop(base)
 	for i := 0; i < len(segs); i++ {
 		seg := segs[i]
 		if seg.dynamic {
@@ -1743,7 +1751,7 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 		if i < len(segs)-1 {
 			b.memberSetFor(member)
 		}
-		if seg.span.Start != seg.span.End && b.isIdentifierSpan(seg.span) {
+		if seg.span.Start != seg.span.End {
 			b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: seg.span, name: seg.name, binding: member})
 		}
 		if segDoc != nil {
@@ -1785,7 +1793,12 @@ func (b *builder) evalAssignedValue(n *parser.Node, target *Binding, scope *Scop
 	case parser.NodeTableExpr:
 		if target != nil {
 			b.clearFunctionMetadata(target)
-			b.memberSetFor(target)
+			target.recordFunctionState(offset)
+			if target.IsGlobal {
+				b.memberSetFor(target)
+			} else {
+				target.MemberSet = &MemberSet{Known: true, Members: map[string]*Binding{}}
+			}
 			b.evalTableExpr(n, scope, currentFunc, target)
 			target.recordMemberSet(offset, target.MemberSet)
 		} else {
@@ -1799,6 +1812,7 @@ func (b *builder) evalAssignedValue(n *parser.Node, target *Binding, scope *Scop
 				target.Kind = BindFunction
 			}
 			b.evalFunctionExpr(n, scope, currentFunc, target)
+			target.recordFunctionState(offset)
 		} else {
 			b.evalFunctionExpr(n, scope, currentFunc, nil)
 		}
@@ -1875,12 +1889,12 @@ func (b *builder) evalTableExpr(expr *parser.Node, scope *Scope, currentFunc *Bi
 		}
 		var member *Binding
 		if owner != nil {
-			member = b.mergeMember(owner, keyName, keySpan, field.Span, BindTableMember, doc, b.funcDepth == 0)
+			member = b.mergeMember(owner, keyName, keySpan, field.Span, BindTableMember, doc, b.memberAllowTop(owner))
 			if member != nil {
 				if doc != nil {
 					b.applyDoc(member, doc)
 				}
-				if keyTokenIdx >= 0 && b.token(keyTokenIdx).Kind == lexer.TokenIdentifier {
+				if keySpan.Start != keySpan.End {
 					b.pending = append(b.pending, pendingRef{
 						kind: pDirect, flatSpan: keySpan, name: keyName, binding: member,
 					})

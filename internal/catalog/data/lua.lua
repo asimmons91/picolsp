@@ -53,10 +53,11 @@ function coresume(c, ...) end
 ---@return string Coroutine status string.
 function costatus(c) end
 
---- Suspend the current coroutine and return control to its resumer.
----@param val? any Optional value passed back through the resumer.
+--- Suspend the current coroutine and pass control plus any yielded values to
+--- its resumer.
+---@param ... any Values yielded to the resumer.
 ---@return any Values passed back in when the coroutine is resumed.
-function yield(val) end
+function yield(...) end
 
 --- Return the number of extra arguments, or all arguments after a starting
 --- index.

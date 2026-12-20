@@ -566,11 +566,17 @@ func (s *Server) Hover(_ context.Context, params *protocol.HoverParams) (*protoc
 	}
 	units := s.unitsForDocument(snap, docURI)
 	symHover := s.symbolHover(snap, docURI, offset, units)
-	budgetHover := func() string {
+	hoverBudgetSuppressed := func() bool {
 		for _, u := range units {
 			if u.HoverSuppressedAt(docURI, offset) {
-				return ""
+				return true
 			}
+		}
+		return false
+	}
+	budgetHover := func() string {
+		if hoverBudgetSuppressed() {
+			return ""
 		}
 		if root != nil && root.Kind != analysis.UnitUnsupported && root.HasBudget {
 			anchorLine := codec.OffsetToPosition(root.AnchorSpan.Start).Line
@@ -613,7 +619,7 @@ func (s *Server) Hover(_ context.Context, params *protocol.HoverParams) (*protoc
 		if symHover != nil {
 			return s.hoverResultFor(snap, docURI, codec, symHover, units), nil
 		}
-		if len(parents) > 0 && pos.Line == 0 {
+		if len(parents) > 0 && pos.Line == 0 && !hoverBudgetSuppressed() {
 			if md := analysis.CombinedHoverMarkdown(parents, docURI); md != "" {
 				return &protocol.Hover{Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: md}}, nil
 			}

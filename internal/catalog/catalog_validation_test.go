@@ -237,6 +237,70 @@ function bad(x) end
 			raw = raw[:idx+len(anchor)] + dup + raw[idx+len(anchor):]
 			m["manifest.json"].Data = []byte(raw)
 		}},
+		{"duplicate manifest key case variant", func(t *testing.T, m fstest.MapFS) {
+			raw := string(m["manifest.json"].Data)
+			const anchor = `"schemaVersion":1`
+			if !strings.Contains(raw, anchor) {
+				t.Fatalf("manifest missing schemaVersion: %s", raw)
+			}
+			raw = strings.Replace(raw, anchor, anchor+`,"SchemaVersion":1`, 1)
+			m["manifest.json"].Data = []byte(raw)
+		}},
+		{"uppercase function name", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\nfunction Bad() end\n")}
+			addManifestEntry(t, m, "Bad", map[string]any{"category": "system", "manualURL": validURL})
+		}},
+		{"uppercase alias name", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\n---@alias Bad number\n")}
+			addManifestEntry(t, m, "Bad", map[string]any{"category": "types", "manualURL": validURL})
+		}},
+		{"uppercase class name", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\n---@class Bad\n")}
+			addManifestEntry(t, m, "Bad", map[string]any{"category": "types", "manualURL": validURL})
+		}},
+		{"uppercase enum name", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\n---@enum Bad\n")}
+			addManifestEntry(t, m, "Bad", map[string]any{"category": "types", "manualURL": validURL})
+		}},
+		{"unresolved return type", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\n---@return missing.type\nfunction bad() end\n")}
+			addManifestEntry(t, m, "bad", map[string]any{"category": "system", "manualURL": validURL})
+		}},
+		{"unresolved alias target", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\n---@alias bad.alias missing.type\n")}
+			addManifestEntry(t, m, "bad.alias", map[string]any{"category": "types", "manualURL": validURL})
+		}},
+		{"function definition missing manifest", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Ghost.\nfunction ghost() end\n")}
+		}},
+		{"class definition missing manifest", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Ghost.\n---@class ghost\n")}
+		}},
+		{"enum definition missing manifest", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Ghost.\n---@enum ghost\n")}
+		}},
+		{"non-string colon method", func(t *testing.T, m fstest.MapFS) {
+			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad.\nfunction other:bar() end\n")}
+			addManifestEntry(t, m, "bar", map[string]any{"category": "system", "manualURL": validURL, "stringMethod": true})
+		}},
+		{"string colon method missing marker", func(t *testing.T, m fstest.MapFS) {
+			m["str.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- String.\nfunction string:upper(s) end\n")}
+			addManifestEntry(t, m, "upper", map[string]any{"category": "strings", "manualURL": validURL})
+		}},
+		{"string field missing manifest", func(t *testing.T, m fstest.MapFS) {
+			m["str.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Strings.\n---@class string\n---@field upper fun(self: string): string\n")}
+			addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": validURL})
+		}},
+		{"string field manifest missing marker", func(t *testing.T, m fstest.MapFS) {
+			m["str.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Strings.\n---@class string\n---@field upper fun(self: string): string\n")}
+			addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": validURL})
+			addManifestEntry(t, m, "upper", map[string]any{"category": "strings", "manualURL": validURL})
+		}},
+		{"uppercase string field method", func(t *testing.T, m fstest.MapFS) {
+			m["str.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Strings.\n---@class string\n---@field Upper fun(self: string): string\n")}
+			addManifestEntry(t, m, "string", map[string]any{"category": "types", "manualURL": validURL})
+			addManifestEntry(t, m, "Upper", map[string]any{"category": "strings", "manualURL": validURL, "stringMethod": true})
+		}},
 		{"alias missing type", func(t *testing.T, m fstest.MapFS) {
 			m["bad.lua"] = &fstest.MapFile{Data: []byte("---@meta\n\n--- Bad alias.\n---@alias bad.alias\n")}
 			addManifestEntry(t, m, "bad.alias", map[string]any{"category": "types", "manualURL": validURL})

@@ -201,7 +201,7 @@
     "fset": {
       "category": "graphics",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#FSET",
-      "notes": "Manual documents both fset(n, val) bitfield form and fset(n, f, val) single-flag form; modeled as primary three-argument signature plus @overload two-argument form."
+      "notes": "Manual documents two-argument fset(n, val) numeric bitfield form and three-argument fset(n, f, val) single-flag form; probe API-003 confirmed boolean val is ineffective in the two-argument form (fset(2, true) leaves flags at 0)."
     },
     "getmetatable": {
       "category": "lua",
@@ -549,7 +549,8 @@
     "yield": {
       "category": "lua",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#YIELD",
-      "notes": "Probe API-004 observed yield(value) returning the value through coresume (true, 11)."
+      "notes": "Probe API-004 observed yield(...) forwarding multiple values through coresume in both directions (yield(1, 2) and resume args).",
+      "variadicReturns": true
     }
   },
   "pico8Version": "0.2.7",

@@ -64,6 +64,17 @@ type memberSetState struct {
 	Set    *MemberSet
 }
 
+type functionState struct {
+	Offset      int
+	Kind        BindingKind
+	IsFunction  bool
+	IsMethod    bool
+	DeclSnippet string
+	Params      []string
+	Vararg      bool
+	FullSpan    source.Span
+}
+
 // Binding is one lexical/global/member/type symbol binding.
 type Binding struct {
 	ID              int
@@ -77,6 +88,7 @@ type Binding struct {
 	DefinitionSites []SourceLocation
 	MemberSet       *MemberSet
 	MemberHistory   []memberSetState
+	FuncHistory     []functionState
 	Doc             *luacats.DocBlock
 	Builtin         *catalog.Entry
 	Owner           *Binding
@@ -131,11 +143,22 @@ func (b *Binding) isStringAt(offset int) bool {
 	return b.StringValue && len(b.StringHistory) == 0
 }
 
+func cloneMemberSet(in *MemberSet) *MemberSet {
+	if in == nil {
+		return nil
+	}
+	out := &MemberSet{Known: in.Known, Members: make(map[string]*Binding, len(in.Members))}
+	for k, v := range in.Members {
+		out.Members[k] = v
+	}
+	return out
+}
+
 func (b *Binding) recordMemberSet(offset int, set *MemberSet) {
 	if b == nil || offset < 0 {
 		return
 	}
-	b.MemberHistory = append(b.MemberHistory, memberSetState{Offset: offset, Set: set})
+	b.MemberHistory = append(b.MemberHistory, memberSetState{Offset: offset, Set: cloneMemberSet(set)})
 }
 
 func (b *Binding) memberSetAt(offset int) *MemberSet {
@@ -155,7 +178,46 @@ func (b *Binding) memberSetAt(offset int) *MemberSet {
 	if found {
 		return set
 	}
-	return b.MemberSet
+	if b.IsGlobal || b.IsType {
+		return b.MemberSet
+	}
+	return nil
+}
+
+func (b *Binding) recordFunctionState(offset int) {
+	if b == nil || offset < 0 {
+		return
+	}
+	params := append([]string(nil), b.Params...)
+	b.FuncHistory = append(b.FuncHistory, functionState{
+		Offset: offset, Kind: b.Kind, IsFunction: b.IsFunction, IsMethod: b.IsMethod,
+		DeclSnippet: b.DeclSnippet, Params: params, Vararg: b.Vararg, FullSpan: b.FullSpan,
+	})
+}
+
+func (b *Binding) functionStateAt(offset int) *functionState {
+	if b == nil || len(b.FuncHistory) == 0 {
+		return nil
+	}
+	best := -1
+	var state *functionState
+	var earliest *functionState
+	for i := range b.FuncHistory {
+		h := &b.FuncHistory[i]
+		if earliest == nil || h.Offset < earliest.Offset {
+			earliest = h
+		}
+		if h.Offset <= offset && h.Offset >= best {
+			best = h.Offset
+			state = h
+		}
+	}
+	if state == nil {
+		state = earliest
+	}
+	cp := *state
+	cp.Params = append([]string(nil), state.Params...)
+	return &cp
 }
 
 func (b *builder) clearFunctionMetadata(bind *Binding) {
@@ -183,6 +245,7 @@ func (b *builder) markNonTableValue(bind *Binding, offset int) {
 		return
 	}
 	b.clearFunctionMetadata(bind)
+	bind.recordFunctionState(offset)
 	bind.MemberSet = nil
 	bind.recordMemberSet(offset, nil)
 }
@@ -481,6 +544,14 @@ func (b *builder) outlineOwnerFor(owner *Binding) *Binding {
 		return owner.OutlineAnchor
 	}
 	return owner
+}
+
+func (b *builder) memberAllowTop(owner *Binding) bool {
+	if b == nil || b.funcDepth != 0 {
+		return false
+	}
+	oo := b.outlineOwnerFor(owner)
+	return oo != nil && oo.Outline != nil
 }
 
 func (b *builder) setOutlineDeclParent(bind *Binding, fullSpan, selSpan source.Span, parentFunc, parentOwner *Binding) {

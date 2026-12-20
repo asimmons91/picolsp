@@ -28,7 +28,7 @@ function chr(val, ...) end
 ---@return number|nil Character code; repeated num_results times when requested, or nil out of range.
 function ord(str, index, num_results) end
 
---- Extract a substring between two include positions; in PICO-8 0.2.7 a
+--- Extract a substring between two inclusive positions; in PICO-8 0.2.7 a
 --- non-numeric end position returns the remainder from POS0.
 ---@param str string Source string.
 ---@param pos0 number Start position; negative counts from the end.

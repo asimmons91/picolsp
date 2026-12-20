@@ -209,10 +209,11 @@ func checkJSONValue(dec *json.Decoder) error {
 			if !ok {
 				return fmt.Errorf("invalid object key")
 			}
-			if seen[key] {
+			lowerKey := strings.ToLower(key)
+			if seen[lowerKey] {
 				return fmt.Errorf("duplicate key %q", key)
 			}
-			seen[key] = true
+			seen[lowerKey] = true
 			if err := checkJSONValue(dec); err != nil {
 				return err
 			}
@@ -417,6 +418,9 @@ func buildCatalog(names []string, sources [][]byte, manifestRaw []byte) (*Catalo
 	for _, cf := range classFields {
 		if cf.className != "string" {
 			continue
+		}
+		if err := validateLowerName(cf.field.Name); err != nil {
+			return nil, fmt.Errorf("string method %q: %w", cf.field.Name, err)
 		}
 		m, ok := man.Entries[cf.field.Name]
 		if !ok {
