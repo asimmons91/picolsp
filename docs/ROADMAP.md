@@ -621,8 +621,11 @@ signatures, and symbol navigation across a cart and its includes.
 
 ## Phase 4 — LuaCATS annotations, type system, and type checking
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-pinned reference, probe results, and spec details pending.
+**Status:** Implemented — annotation/type parser, type model/checker,
+diagnostics/config/directives, meta files/precedence/conflicts, shared-`.lua`
+aggregation, type-aware tooling, META-* probes, fixtures, tests, and
+benchmarks complete (see [PHASE_4.md](specs/PHASE_4.md) §10 and
+[types.md](specs/types.md)).
 
 **Goal:** Full LuaCATS-aware type checking with inference on by default,
 powering type-aware completion/hover/signature help and user meta definitions.
@@ -793,24 +796,21 @@ powering type-aware completion/hover/signature help and user meta definitions.
   forward compatibility; comments remain preserved in CST/hover scanning.
 
 ### Remaining open items
-- Pinned LuaLS/LuaCATS reference snapshot (version/commit) and finalized
-  grammar/semantics for supported tags and type-expression syntax (optional/
-  vararg/multiple-return/overload/generic forms, `@enum`/`@cast`/`@diagnostic`
-  details).
-- Probe results: PICO-8 numeric literal form acceptance, metatable feature
-  support/metamethods available in 0.2.7, typing for any future string-method
-  catalogs, and other API-catalog typing needs.
-- Final diagnostic code-name spelling, message/related-information wording,
-  overload-resolution error selection, generic constraint/inference edge
-  rules, and structural assignability/variance details settled in the type
-  system spec.
-- Concrete test fixtures: annotation/type unit cases, meta-file/conflict
-  cases, false-positive regression corpus over valid carts, type-aware
-  completion/hover/signature snapshots, and performance benchmarks/caching
-  approach for max-size carts.
-- Exact presentation of resolved types in hover/completion/signature help and
-  how `malformed-annotation`/`type-declaration-conflict` diagnostics are
-  surfaced when meta files aren't open.
+- Resolved during Phase 4 implementation (see [PHASE_4.md](specs/PHASE_4.md)
+  §10 and [types.md](specs/types.md)): pinned LuaLS commit
+  `1d3993ba` and finalized grammar/semantics; `NUM-*`/`API-*`/`META-001`..
+  `META-002` probes recorded (metamethod set, unsupported bitwise/bnot names);
+  diagnostic spellings/default severities/message templates, overload
+  selection, generic inference/constraints, assignability/variance, and
+  directives fixed in `types.md`; `testdata/types/` fixtures,
+  `testdata/meta/` workspace fixtures, false-positive corpus, catalog example
+  suite, shared-`.lua` aggregation tests, max-cart/meta benchmarks; hover
+  keeps Phase 3 docs plus resolved typed blocks, completion/signature details
+  typed, and unopened meta files are publication targets for meta diagnostics.
+- Deferred to later phases: workspace-wide index/references/rename/multi-root
+  watchers (Phase 5), formatting/semantic tokens/inlay hints/code actions and
+  quick fixes (Phase 6), plugins/custom budget protocol (Phase 7), release
+  automation/CI benchmark gates (Phase 8).
 
 ---
 

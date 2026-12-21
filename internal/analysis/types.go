@@ -11,6 +11,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/counting"
 	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
+	"github.com/asimmons91/picolsp/internal/types"
 )
 
 // UnitKind distinguishes analyzed unit roots.
@@ -76,6 +77,13 @@ type Unit struct {
 	OriginSources map[string][]byte
 	ContentHashes map[string]string
 	Symbols       *SymbolIndex
+	TypeInfo      *types.Result
+	TypeEnv       *types.Env
+}
+
+// Options carries optional ambient context (meta files) for analysis.
+type Options struct {
+	MetaEnv *types.Env
 }
 
 // DiagnosticsForURI returns diagnostics anchored in the given origin URI.

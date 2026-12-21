@@ -2293,14 +2293,25 @@ func (b *builder) resolvePending() {
 		case pType:
 			var bind *Binding
 			var builtin *catalog.Entry
+			var decls []SourceLocation
 			if t, ok := b.idx.Types[pr.name]; ok {
 				bind = t
 			} else if e := b.catalog.Lookup(pr.name); e != nil && (e.Kind == catalog.KindAlias || e.Kind == catalog.KindClass || e.Kind == catalog.KindEnum) {
 				builtin = e
+			} else if b.u.TypeEnv != nil {
+				if kind, _, origin, uri, ok := b.u.TypeEnv.LookupTypeDecl(pr.name); ok && kind != "" {
+					if uri != "" {
+						decls = append(decls, SourceLocation{URI: uri, Span: origin})
+					} else if origin.Start != 0 || origin.End != 0 {
+						if loc, ok := b.locForFlatSpan(origin); ok {
+							decls = append(decls, loc)
+						}
+					}
+				}
 			}
-			if bind != nil || builtin != nil {
+			if bind != nil || builtin != nil || len(decls) > 0 {
 				b.idx.Refs = append(b.idx.Refs, Ref{
-					FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefType, Binding: bind, Builtin: builtin, InDoc: true,
+					FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefType, Binding: bind, Builtin: builtin, InDoc: true, Decls: decls,
 				})
 			}
 		}

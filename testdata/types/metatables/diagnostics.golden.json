@@ -1,0 +1,9 @@
+[
+  {
+    "file": "main.lua",
+    "code": "operator-type-mismatch",
+    "severity": "error",
+    "start": 351,
+    "end": 360
+  }
+]

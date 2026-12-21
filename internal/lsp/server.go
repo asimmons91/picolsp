@@ -256,9 +256,24 @@ func (s *Server) registerConfigWatcher(ctx context.Context) {
 	if !ok || client == nil {
 		return
 	}
-	opts := protocol.DidChangeWatchedFilesRegistrationOptions{
-		Watchers: []protocol.FileSystemWatcher{{GlobPattern: protocol.Pattern("**/.picolsp.json")}},
+	watchers := []protocol.FileSystemWatcher{{GlobPattern: protocol.Pattern("**/.picolsp.json")}}
+	if snap := s.wm.Snapshot(); snap != nil {
+		seen := map[string]bool{"**/.picolsp.json": true}
+		for _, f := range snap.Folders {
+			for _, pat := range f.Config.MetaFiles {
+				glob := pat
+				if !strings.HasPrefix(glob, "**/") {
+					glob = "**/" + glob
+				}
+				if seen[glob] {
+					continue
+				}
+				seen[glob] = true
+				watchers = append(watchers, protocol.FileSystemWatcher{GlobPattern: protocol.Pattern(glob)})
+			}
+		}
 	}
+	opts := protocol.DidChangeWatchedFilesRegistrationOptions{Watchers: watchers}
 	raw, err := protocol.Marshal(opts)
 	if err != nil {
 		return

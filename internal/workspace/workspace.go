@@ -13,8 +13,10 @@ import (
 
 	"github.com/asimmons91/picolsp/internal/analysis"
 	"github.com/asimmons91/picolsp/internal/assembly"
+	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/source"
+	"github.com/asimmons91/picolsp/internal/types"
 )
 
 // Folder describes a workspace folder.
@@ -34,9 +36,11 @@ type Document struct {
 
 // FolderState is a folder with its effective configuration.
 type FolderState struct {
-	URI    string
-	Path   string
-	Config config.Config
+	URI       string
+	Path      string
+	Config    config.Config
+	TypeEnv   *types.Env
+	MetaFiles []string
 }
 
 // ConfigWarning is a non-fatal configuration warning surfaced to clients.
@@ -60,6 +64,8 @@ type Snapshot struct {
 	RootUnits       map[string]*analysis.Unit
 	IncludedParents map[string][]*analysis.Unit // included file URI -> parent units
 	ConfigWarnings  []ConfigWarning
+	MetaFiles       map[string]bool
+	MetaDiagnostics map[string][]analysis.Diagnostic
 	global          config.Config
 	folderByPath    []FolderState // sorted deepest path first
 }
@@ -372,6 +378,8 @@ func buildSnapshot(st managerState) *Snapshot {
 		Documents:       make(map[string]Document, len(st.docs)),
 		RootUnits:       make(map[string]*analysis.Unit),
 		IncludedParents: make(map[string][]*analysis.Unit),
+		MetaFiles:       make(map[string]bool),
+		MetaDiagnostics: make(map[string][]analysis.Diagnostic),
 	}
 
 	// Folder configs: defaults < .picolsp.json < folder LSP settings.
@@ -437,6 +445,44 @@ func buildSnapshot(st managerState) *Snapshot {
 	}
 	res := &workspaceResolver{overlays: overlaysByPath, reads: make(map[string][]byte)}
 
+	// Load per-folder meta files and build their ambient type environments.
+	for i := range snap.Folders {
+		folder := &snap.Folders[i]
+		if len(folder.Config.MetaFiles) == 0 {
+			continue
+		}
+		sources, uris := discoverMetaFiles(*folder, res)
+		if len(uris) == 0 {
+			continue
+		}
+		env, rawDiags := types.BuildEnvironment(catalog.Default(), sources)
+		folder.MetaFiles = uris
+		folder.TypeEnv = env
+		for _, u := range uris {
+			snap.MetaFiles[u] = true
+		}
+		converted := analysis.ConvertMetaDiagnostics(folder.Config, rawDiags)
+		for _, d := range converted {
+			if d.URI != "" {
+				snap.MetaDiagnostics[d.URI] = append(snap.MetaDiagnostics[d.URI], d)
+			}
+		}
+		for uri := range snap.MetaDiagnostics {
+			snap.MetaDiagnostics[uri] = dedupeDiagnostics(snap.MetaDiagnostics[uri])
+			sortDiagnostics(snap.MetaDiagnostics[uri])
+		}
+	}
+	// Keep folderByPath copies synchronized with meta environments.
+	for i := range snap.folderByPath {
+		for _, f := range snap.Folders {
+			if f.URI == snap.folderByPath[i].URI {
+				snap.folderByPath[i].TypeEnv = f.TypeEnv
+				snap.folderByPath[i].MetaFiles = f.MetaFiles
+				break
+			}
+		}
+	}
+
 	// Cart discovery from workspace folders; deepest folder owns a file in
 	// nested roots, so a parent folder's excludes do not affect child-owned files.
 	cartPaths := make(map[string]bool)
@@ -466,9 +512,13 @@ func buildSnapshot(st managerState) *Snapshot {
 			continue
 		}
 		cfg := snap.ConfigForPath(p)
-		unit := analysis.Analyze(assembly.Root{
+		var metaEnv *types.Env
+		if folder, ok := snap.folderForPath(p); ok {
+			metaEnv = folder.TypeEnv
+		}
+		unit := analysis.AnalyzeWithOptions(assembly.Root{
 			Kind: assembly.RootCart, URI: source.FileURI(p), Path: p, Data: data,
-		}, res, cfg)
+		}, res, cfg, analysis.Options{MetaEnv: metaEnv})
 		snap.RootUnits[unit.RootURI] = unit
 	}
 	for _, unit := range snap.RootUnits {
@@ -499,6 +549,9 @@ func buildSnapshot(st managerState) *Snapshot {
 		case strings.HasSuffix(lower, ".p8"):
 			// Already analyzed as cart root above (open overlay used).
 		case strings.HasSuffix(lower, ".lua"):
+			if snap.MetaFiles[uri] {
+				continue
+			}
 			cartIncluded := false
 			for _, parent := range snap.IncludedParents[uri] {
 				if parent.Kind == analysis.UnitCart {
@@ -524,9 +577,15 @@ func buildSnapshot(st managerState) *Snapshot {
 			if !enabled {
 				continue
 			}
-			unit := analysis.Analyze(assembly.Root{
+			var metaEnv *types.Env
+			if ok {
+				if f, ok2 := snap.folderForPath(doc.Path); ok2 {
+					metaEnv = f.TypeEnv
+				}
+			}
+			unit := analysis.AnalyzeWithOptions(assembly.Root{
 				Kind: assembly.RootStandalone, URI: uri, Path: doc.Path, Data: doc.Text,
-			}, res, cfg)
+			}, res, cfg, analysis.Options{MetaEnv: metaEnv})
 			snap.RootUnits[uri] = unit
 			for _, inc := range unit.IncludedURIs {
 				snap.IncludedParents[inc] = append(snap.IncludedParents[inc], unit)
@@ -606,6 +665,66 @@ func discoverCarts(folder FolderState, out map[string]bool) {
 		out[canonicalFolderPath(filepath.Join(root, rel))] = true
 		return nil
 	})
+}
+
+func discoverMetaFiles(folder FolderState, res *workspaceResolver) ([]types.MetaSource, []string) {
+	root := canonicalFolderPath(folder.Path)
+	walkRoot := root
+	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if eval, err := filepath.EvalSymlinks(root); err == nil {
+			walkRoot = eval
+		}
+	}
+	var paths []string
+	filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if p == walkRoot {
+			return nil
+		}
+		rel, err := filepath.Rel(walkRoot, p)
+		if err != nil {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			if fi, err := os.Stat(p); err != nil || fi.IsDir() || !fi.Mode().IsRegular() {
+				return nil
+			}
+		} else if !d.Type().IsRegular() {
+			return nil
+		}
+		if !config.MatchAny(folder.Config.MetaFiles, relSlash) {
+			return nil
+		}
+		paths = append(paths, canonicalExistingPath(filepath.Join(root, rel)))
+		return nil
+	})
+	sort.Strings(paths)
+	var sources []types.MetaSource
+	var uris []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		uri := source.FileURI(p)
+		if seen[uri] {
+			continue
+		}
+		data, err := res.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		seen[uri] = true
+		uris = append(uris, uri)
+		sources = append(sources, types.MetaSource{URI: uri, Source: append([]byte(nil), data...)})
+	}
+	return sources, uris
 }
 
 func (s *Snapshot) folderForPath(path string) (FolderState, bool) {
@@ -726,8 +845,32 @@ func (s *Snapshot) PublishTargets() []PublishTarget {
 		doc := s.Documents[uri]
 		targets[uri] = &PublishTarget{URI: uri, Version: doc.Version, HasVersion: true}
 	}
+	// Meta-file diagnostics are published on the meta document even when it
+	// is not open so malformed annotations/conflicts are discoverable.
+	metaURIs := make([]string, 0, len(s.MetaDiagnostics))
+	for uri := range s.MetaDiagnostics {
+		metaURIs = append(metaURIs, uri)
+	}
+	sort.Strings(metaURIs)
+	for _, uri := range metaURIs {
+		diags := s.MetaDiagnostics[uri]
+		t := targets[uri]
+		if t == nil {
+			if len(diags) == 0 && !s.MetaFiles[uri] {
+				continue
+			}
+			t = &PublishTarget{URI: uri}
+			if doc, ok := s.Documents[uri]; ok {
+				t.Version, t.HasVersion = doc.Version, true
+			}
+			targets[uri] = t
+		}
+		t.Diagnostics = dedupeDiagnostics(append(t.Diagnostics, diags...))
+		sortDiagnostics(t.Diagnostics)
+	}
 	// Included origin documents that are publication targets receive parent
-	// diagnostics. Closed included .lua files are not published until opened.
+	// diagnostics aggregated across contexts. Closed included .lua files are
+	// not published until opened.
 	includedURIs := make([]string, 0, len(s.IncludedParents))
 	for uri := range s.IncludedParents {
 		includedURIs = append(includedURIs, uri)
@@ -738,10 +881,9 @@ func (s *Snapshot) PublishTargets() []PublishTarget {
 		if t == nil {
 			continue
 		}
-		for _, parent := range s.IncludedParents[uri] {
-			t.Diagnostics = append(t.Diagnostics, parent.DiagnosticsForURI(uri)...)
-		}
-		t.Diagnostics = dedupeDiagnostics(t.Diagnostics)
+		parents := s.IncludedParents[uri]
+		agg := aggregateParentDiagnostics(parents, uri)
+		t.Diagnostics = dedupeDiagnostics(append(t.Diagnostics, agg...))
 		sortDiagnostics(t.Diagnostics)
 	}
 	out := make([]PublishTarget, 0, len(targets))
@@ -749,6 +891,112 @@ func (s *Snapshot) PublishTargets() []PublishTarget {
 		out = append(out, *t)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].URI < out[j].URI })
+	return out
+}
+
+func workspaceSeverityRank(s source.Severity) int {
+	switch s {
+	case source.SeverityError:
+		return 4
+	case source.SeverityWarning:
+		return 3
+	case source.SeverityInformation:
+		return 2
+	case source.SeverityHint:
+		return 1
+	}
+	return 0
+}
+
+type parentDiagGroup struct {
+	key         string
+	diag        analysis.Diagnostic
+	severity    source.Severity
+	contexts    map[string]*analysis.Unit
+	severitySet map[source.Severity]bool
+}
+
+func aggregateParentDiagnostics(parents []*analysis.Unit, uri string) []analysis.Diagnostic {
+	if len(parents) == 0 {
+		return nil
+	}
+	totalContexts := 0
+	seenParent := map[string]bool{}
+	for _, p := range parents {
+		if p == nil || seenParent[p.RootURI] {
+			continue
+		}
+		seenParent[p.RootURI] = true
+		totalContexts++
+	}
+	groups := map[string]*parentDiagGroup{}
+	order := []string{}
+	messagesBySpan := map[string]map[string]bool{}
+	for _, p := range parents {
+		if p == nil {
+			continue
+		}
+		for _, d := range p.DiagnosticsForURI(uri) {
+			key := d.Code + "\x00" + itoa(d.Span.Start) + "\x00" + itoa(d.Span.End) + "\x00" + d.Message
+			g := groups[key]
+			if g == nil {
+				g = &parentDiagGroup{
+					key: key, diag: d, severity: d.Severity,
+					contexts: map[string]*analysis.Unit{}, severitySet: map[source.Severity]bool{},
+				}
+				groups[key] = g
+				order = append(order, key)
+			}
+			if d.Severity == "" {
+				// keep previous non-empty
+			}
+			g.contexts[p.RootURI] = p
+			g.severitySet[d.Severity] = true
+			if workspaceSeverityRank(d.Severity) > workspaceSeverityRank(g.severity) {
+				g.severity = d.Severity
+			}
+			spanKey := d.Code + "\x00" + itoa(d.Span.Start) + "\x00" + itoa(d.Span.End)
+			if messagesBySpan[spanKey] == nil {
+				messagesBySpan[spanKey] = map[string]bool{}
+			}
+			messagesBySpan[spanKey][d.Message] = true
+		}
+	}
+	var out []analysis.Diagnostic
+	for _, key := range order {
+		g := groups[key]
+		d := g.diag
+		d.Severity = g.severity
+		spanKey := d.Code + "\x00" + itoa(d.Span.Start) + "\x00" + itoa(d.Span.End)
+		contextDependent := false
+		if d.Code != "syntax-error" && len(g.contexts) < totalContexts {
+			contextDependent = true
+		}
+		if len(g.severitySet) > 1 {
+			contextDependent = true
+		}
+		if len(messagesBySpan[spanKey]) > 1 {
+			contextDependent = true
+		}
+		if strings.HasPrefix(d.Code, "include-") {
+			contextDependent = true
+		}
+		if contextDependent {
+			contextURIs := make([]string, 0, len(g.contexts))
+			for cu := range g.contexts {
+				contextURIs = append(contextURIs, cu)
+			}
+			sort.Strings(contextURIs)
+			for _, cu := range contextURIs {
+				p := g.contexts[cu]
+				msg := "Checked in '" + p.Name + "'"
+				d.Related = append(d.Related, analysis.RelatedInformation{
+					URI: cu, Span: p.AnchorSpan, Message: msg,
+				})
+			}
+		}
+		out = append(out, d)
+	}
 	return out
 }
 

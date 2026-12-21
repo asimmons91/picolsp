@@ -1,13 +1,17 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/asimmons91/picolsp/internal/analysis"
 	"github.com/asimmons91/picolsp/internal/assembly"
+	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/source"
+	"github.com/asimmons91/picolsp/internal/types"
 )
 
 func canonicalCLIPath(path string) string {
@@ -25,8 +29,76 @@ func analyzeCLIFile(path string, data []byte, kind assembly.RootKind) (*analysis
 		abs = ""
 	}
 	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
-	unit := analysis.Analyze(root, assembly.OSResolver{}, config.Default())
+	cfg := config.Default()
+	var metaEnv *types.Env
+	if abs != "" {
+		dir := filepath.Dir(abs)
+		configRoot := ""
+		for {
+			cfgPath := filepath.Join(dir, config.DefaultPath)
+			if _, err := os.Stat(cfgPath); err == nil {
+				if layer, err := config.LoadFile(cfgPath); err == nil {
+					cfg, _ = config.Effective(layer)
+				}
+				configRoot = dir
+				break
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+		if configRoot != "" && len(cfg.MetaFiles) > 0 {
+			if env := buildCLIMetaEnv(configRoot, cfg.MetaFiles); env != nil {
+				metaEnv = env
+			}
+		}
+	}
+	unit := analysis.AnalyzeWithOptions(root, assembly.OSResolver{}, cfg, analysis.Options{MetaEnv: metaEnv})
 	return unit, uri
+}
+
+func buildCLIMetaEnv(root string, patterns []string) *types.Env {
+	root = canonicalCLIPath(root)
+	var paths []string
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || p == root {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return nil
+		}
+		if config.MatchAny(patterns, filepath.ToSlash(rel)) {
+			paths = append(paths, p)
+		}
+		return nil
+	})
+	sort.Strings(paths)
+	var sources []types.MetaSource
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		abs := canonicalCLIPath(p)
+		sources = append(sources, types.MetaSource{URI: source.FileURI(abs), Source: data})
+	}
+	if len(sources) == 0 {
+		return nil
+	}
+	env, _ := types.BuildEnvironment(catalog.Default(), sources)
+	return env
 }
 
 func isBinCartPath(path string) bool {

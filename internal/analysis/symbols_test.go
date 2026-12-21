@@ -301,11 +301,15 @@ func TestSignatureHelpAndOverloads(t *testing.T) {
 	if ph3 == nil || ph3.ActiveSignature != 0 || ph3.ActiveParameter != 3 {
 		t.Fatalf("print 3arg help = %+v", ph3)
 	}
-	// User-defined function returns null.
-	userCode := "local function f(a, b) end\nf(1, "
+	// User-defined functions provide typed signature help.
+	userCode := "---@param a number\n---@param b? string\nlocal function f(a, b) end\nf(1, "
 	uu := analyzeSource(t, source.FileURI("/cart/uf.lua"), []byte(userCode), nil)
-	if got := uu.SignatureHelpAt(source.FileURI("/cart/uf.lua"), len(userCode)); got != nil {
-		t.Fatalf("user function signature help = %+v", got)
+	ush := uu.SignatureHelpAt(source.FileURI("/cart/uf.lua"), len(userCode))
+	if ush == nil || len(ush.Signatures) == 0 || len(ush.Signatures[0].Parameters) != 2 {
+		t.Fatalf("user function signature help = %+v", ush)
+	}
+	if !strings.Contains(ush.Signatures[0].Label, "a: number") || !strings.Contains(ush.Signatures[0].Label, "b?: string") {
+		t.Fatalf("user signature label = %q", ush.Signatures[0].Label)
 	}
 	// Unknown target returns null.
 	unkCode := "unknown_fn(1, "

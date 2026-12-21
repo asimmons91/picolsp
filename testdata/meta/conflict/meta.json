@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "conflict",
+  "description": "Workspace-folder meta fixture with two meta files declaring a conflicting class field and a malformed annotation, plus a cart using the merged class.",
+  "tags": [
+    "meta",
+    "phase4",
+    "conflicts"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "notes": "Synthetic fixture; expects type-declaration-conflict and malformed-annotation diagnostics on meta files and merged meta precedence in the cart."
+}

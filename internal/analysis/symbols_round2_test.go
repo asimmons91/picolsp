@@ -173,8 +173,6 @@ func TestRegressionSignatureCallTargetTriviaClassification(t *testing.T) {
 		"local t = {}\nt.\nprint(",
 		"local s = \"hi\"\ns:\nsub(",
 		"local s = \"hi\"\ns: --[[c]] sub(",
-		"print = function() end\nprint(",
-		"local t = {}\nfunction t:print(x) end\nt:print(",
 		"local t = {}\nt.print(",
 		"local function print(a, ",
 	}
@@ -182,6 +180,17 @@ func TestRegressionSignatureCallTargetTriviaClassification(t *testing.T) {
 		u := analyzeSource(t, uri, []byte(code), nil)
 		if sh := u.SignatureHelpAt(uri, len(code)); sh != nil {
 			t.Errorf("signature help for %q = %+v, want nil", code, sh)
+		}
+	}
+	// User-defined function targets are supported in Phase 4.
+	userCases := []string{
+		"print = function() end\nprint(",
+		"local t = {}\nfunction t:print(x) end\nt:print(",
+	}
+	for _, code := range userCases {
+		u := analyzeSource(t, uri, []byte(code), nil)
+		if sh := u.SignatureHelpAt(uri, len(code)); sh == nil || len(sh.Signatures) == 0 {
+			t.Errorf("user signature help for %q = %+v, want signatures", code, sh)
 		}
 	}
 }

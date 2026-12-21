@@ -333,9 +333,9 @@ func isTypeAlnum(c byte) bool {
 		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
 }
 func isTypeIdentStart(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80
 }
-func isTypeIdentContinue(c byte) bool { return isTypeAlnum(c) }
+func isTypeIdentContinue(c byte) bool { return isTypeAlnum(c) || c >= 0x80 }
 
 func (p *typeParser) makeExpr(kind TypeKind, start int, child *TypeExpr, extra ...func(*TypeExpr)) *TypeExpr {
 	e := &TypeExpr{Kind: kind, Start: start, End: p.prevEnd()}
@@ -578,9 +578,6 @@ func (p *typeParser) parseFunctionType() (*TypeExpr, error) {
 					return nil, err
 				}
 				param.Type = typ
-				if typ.Kind == TypeOptional {
-					param.Optional = true
-				}
 			}
 		} else {
 			return nil, fmt.Errorf("unexpected token %q in function type %q", p.cur().text, p.src)

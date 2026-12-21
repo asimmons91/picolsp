@@ -1,7 +1,6 @@
 # Phase 4 — LuaCATS Annotations, Type System, and Type Checking
 
-**Status:** Draft (probe-gated rules marked with quirk IDs; pinned LuaLS
-reference snapshot to be recorded in `types.md` at implementation start)
+**Status:** Stable (Phase 4 implemented; META-* probes verified; see §10)
 **Phase:** 4
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -529,3 +528,76 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   inference beyond function return types, call-site parameter inference,
   fixed-point range/precision checking, flow analysis across closures/loops
   beyond §4.4, declared multi-variable positional `@type` variants.
+
+## 10. Implementation record (2026-12-21)
+
+- **Packages:** `internal/luacats` (extended annotation parser: generic
+  parameters/constraints, `@cast`, `@diagnostic` directives, `@vararg`,
+  `@overload`, indexer `@field [Key] Type`, `@enum` optional value type,
+  type-name Unicode/glyph continuation, tag spans); `internal/types` (type
+  model/formatting, value-normalized literal parsing/string decoding,
+  assignability/subtyping, overload/generic instantiation and constraint
+  checking, operator/metatable typing, flow narrowing, annotation/comment
+  attachment and `---@diagnostic` suppression with origin-document scoping,
+  meta/catalog environment building and declaration conflict merging, unit
+  checker with expression/binding/token/receiver/call-resolution snapshots,
+  max-cart and meta-heavy benchmarks); `internal/analysis` (unit type snapshot
+  integration, diagnostic severity/directive filtering, type-aware
+  hover/completion/signature/definition, source-order-preserving Phase 3
+  member/hover behavior, meta globals/members completion and tooling,
+  catalog-example type-check suite, false-positive fixtures/corpus);
+  `internal/workspace` (per-folder meta-file discovery/loading, TypeEnv
+  injection into carts/standalone units, meta-file overlays/invalidation,
+  meta diagnostics publication including unopened meta files, shared-`.lua`
+  context aggregation/dedup/severity/relatedInformation attribution);
+  `internal/config` (`metaFiles` glob validation activation and all 14 Phase 4
+  diagnostic codes accepted by `diagnostics.severities`); `internal/lsp`
+  (existing handlers become type-aware; meta diagnostics targets; config
+  severity/deprecation/directive behavior); `cmd/picolsp` (type diagnostics in
+  `check`, local `.picolsp.json` metaFiles loading/config overrides).
+- **Open decisions resolved/recorded:**
+  - Pinned LuaLS snapshot reused: `lua-language-server` commit
+    `1d3993bad0b0e5831096621b87e236711401713f` (2026-12-13; retrieved
+    2026-12-20) with deviations/limits recorded in
+    [types.md](types.md) §2 (incl. deferred tags, named `@param` matching,
+    catalog `print`/`printh` `str: any` coercion to avoid false positives).
+  - Probe results recorded: `META-001` supported metamethods (`__add`..`__pow`,
+    `__unm`, `__concat`, `__len`, `__eq`/`__lt`/`__le`, `__call`, `__index`
+    table/function, `__newindex`, `__and`/`__or`/`__xor`,
+    `__shl`/`__shr`/`__lshr`/`__rotl`/`__rotr`) and `META-002` unsupported
+    `__band`/`__bor`/`__bxor`/`__bnot` plus no unary-bnot metamethod; backed by
+    `testdata/probes/{meta-metamethods,meta-bitwise-unsupported,
+    meta-bnot-unsupported}/`.
+  - Diagnostic spellings/default severities/message templates (§4.5),
+    overload best-candidate ordering, generic unification/constraint
+    behavior, structural assignability/variance, and class method-field
+    construction rules fixed in [types.md](types.md).
+  - Hover presentation decision: keep Phase 3 declaration/kind/docs output and
+    append resolved canonical type or typed function signature in a fenced
+    block; class/alias/enum hovers include fields/target/members and meta
+    locations. Completion/member details include typed signatures/types;
+    colon method signature help hides implicit self; active signature uses
+    checker overload resolution when available (arity fallback otherwise).
+  - Meta diagnostics surfacing decision: configured meta files are LSP publish
+    targets even when unopened; malformed-annotation,
+    type-declaration-conflict, and meta syntax errors publish on the meta URI
+    (severity/directive filtered) and are never copied onto carts; meta
+    definitions merge catalog < meta files < inline cart declarations.
+- **Fixtures/tests/verification:** `testdata/types/{classes-generics,
+  metatables,annotations-directives,varargs-returns}/` golden diagnostics;
+  `testdata/meta/{user-stubs,conflict}/` workspace-folder fixtures;
+  `internal/types` unit suites (assignability, literals, operators,
+  metatables, generics, overloads, narrowing, enums, casts, directives, meta
+  merging/conflicts, dynamic escapes) and benchmarks; `internal/analysis`
+  meta-aware tooling, catalog-example type-check suite, false-positive valid
+  fixture corpus and dynamic pattern test; `internal/workspace` meta
+  loading/overlay/conflict publication and shared-`.lua` aggregation tests;
+  `internal/lsp` meta diagnostics/tooling/config severity/deprecation/
+  directive integration tests; `cmd/picolsp` CLI type diagnostic/meta config
+  tests. Existing Phase 2/3 suites pass (Phase 3 tests asserting user
+  signature help was null and the exact single-tab hover snapshot were
+  updated for Phase 4 behavior).
+- **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U):**
+  `BenchmarkTypeCheckMaxCart` ~8.4 ms/op (220 annotated functions/classes +
+  ~50k-char cart); `BenchmarkTypeCheckMetaHeavy` ~0.64 ms/op (30 meta files ×
+  20 classes/functions).

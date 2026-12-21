@@ -38,7 +38,7 @@
       "file": "main.p8",
       "line": 8,
       "character": 3,
-      "markdown": "```lua\nfunction helper(x)\n```\n\n**Function** \u2014 defined at `<dir>/main.p8:14`\n\nAdds one to x."
+      "markdown": "```lua\nfunction helper(x)\n```\n\n**Function** \u2014 defined at `<dir>/main.p8:14`\n\nAdds one to x.\n\n```lua\nfunction helper(x: any) → number\n```"
     },
     {
       "file": "main.p8",

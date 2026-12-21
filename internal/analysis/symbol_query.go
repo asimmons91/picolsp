@@ -10,6 +10,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/luacats"
 	"github.com/asimmons91/picolsp/internal/source"
+	"github.com/asimmons91/picolsp/internal/types"
 )
 
 func (u *Unit) flatOffsetsForOrigin(uri string, offset int) []int {
@@ -427,7 +428,18 @@ func (idx *SymbolIndex) nameCompletions(flatOffset int, prefix, replaceURI strin
 		nameTaken[name] = true
 		items = append(items, idx.userCompletionItem(bind, name, 3, replaceURI, replaceSpan, flatOffset))
 	}
-	// Built-in API functions and callbacks, excluding user shadows.
+	// Meta-defined globals participate in value-position completion and
+	// override built-ins of the same name.
+	if idx.Unit != nil && idx.Unit.TypeEnv != nil {
+		for _, g := range idx.Unit.TypeEnv.GlobalSymbols() {
+			if nameTaken[g.Name] || !strings.HasPrefix(g.Name, prefix) {
+				continue
+			}
+			nameTaken[g.Name] = true
+			items = append(items, idx.Unit.metaGlobalCompletionItem(g, 4, replaceURI, replaceSpan))
+		}
+	}
+	// Built-in API functions and callbacks, excluding user/meta shadows.
 	for _, e := range cat.RuntimeEntries() {
 		if nameTaken[e.Name] || !strings.HasPrefix(e.Name, prefix) {
 			continue
@@ -508,11 +520,22 @@ func (idx *SymbolIndex) userCompletionItem(bind *Binding, name string, group int
 		kind = "field"
 	}
 	sortText := fmt.Sprintf("%d:%s:%s", group, strings.ToLower(name), name)
+	detail := idx.bindingDetailAt(bind, offset)
+	if idx.Unit != nil {
+		detail = idx.Unit.typeAwareCompletionDetail(bind, offset, detail)
+	}
+	deprecated := false
+	if bind.Doc != nil {
+		if _, ok := bind.Doc.Tag("deprecated"); ok {
+			deprecated = true
+		}
+	}
 	return CompletionItem{
-		Label: name, Kind: kind, Detail: idx.bindingDetailAt(bind, offset),
+		Label: name, Kind: kind, Detail: detail,
 		Documentation: idx.userCompletionMarkdown(bind),
 		SortText:      sortText, FilterText: name, InsertText: name,
 		InsertTextFormat: "plaintext", ReplaceURI: replaceURI, ReplaceSpan: replaceSpan,
+		Deprecated: deprecated,
 	}
 }
 
@@ -562,14 +585,40 @@ func sortCompletionItems(items []CompletionItem) {
 
 func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerChar byte, prefix, replaceURI string, replaceSpan source.Span) []CompletionItem {
 	tokens := idx.Unit.Tree.Tokens
+	// Typed/annotated receivers (classes, closed table shapes, string, meta
+	// definitions) use Phase 4 member resolution directly.
+	var typedReceiver *types.Type
+	if idx.Unit != nil && idx.Unit.TypeInfo != nil {
+		typedReceiver = idx.Unit.TypeInfo.ReceiverType(triggerPos)
+		if typedReceiver != nil && typedReceiver.Dynamic {
+			return nil
+		}
+		if typedReceiver == nil {
+			typedReceiver = idx.typedReceiverTypeBefore(tokens, triggerPos)
+		}
+		if typedReceiver != nil && !receiverIsOpenInferredTable(typedReceiver) {
+			members, known := types.EnumerateMembers(typedReceiver, idx.Unit.TypeEnv)
+			if known {
+				var typedItems []CompletionItem
+				for _, mem := range members {
+					if !strings.HasPrefix(mem.Name, prefix) {
+						continue
+					}
+					typedItems = append(typedItems, idx.Unit.typedMemberCompletionItem(mem, prefix, replaceURI, replaceSpan, 2))
+				}
+				return typedItems
+			}
+		}
+	}
+	// Phase 3 static member resolution is source-order aware for inferred/open
+	// tables and string receivers.
 	receiver, isString, ok := idx.resolveReceiverBefore(tokens, triggerPos)
 	if !ok {
 		return nil
 	}
-	var items []CompletionItem
 	if isString {
 		if triggerChar != ':' {
-			return items
+			return nil
 		}
 		cat := catalog.Default()
 		names := make([]string, 0, len(cat.StringMethods))
@@ -577,6 +626,7 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 			names = append(names, name)
 		}
 		sort.Strings(names)
+		var items []CompletionItem
 		for _, name := range names {
 			if !strings.HasPrefix(name, prefix) {
 				continue
@@ -593,11 +643,29 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 	if mset == nil {
 		return nil
 	}
+	typedByName := map[string]types.Member{}
+	if idx.Unit.TypeInfo != nil {
+		if typed, known := idx.Unit.TypeInfo.ReceiverMembers(triggerPos); known {
+			for _, m := range typed {
+				typedByName[m.Name] = m
+			}
+		}
+	}
+	var items []CompletionItem
 	for name, member := range mset.Members {
 		if !strings.HasPrefix(name, prefix) {
 			continue
 		}
 		item := idx.userCompletionItem(member, name, 2, replaceURI, replaceSpan, triggerPos)
+		if tm, exists := typedByName[name]; exists && idx.Unit.TypeInfo != nil {
+			typedItem := idx.Unit.typedMemberCompletionItem(tm, prefix, replaceURI, replaceSpan, 2)
+			typedDetail := strings.TrimPrefix(typedItem.Detail, typedItem.Kind+": ")
+			if item.Detail == "" {
+				item.Detail = typedItem.Detail
+			} else if typedDetail != "" && !strings.Contains(item.Detail, typedDetail) {
+				item.Detail = item.Detail + " — " + typedDetail
+			}
+		}
 		items = append(items, item)
 	}
 	return items
@@ -897,29 +965,106 @@ func hoverResultsEqual(a, b *HoverResult) bool {
 
 func (idx *SymbolIndex) hoverAt(flatOffset int) *HoverResult {
 	ref := idx.refAt(flatOffset)
-	if ref == nil {
+	info := idx.Unit.typeInfoAtFlat(flatOffset)
+	if ref == nil && info == nil {
 		return nil
 	}
-	if ref.InDoc {
-		return nil
+	var uri string
+	var span source.Span
+	var hasRange bool
+	if ref != nil {
+		uri, span, hasRange = idx.Unit.originSpanForFlat(ref.FlatSpan)
+	} else if tokSpan, ok := idx.Unit.flatTokenSpanAt(flatOffset); ok {
+		uri, span, hasRange = idx.Unit.originSpanForFlat(tokSpan)
 	}
-	uri, span, ok := idx.Unit.originSpanForFlat(ref.FlatSpan)
-	result := &HoverResult{URI: uri, Span: span, HasRange: ok && uri != ""}
-	if ref.Binding != nil {
+	result := &HoverResult{URI: uri, Span: span, HasRange: hasRange && uri != ""}
+	if ref != nil && ref.InDoc {
+		var md string
+		if ref.Binding != nil {
+			md = idx.userHoverMarkdownAt(ref.Binding, ref.FlatSpan.Start)
+			if idx.Unit.TypeEnv != nil && ref.Name != "" {
+				if td := idx.Unit.typeDeclMarkdown(idx.Unit.TypeEnv, ref.Name); td != "" {
+					md = strings.TrimSpace(md + "\n\n" + td)
+				}
+			}
+		} else if ref.Builtin != nil {
+			md = catalog.Default().HoverMarkdown(ref.Builtin)
+		} else if len(ref.Decls) > 0 || idx.Unit.TypeEnv != nil {
+			md = idx.Unit.typeDeclMarkdown(idx.Unit.TypeEnv, ref.Name)
+		}
+		if md == "" {
+			return nil
+		}
+		result.Markdown = md
+		return result
+	}
+	if ref != nil && ref.Binding != nil {
 		result.Markdown = idx.userHoverMarkdownAt(ref.Binding, ref.FlatSpan.Start)
+		if info != nil {
+			result.Markdown = idx.appendResolvedTypeHover(result.Markdown, info)
+		} else if idx.Unit.TypeInfo != nil {
+			if bindInfo := idx.Unit.typeInfoAtFlat(ref.FlatSpan.Start); bindInfo != nil {
+				result.Markdown = idx.appendResolvedTypeHover(result.Markdown, bindInfo)
+			}
+		}
 		if result.Markdown == "" {
 			return nil
 		}
 		return result
 	}
-	if ref.Builtin != nil {
+	if ref != nil && ref.Builtin != nil {
 		result.Markdown = catalog.Default().HoverMarkdown(ref.Builtin)
 		if result.Markdown == "" {
 			return nil
 		}
 		return result
 	}
+	if info != nil && (ref != nil || info.DeclURI != "" || info.Builtin || info.Kind != "field" || info.TypedReceiver) {
+		result.Markdown = idx.Unit.typeInfoHoverMarkdown(info, idx.docBlockMarkdown)
+		if result.Markdown == "" {
+			return nil
+		}
+		return result
+	}
+	if ref != nil && len(ref.Decls) > 0 {
+		result.Markdown = idx.Unit.typeDeclMarkdown(idx.Unit.TypeEnv, ref.Name)
+		if result.Markdown == "" {
+			return nil
+		}
+		return result
+	}
 	return nil
+}
+
+func (idx *SymbolIndex) appendResolvedTypeHover(md string, info *types.TokenInfo) string {
+	if md == "" || info == nil {
+		return md
+	}
+	sigs := signatureListForInfo(info)
+	var block string
+	if len(sigs) > 0 {
+		lines := typedFunctionSnippets(info)
+		if len(lines) > 0 {
+			block = "```lua\n" + strings.Join(lines, "\n") + "\n```"
+		}
+	} else if info.Type != nil {
+		kind := info.Kind
+		if kind == "" {
+			kind = "value"
+		}
+		block = "```lua\n(" + kind + ") " + info.Name + ": " + info.Type.String() + "\n```"
+	}
+	if block == "" || strings.Contains(md, block) {
+		return md
+	}
+	out := strings.TrimSpace(md + "\n\n" + block)
+	if info.Deprecated && !strings.Contains(strings.ToLower(md), "deprecated") {
+		out += "\n\n**Deprecated.**"
+		if strings.TrimSpace(info.DeprecatedText) != "" {
+			out += " " + strings.TrimSpace(info.DeprecatedText)
+		}
+	}
+	return out
 }
 
 func (idx *SymbolIndex) refAt(flatOffset int) *Ref {
@@ -986,6 +1131,12 @@ func (idx *SymbolIndex) userHoverMarkdownAt(bind *Binding, offset int) string {
 	if doc := idx.docBlockMarkdown(bind.Doc); doc != "" {
 		b.WriteString("\n\n")
 		b.WriteString(doc)
+	}
+	if bind.IsType && idx.Unit != nil && idx.Unit.TypeEnv != nil {
+		if extra := idx.Unit.typeDeclMarkdown(idx.Unit.TypeEnv, bind.Name); extra != "" {
+			b.WriteString("\n\n")
+			b.WriteString(extra)
+		}
 	}
 	return b.String()
 }
@@ -1325,6 +1476,9 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int, afterFinalNewline bool) 
 		if prev := prevSigTokenIdx(tokens, tok.Span.Start); prev >= 0 && isCallablePrefixToken(tokens, prev) {
 			entry, _ := idx.resolveCallTarget(tokens, tokenIndexOf(tokens, tok))
 			if entry == nil || len(entry.Signatures) == 0 {
+				if res := idx.userSignatureHelpAtToken(tokens, prev, 0, 1, -1); res != nil {
+					return res
+				}
 				return nil
 			}
 			return buildSignatureHelp(entry, 0, 1)
@@ -1380,14 +1534,7 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int, afterFinalNewline bool) 
 		return nil
 	}
 	entry, methodName := idx.resolveCallTarget(tokens, frame.openIdx)
-	if entry == nil || len(entry.Signatures) == 0 {
-		return nil
-	}
 	_ = methodName
-	if frame.kind == '{' {
-		// Table-call sugar is one argument at the value position.
-		return buildSignatureHelp(entry, 0, 1)
-	}
 	// Count top-level commas in this call's active argument list.
 	depth := 0
 	commas := 0
@@ -1423,6 +1570,17 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int, afterFinalNewline bool) 
 	argCount := 0
 	if anyArgToken {
 		argCount = activeParam + 1
+	}
+	if entry == nil || len(entry.Signatures) == 0 {
+		prev := prevSigTokenIdx(tokens, openTok.Span.Start)
+		if prev >= 0 {
+			return idx.userSignatureHelpAtToken(tokens, prev, activeParam, argCount, openTok.Span.Start)
+		}
+		return nil
+	}
+	if frame.kind == '{' {
+		// Table-call sugar is one argument at the value position.
+		return buildSignatureHelp(entry, 0, 1)
 	}
 	return buildSignatureHelp(entry, activeParam, argCount)
 }
@@ -1618,11 +1776,28 @@ func (u *Unit) DefinitionsAt(uri string, offset int) []SourceLocation {
 	}
 	var out []SourceLocation
 	for _, flatOff := range u.flatOffsetsForOrigin(uri, offset) {
-		ref := u.Symbols.refAt(flatOff)
-		if ref == nil || ref.Binding == nil {
+		var info *types.TokenInfo
+		if u.TypeInfo != nil {
+			info = u.typeInfoAtFlat(flatOff)
+		}
+		if info != nil && info.DeclURI != "" {
+			out = append(out, SourceLocation{URI: info.DeclURI, Span: info.DeclSpan})
 			continue
 		}
-		out = append(out, ref.Binding.DefinitionSites...)
+		if ref := u.Symbols.refAt(flatOff); ref != nil {
+			if ref.Binding != nil {
+				out = append(out, ref.Binding.DefinitionSites...)
+			}
+			out = append(out, ref.Decls...)
+		}
+		if info != nil && len(out) == 0 &&
+			(info.Builtin || info.Kind != "field" || info.TypedReceiver) {
+			if info.DeclSpan.Start != info.DeclSpan.End && u.Assembled != nil && u.Assembled.Map != nil {
+				if declURI, declSpan, ok := u.Assembled.Map.MapSpan(info.DeclSpan); ok && declURI != "" {
+					out = append(out, SourceLocation{URI: declURI, Span: declSpan})
+				}
+			}
+		}
 	}
 	return sortDedupeLocations(out)
 }

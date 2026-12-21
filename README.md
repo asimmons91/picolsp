@@ -3,17 +3,18 @@
 A Language Server Protocol (LSP) server tailored for PICO-8 development that
 understands PICO-8 Lua's differences from standard Lua.
 
-**Status:** Early development — Phases 0–3 implemented. The repository
+**Status:** Early development — Phases 0–4 implemented. The repository
 currently contains specifications, bootstrap tooling, the pure-Go PICO-8
 lexer/lossless CST/error-tolerant parser and token/character counters, the
 lossless `.p8` cart model, include assembly/source maps, budget analysis,
-configuration/workspace snapshots, a shared LuaCATS parser foundation, the
-embedded PICO-8 0.2.7 API catalog, symbol analysis, a stdio LSP server (cart
-diagnostics, code lens, budget and API/user symbol hover, completion, signature
+configuration/workspace snapshots, the embedded PICO-8 0.2.7 API catalog and
+symbol analysis, the Phase 4 LuaCATS annotation/type system with meta files,
+shared-`.lua` diagnostics, and type-aware tooling, a stdio LSP server (cart
+diagnostics, budget/type diagnostics, code lens, hover, completion, signature
 help, go-to-definition, document symbols, config pull/watch), the cart-aware
-`picolsp tokens` CLI and minimal `picolsp check`, oracle/probe fixtures, and
-the Phase 0 LSP spike. Editor plugins, type checking, and workspace-wide
-refactoring are later phases.
+`picolsp tokens` CLI and `picolsp check`, oracle/probe fixtures, and the
+Phase 0 LSP spike. Editor plugins and workspace-wide refactoring are later
+phases.
 
 - **Target PICO-8 version:** 0.2.7 (latest stable only)
 - **Go module:** `github.com/asimmons91/picolsp`
@@ -61,17 +62,20 @@ log file.
 `picolsp tokens` accepts text `.p8` carts (assembled totals, per-tab/per-file
 breakdown, include/structural diagnostics) and flat `.lua`/text files or `-`
 stdin (Phase 1 flat counting); `.p8.png`/`.p8.rom` are rejected with a clear
-error. `picolsp check` reports cart/include/syntax/budget diagnostics for carts
-and standalone `.lua`/flat files (and the unsupported-format warning for binary
-cart paths), exiting non-zero on error-severity diagnostics or I/O/usage
-errors. For a quick editor dogfood setup, point an LSP client at `picolsp`
+error. `picolsp check` reports cart/include/syntax/budget/type diagnostics for
+carts and standalone `.lua`/flat files (loading a same-directory
+`.picolsp.json` for `metaFiles`/severity overrides, and the unsupported-format
+warning for binary cart paths), exiting non-zero on error-severity diagnostics
+or I/O/usage errors. For a quick editor dogfood setup, point an LSP client at `picolsp`
 (stdio) with workspace root containing `.p8` carts and optional
 `.picolsp.json` configuration.
 
 The server advertises completion (`.`/`:`), signature help (`(`/`,`), hover,
 go-to-definition, and document symbols alongside the Phase 2 budget surfaces;
-API documentation/signatures come from the embedded PICO-8 0.2.7 catalog and
-user symbols resolve across cart tabs and `#include`d files.
+type-aware completion/hover/signature help/definition, LuaCATS annotations,
+diagnostics on by default, and `metaFiles` user stubs are included from
+Phase 4. API documentation/signatures come from the embedded PICO-8 0.2.7
+catalog and user symbols resolve across cart tabs and `#include`d files.
 
 Neovim 0.11+ built-in LSP example:
 

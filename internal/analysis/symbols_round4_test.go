@@ -74,7 +74,7 @@ func TestRound4NonFunctionAssignmentMetadataAndMemberHistory(t *testing.T) {
 	compCode := "local f = function(a) end\nf = 1\nf"
 	cu := analyzeSource(t, uri, []byte(compCode), nil)
 	item := findCompletion(cu.CompleteAt(uri, len(compCode)).Items, "f")
-	if item == nil || item.Kind != "variable" || item.Detail != "local" {
+	if item == nil || item.Kind != "variable" || !strings.Contains(item.Detail, "local") || strings.Contains(item.Detail, "f(a") {
 		t.Fatalf("local stale completion after non-function assignment = %+v", item)
 	}
 	globalCode := "function g(a) end\ng = 1\ng()\n"

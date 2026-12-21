@@ -291,3 +291,27 @@ func TestGlobClassEscapesAndIntegralThresholdForms(t *testing.T) {
 		}
 	}
 }
+
+func TestMetaFilesGlobValidationAndTypeSeverities(t *testing.T) {
+	l, err := ParseJSON([]byte(`{
+		"metaFiles":["*.meta.lua","[bad"],
+		"diagnostics":{"severities":{"param-type-mismatch":"error","deprecated":"warning","malformed-annotation":"off","still-unknown":"warning"}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.MetaFiles == nil || len(*l.MetaFiles) != 1 || (*l.MetaFiles)[0] != "*.meta.lua" {
+		t.Fatalf("metaFiles = %+v", l.MetaFiles)
+	}
+	joined := strings.Join(l.Warnings, "\n")
+	if !strings.Contains(joined, "metaFiles") || !strings.Contains(joined, "invalid glob pattern") {
+		t.Fatalf("metaFiles warnings = %v", l.Warnings)
+	}
+	if !strings.Contains(joined, `unknown diagnostic code "still-unknown"`) {
+		t.Fatalf("unknown code warning = %v", l.Warnings)
+	}
+	if l.Diagnostics == nil || l.Diagnostics.Severities["param-type-mismatch"] != "error" ||
+		l.Diagnostics.Severities["deprecated"] != "warning" || l.Diagnostics.Severities["malformed-annotation"] != "off" {
+		t.Fatalf("type severities = %+v", l.Diagnostics)
+	}
+}

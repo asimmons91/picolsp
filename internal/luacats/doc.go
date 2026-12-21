@@ -24,6 +24,8 @@ type DocTag struct {
 	Line       int    // index in DocBlock.Lines, or -1 when parsed standalone
 	Offset     int    // flat offset of '@'
 	ArgsOffset int    // flat offset of Args
+	LineStart  int    // flat offset of the comment token start
+	LineEnd    int    // flat offset just past the comment token end
 }
 
 // DocBlock is a contiguous block of `---` doc comments.
@@ -94,6 +96,8 @@ func ParseDocLines(lines []DocLine, span source.Span) *DocBlock {
 				Name: name, Args: args, Raw: text, Line: i,
 				Offset:     line.TextStart + atIdx,
 				ArgsOffset: line.TextStart + argsStart,
+				LineStart:  line.RawStart,
+				LineEnd:    line.RawEnd,
 			})
 			continue
 		}
@@ -163,10 +167,14 @@ type ReturnAnnotation struct {
 	Variadic    bool
 }
 
-// FieldAnnotation is a parsed @field tag.
+// FieldAnnotation is a parsed @field tag. Indexer is true for `[Key] Type`
+// indexer fields; Name is empty for indexers.
 type FieldAnnotation struct {
 	Name        string
 	Optional    bool
+	Indexer     bool
+	Key         *TypeExpr
+	KeyText     string
 	Type        *TypeExpr
 	TypeText    string
 	Description string
@@ -174,8 +182,9 @@ type FieldAnnotation struct {
 
 // ClassAnnotation is a parsed @class tag.
 type ClassAnnotation struct {
-	Name   string
-	Parent string
+	Name     string
+	Parent   string
+	Generics []string
 }
 
 // AliasAnnotation is a parsed @alias tag.
@@ -187,7 +196,34 @@ type AliasAnnotation struct {
 
 // EnumAnnotation is a parsed @enum tag.
 type EnumAnnotation struct {
-	Name string
+	Name          string
+	ValueType     *TypeExpr
+	ValueTypeText string
+}
+
+// GenericParam is one type parameter declared by @generic.
+type GenericParam struct {
+	Name           string
+	Constraint     *TypeExpr
+	ConstraintText string
+}
+
+// CastAnnotation is a parsed @cast directive.
+type CastAnnotation struct {
+	Name     string
+	Type     *TypeExpr
+	TypeText string
+}
+
+// DiagnosticDirective is a parsed ---@diagnostic directive.
+type DiagnosticDirective struct {
+	Kind  string // disable, enable, disable-next-line, disable-line
+	All   bool
+	Codes []string
+}
+
+var diagnosticKinds = map[string]bool{
+	"disable": true, "enable": true, "disable-next-line": true, "disable-line": true,
 }
 
 // ParseParamTag parses `name[?] type [description]` (also accepts `[name]`).
@@ -221,7 +257,8 @@ func ParseReturnTag(tag DocTag) (ReturnAnnotation, error) {
 	return ReturnAnnotation{Type: typ, TypeText: typ.Raw, Description: desc, Variadic: variadic}, nil
 }
 
-// ParseFieldTag parses `[visibility] name[?] type [description]`.
+// ParseFieldTag parses `[visibility] name[?] type [description]` or
+// `[Key] type [description]`.
 func ParseFieldTag(tag DocTag) (FieldAnnotation, error) {
 	args := strings.TrimSpace(tag.Args)
 	// Visibility tags are deferred in Phase 3/4, but tolerate the common
@@ -232,6 +269,44 @@ func ParseFieldTag(tag DocTag) (FieldAnnotation, error) {
 		case "public", "private", "protected", "package":
 			args = strings.TrimSpace(args[sp:])
 		}
+	}
+	if strings.HasPrefix(args, "[") {
+		// Indexer field: [Key] type. Find the matching ']' accounting for
+		// nested brackets in union/table key types.
+		close := -1
+		depth := 0
+		for i := 0; i < len(args); i++ {
+			switch args[i] {
+			case '[':
+				depth++
+			case ']':
+				depth--
+				if depth == 0 {
+					close = i
+				}
+			}
+			if close >= 0 {
+				break
+			}
+		}
+		if close < 0 {
+			return FieldAnnotation{}, fmt.Errorf("@field: unterminated indexer key")
+		}
+		keyText := strings.TrimSpace(args[1:close])
+		rest := strings.TrimSpace(args[close+1:])
+		rest = strings.TrimPrefix(rest, ":")
+		rest = strings.TrimSpace(rest)
+		key, err := ParseType(keyText)
+		if err != nil {
+			return FieldAnnotation{}, fmt.Errorf("@field indexer: %w", err)
+		}
+		typ, desc, err := ParseTypePrefix(rest)
+		if err != nil {
+			return FieldAnnotation{}, fmt.Errorf("@field indexer: %w", err)
+		}
+		return FieldAnnotation{
+			Indexer: true, Key: key, KeyText: key.Raw, Type: typ, TypeText: typ.Raw, Description: desc,
+		}, nil
 	}
 	name, optional, rest, err := parseNameAndRest(args)
 	if err != nil {
@@ -260,8 +335,10 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 		return ClassAnnotation{}, fmt.Errorf("@class: missing class name")
 	}
 	j := i
+	var generics []string
 	if j < len(s) && s[j] == '<' {
 		depth := 0
+		genStart := j + 1
 		for ; j < len(s); j++ {
 			switch s[j] {
 			case '<':
@@ -269,6 +346,18 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 			case '>':
 				depth--
 				if depth == 0 {
+					inner := strings.TrimSpace(s[genStart:j])
+					if inner != "" {
+						for _, part := range strings.Split(inner, ",") {
+							name := strings.TrimSpace(part)
+							if colon := strings.IndexByte(name, ':'); colon >= 0 {
+								name = strings.TrimSpace(name[:colon])
+							}
+							if name != "" {
+								generics = append(generics, name)
+							}
+						}
+					}
 					j++
 					goto genericDone
 				}
@@ -294,7 +383,7 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 			return ClassAnnotation{}, fmt.Errorf("@class %s: missing parent after ':'", name)
 		}
 	}
-	return ClassAnnotation{Name: name, Parent: parent}, nil
+	return ClassAnnotation{Name: name, Parent: parent, Generics: generics}, nil
 }
 
 // ParseAliasTag parses `Name Type`.
@@ -323,10 +412,193 @@ func ParseEnumTag(tag DocTag) (EnumAnnotation, error) {
 		return EnumAnnotation{}, fmt.Errorf("@enum: missing enum name")
 	}
 	name := args
+	rest := ""
 	if sp := strings.IndexAny(args, " \t"); sp >= 0 {
 		name = args[:sp]
+		rest = strings.TrimSpace(args[sp:])
 	}
-	return EnumAnnotation{Name: name}, nil
+	if name == "" {
+		return EnumAnnotation{}, fmt.Errorf("@enum: missing enum name")
+	}
+	ann := EnumAnnotation{Name: name}
+	if rest != "" {
+		typ, err := ParseType(rest)
+		if err != nil {
+			return EnumAnnotation{}, fmt.Errorf("@enum %s: %w", name, err)
+		}
+		ann.ValueType = typ
+		ann.ValueTypeText = typ.Raw
+	}
+	return ann, nil
+}
+
+// ParseVarargTag parses `Type [description]` for @vararg.
+func ParseVarargTag(tag DocTag) (ParamAnnotation, error) {
+	typ, desc, err := ParseTypePrefix(tag.Args)
+	if err != nil {
+		return ParamAnnotation{}, fmt.Errorf("@vararg: %w", err)
+	}
+	return ParamAnnotation{
+		Name: "...", Vararg: true, Type: typ, TypeText: typ.Raw, Description: desc,
+	}, nil
+}
+
+// ParseGenericTag parses one or more comma-separated type parameters with
+// optional `: Constraint` upper bounds.
+func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
+	s := strings.TrimSpace(tag.Args)
+	if s == "" {
+		return nil, fmt.Errorf("@generic: missing type parameter")
+	}
+	var out []GenericParam
+	// Split on commas at top level (constraints can contain table/function
+	// types with commas).
+	depth := 0
+	start := 0
+	flush := func(part string) error {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return fmt.Errorf("@generic: empty type parameter")
+		}
+		gp := GenericParam{}
+		colon := -1
+		d := 0
+		for i := 0; i < len(part); i++ {
+			switch part[i] {
+			case '{', '(', '<', '[':
+				d++
+			case '}', ')', '>', ']':
+				if d > 0 {
+					d--
+				}
+			case ':':
+				if d == 0 && colon < 0 {
+					colon = i
+				}
+			}
+			if colon >= 0 && d == 0 && part[i] == ':' && i != colon {
+				// handled below
+			}
+		}
+		if colon >= 0 {
+			gp.Name = strings.TrimSpace(part[:colon])
+			rest := strings.TrimSpace(part[colon+1:])
+			if rest == "" {
+				return fmt.Errorf("@generic %s: missing constraint type", gp.Name)
+			}
+			typ, err := ParseType(rest)
+			if err != nil {
+				return fmt.Errorf("@generic %s: %w", gp.Name, err)
+			}
+			gp.Constraint = typ
+			gp.ConstraintText = typ.Raw
+		} else {
+			gp.Name = part
+		}
+		if gp.Name == "" {
+			return fmt.Errorf("@generic: missing type parameter name")
+		}
+		out = append(out, gp)
+		return nil
+	}
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '{', '(', '<', '[':
+			depth++
+		case '}', ')', '>', ']':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				if err := flush(s[start:i]); err != nil {
+					return nil, err
+				}
+				start = i + 1
+			}
+		}
+	}
+	if err := flush(s[start:]); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ParseCastTag parses `name Type`.
+func ParseCastTag(tag DocTag) (CastAnnotation, error) {
+	args := strings.TrimSpace(tag.Args)
+	if args == "" {
+		return CastAnnotation{}, fmt.Errorf("@cast: missing variable name")
+	}
+	sp := strings.IndexAny(args, " \t")
+	if sp < 0 {
+		return CastAnnotation{}, fmt.Errorf("@cast %s: missing type", args)
+	}
+	name := args[:sp]
+	rest := strings.TrimSpace(args[sp:])
+	typ, err := ParseType(rest)
+	if err != nil {
+		return CastAnnotation{}, fmt.Errorf("@cast %s: %w", name, err)
+	}
+	return CastAnnotation{Name: name, Type: typ, TypeText: typ.Raw}, nil
+}
+
+// ParseDiagnosticTag parses a `---@diagnostic` directive payload.
+func ParseDiagnosticTag(tag DocTag) (DiagnosticDirective, error) {
+	args := strings.TrimSpace(tag.Args)
+	if args == "" {
+		return DiagnosticDirective{}, fmt.Errorf("@diagnostic: missing directive")
+	}
+	colon := strings.IndexByte(args, ':')
+	if colon < 0 {
+		return DiagnosticDirective{}, fmt.Errorf("@diagnostic: expected '<kind>: <codes>'")
+	}
+	kind := strings.TrimSpace(args[:colon])
+	if !diagnosticKinds[kind] {
+		return DiagnosticDirective{}, fmt.Errorf("@diagnostic: unknown directive %q", kind)
+	}
+	rest := strings.TrimSpace(args[colon+1:])
+	if rest == "" {
+		return DiagnosticDirective{}, fmt.Errorf("@diagnostic %s: missing diagnostic codes", kind)
+	}
+	directive := DiagnosticDirective{Kind: kind}
+	if rest == "all" {
+		directive.All = true
+		return directive, nil
+	}
+	for _, raw := range strings.Split(rest, ",") {
+		code := strings.TrimSpace(raw)
+		if code == "" {
+			return DiagnosticDirective{}, fmt.Errorf("@diagnostic %s: empty diagnostic code", kind)
+		}
+		if code == "all" {
+			if strings.TrimSpace(rest) != "all" {
+				return DiagnosticDirective{}, fmt.Errorf("@diagnostic %s: 'all' cannot be combined with codes", kind)
+			}
+			directive.All = true
+			continue
+		}
+		for i := 0; i < len(code); i++ {
+			c := code[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return DiagnosticDirective{}, fmt.Errorf("@diagnostic: invalid diagnostic code %q", code)
+			}
+		}
+		directive.Codes = append(directive.Codes, code)
+	}
+	if !directive.All && len(directive.Codes) == 0 {
+		return DiagnosticDirective{}, fmt.Errorf("@diagnostic %s: missing diagnostic codes", kind)
+	}
+	return directive, nil
+}
+
+// ParseDeprecatedTag validates an @deprecated tag and returns its message.
+func ParseDeprecatedTag(tag DocTag) (string, error) {
+	args := strings.TrimSpace(tag.Args)
+	if strings.ContainsAny(args, "\n\r") {
+		return "", fmt.Errorf("@deprecated: invalid newline")
+	}
+	return args, nil
 }
 
 // ParseOverloadTag parses a `fun(...): ...` function type.

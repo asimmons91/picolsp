@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "meta-bitwise-unsupported",
+  "description": "Headless PICO-8 0.2.7 probe confirming bitwise & does not dispatch to __band (bitwise metamethods are __and/__or/__xor) and tables without a supported metamethod raise an arithmetic error.",
+  "tags": [
+    "quirks",
+    "phase4",
+    "meta-probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "rawOutput": "RUNNING: main.lua\nBEFORE\nruntime error line 3 tab 0\nprinth(t & 1)\nattempt to perform arithmetic on local 't' (a table value)\nat line 3 (tab 0)"
+  },
+  "notes": "Synthetic probe script; runtime error output is expected. Captured with pico8 -home <temp> -x main.lua."
+}
