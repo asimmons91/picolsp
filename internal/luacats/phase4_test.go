@@ -80,3 +80,34 @@ func TestPhase4DocTagSpansAndAttachment(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewClassTagStrictnessAndNestedGenerics(t *testing.T) {
+	for _, bad := range []string{
+		"",
+		"Name<T",
+		"Name<>",
+		"Name<T,>",
+		"Name<T:>",
+		"Name extra",
+		"Name:",
+	} {
+		tag := DocTag{Name: "class", Args: bad}
+		if ann, err := ParseClassTag(tag); err == nil {
+			t.Errorf("ParseClassTag(%q) accepted: %+v", bad, ann)
+		}
+	}
+	ann, err := ParseClassTag(DocTag{Name: "class", Args: "Box<T: table<string, number>, U: fun(a: number, b: string): boolean> : Base"})
+	if err != nil {
+		t.Fatalf("nested generic @class rejected: %v", err)
+	}
+	if ann.Name != "Box" || ann.Parent != "Base" || len(ann.Generics) != 2 || ann.Generics[0] != "T" || ann.Generics[1] != "U" {
+		t.Fatalf("parsed class = %+v", ann)
+	}
+	gps, err := ParseGenericTag(DocTag{Name: "generic", Args: "T: table<string, number>, U: fun(a: number, b: string): boolean"})
+	if err != nil {
+		t.Fatalf("nested generic tag rejected: %v", err)
+	}
+	if len(gps) != 2 || gps[0].Name != "T" || gps[0].Constraint == nil || gps[1].Name != "U" || gps[1].Constraint == nil {
+		t.Fatalf("parsed generics = %+v", gps)
+	}
+}

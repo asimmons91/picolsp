@@ -219,3 +219,205 @@ func TestSharedLuaTypeDiagnosticsAggregation(t *testing.T) {
 		t.Fatalf("include-nested diagnostic missing: %+v", st.Diagnostics)
 	}
 }
+
+func TestReviewMetaDiscoveryFiltersOwnershipAndPublishTargets(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua","*.p8.png"],"workspace":{"exclude":["vendor/**"]}}`)
+	writeFile(t, filepath.Join(root, "root.meta.lua"), "---@meta\n---@class RootType\n---@field a number\n")
+	writeFile(t, filepath.Join(root, ".hidden", "hidden.meta.lua"), "---@meta\n---@class HiddenType\n")
+	writeFile(t, filepath.Join(root, "vendor", "vendor.meta.lua"), "---@meta\n---@class VendorType\n")
+	writeFile(t, filepath.Join(root, "fake.p8.png"), "binary")
+	writeFile(t, filepath.Join(sub, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	writeFile(t, filepath.Join(sub, "sub.meta.lua"), "---@meta\n---@class SubType\n---@field b string\n")
+	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1"))
+
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}, {Path: sub}})
+	snap := m.Snapshot()
+	if len(snap.ConfigWarnings) != 0 {
+		t.Fatalf("config warnings = %+v", snap.ConfigWarnings)
+	}
+	rootMeta := source.FileURI(filepath.Join(root, "root.meta.lua"))
+	subMeta := source.FileURI(filepath.Join(sub, "sub.meta.lua"))
+	hiddenMeta := source.FileURI(filepath.Join(root, ".hidden", "hidden.meta.lua"))
+	vendorMeta := source.FileURI(filepath.Join(root, "vendor", "vendor.meta.lua"))
+	binMeta := source.FileURI(filepath.Join(root, "fake.p8.png"))
+	if !snap.MetaFiles[rootMeta] || !snap.MetaFiles[subMeta] {
+		t.Fatalf("meta files = %+v", snap.MetaFiles)
+	}
+	for _, bad := range []string{hiddenMeta, vendorMeta, binMeta} {
+		if snap.MetaFiles[bad] {
+			t.Errorf("excluded/hidden/binary meta file discovered: %s", bad)
+		}
+	}
+	for _, f := range snap.Folders {
+		if f.URI == source.FileURI(root) {
+			for _, u := range f.MetaFiles {
+				if u == subMeta {
+					t.Errorf("sub meta file owned by root folder too: %+v", f.MetaFiles)
+				}
+			}
+			if f.TypeEnv == nil || f.TypeEnv.Classes["RootType"] == nil {
+				t.Errorf("root meta env missing RootType: %+v", f.TypeEnv)
+			}
+			if f.TypeEnv != nil && f.TypeEnv.Classes["SubType"] != nil {
+				t.Errorf("root meta env loaded child-owned SubType")
+			}
+		}
+		if f.URI == source.FileURI(sub) {
+			if f.TypeEnv == nil || f.TypeEnv.Classes["SubType"] == nil {
+				t.Errorf("sub meta env missing SubType: %+v", f.TypeEnv)
+			}
+		}
+	}
+	targets := snap.PublishTargets()
+	rootTarget := targetByURI(targets, rootMeta)
+	subTarget := targetByURI(targets, subMeta)
+	if rootTarget == nil || subTarget == nil {
+		t.Fatalf("clean configured meta files missing from publish targets: %+v", targets)
+	}
+	if len(rootTarget.Diagnostics) != 0 || len(subTarget.Diagnostics) != 0 {
+		t.Fatalf("clean meta diagnostics = %+v / %+v", rootTarget.Diagnostics, subTarget.Diagnostics)
+	}
+}
+
+func TestReviewMetaOverlayAbsentFromDiskAndSnapshotOriginBytes(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	writeFile(t, filepath.Join(root, "main.p8"), cartContent("---@type Ghost\nlocal g = {x = 1}\n"))
+	ghostPath := filepath.Join(root, "ghost.meta.lua")
+	ghostURI := source.FileURI(ghostPath)
+	ghostSrc := "---@meta\n---@class Ghost\n---@field x number\n"
+
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	m.DidOpen(ghostURI, []byte(ghostSrc), 1, "lua")
+	snap := m.Snapshot()
+	if !snap.MetaFiles[ghostURI] {
+		t.Fatalf("overlay-only meta file not discovered: %+v", snap.MetaFiles)
+	}
+	var folder *FolderState
+	for i := range snap.Folders {
+		if snap.Folders[i].URI == source.FileURI(root) {
+			folder = &snap.Folders[i]
+		}
+	}
+	if folder == nil || folder.TypeEnv == nil || folder.TypeEnv.Classes["Ghost"] == nil {
+		t.Fatalf("overlay-only meta class missing from env: %+v", folder)
+	}
+	main := snap.RootUnits[source.FileURI(filepath.Join(root, "main.p8"))]
+	if main == nil {
+		t.Fatal("main cart missing")
+	}
+	for _, d := range main.Diagnostics {
+		if d.Code == "malformed-annotation" && strings.Contains(d.Message, "Ghost") {
+			t.Fatalf("overlay meta class not applied to cart: %+v", main.Diagnostics)
+		}
+	}
+	// Snapshot origin bytes remain those used to build the snapshot even when
+	// the open overlay/disk changes later.
+	snap1Text, ok := snap.OriginText(ghostURI)
+	if !ok || string(snap1Text) != ghostSrc {
+		t.Fatalf("snapshot origin text = %q, %v", snap1Text, ok)
+	}
+	m.DidChange(ghostURI, []byte("---@meta\n---@class Ghost\n---@field y string\n"), 2)
+	snap2 := m.Snapshot()
+	snap2Text, ok := snap2.OriginText(ghostURI)
+	if !ok || !strings.Contains(string(snap2Text), "field y") {
+		t.Fatalf("updated snapshot origin text = %q, %v", snap2Text, ok)
+	}
+	if again, _ := snap.OriginText(ghostURI); string(again) != ghostSrc {
+		t.Fatalf("earlier snapshot origin text changed: %q", again)
+	}
+	// Unopened disk meta bytes are also snapshotted rather than re-read later.
+	diskMeta := filepath.Join(root, "disk.meta.lua")
+	writeFile(t, diskMeta, "---@meta\n---@class DiskV1\n")
+	diskURI := source.FileURI(diskMeta)
+	snapDisk := m.Snapshot()
+	oldBytes, ok := snapDisk.OriginText(diskURI)
+	if !ok || !strings.Contains(string(oldBytes), "DiskV1") {
+		t.Fatalf("disk snapshot origin = %q, %v", oldBytes, ok)
+	}
+	writeFile(t, diskMeta, "---@meta\n---@class DiskV2\n")
+	newBytes, ok := snapDisk.OriginText(diskURI)
+	if !ok || strings.Contains(string(newBytes), "DiskV2") || !strings.Contains(string(newBytes), "DiskV1") {
+		t.Fatalf("snapshot read changed disk bytes: %q", newBytes)
+	}
+}
+
+func TestReviewSharedLuaRecomputesOnMetaChange(t *testing.T) {
+	root := t.TempDir()
+	metaPath := filepath.Join(root, "types.meta.lua")
+	metaURI := source.FileURI(metaPath)
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	writeFile(t, metaPath, "---@meta\n---@class Player\n---@field hp number\n")
+	writeFile(t, filepath.Join(root, "a.p8"), cartContent("#include shared.lua\n"))
+	writeFile(t, filepath.Join(root, "b.p8"), cartContent("#include shared.lua\n"))
+	sharedPath := filepath.Join(root, "shared.lua")
+	sharedURI := source.FileURI(sharedPath)
+	sharedCode := "---@type Player\nlocal p = {hp = 1}\nlocal bad = p.nope\n"
+	writeFile(t, sharedPath, sharedCode)
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	m.DidOpen(sharedURI, []byte(sharedCode), 1, "lua")
+	snap := m.Snapshot()
+	st := targetByURI(snap.PublishTargets(), sharedURI)
+	if st == nil {
+		t.Fatal("shared.lua target missing")
+	}
+	found := false
+	for _, d := range st.Diagnostics {
+		if d.Code == "unknown-field" && strings.Contains(d.Message, "nope") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("initial shared unknown-field missing: %+v", st.Diagnostics)
+	}
+	// Adding the field to the meta overlay should clear the shared diagnostic.
+	m.DidOpen(metaURI, []byte("---@meta\n---@class Player\n---@field hp number\n---@field nope string\n"), 2, "lua")
+	snap = m.Snapshot()
+	st = targetByURI(snap.PublishTargets(), sharedURI)
+	if st == nil {
+		t.Fatal("shared.lua target missing after meta update")
+	}
+	for _, d := range st.Diagnostics {
+		if d.Code == "unknown-field" {
+			t.Fatalf("shared diagnostic not recomputed after meta change: %+v", st.Diagnostics)
+		}
+	}
+}
+
+func TestReviewMetaSyntaxErrorPublishedOnMetaURI(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	metaPath := filepath.Join(root, "broken.meta.lua")
+	writeFile(t, metaPath, "---@meta\nfunction f(\n")
+	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1\n"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	metaURI := source.FileURI(metaPath)
+	target := targetByURI(snap.PublishTargets(), metaURI)
+	if target == nil {
+		t.Fatalf("broken meta file not published: %+v", snap.PublishTargets())
+	}
+	found := false
+	for _, d := range target.Diagnostics {
+		if d.Code == "syntax-error" && d.URI == metaURI {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("meta syntax error not published: %+v", target.Diagnostics)
+	}
+	main := snap.RootUnits[source.FileURI(filepath.Join(root, "main.p8"))]
+	if main != nil {
+		for _, d := range main.Diagnostics {
+			if d.URI == metaURI {
+				t.Fatalf("meta syntax error copied onto cart: %+v", d)
+			}
+		}
+	}
+}

@@ -332,6 +332,9 @@ func lookupIndex(t *Type, key *Type, keyName string, static bool, seen map[*Type
 		return Member{Name: keyName, Type: idx.Value}, LookupFound, idx.Value
 	}
 	if t.Kind == KindClass {
+		if static && keyName != "" {
+			return Member{Name: keyName, Type: Any()}, LookupMissing, Any()
+		}
 		return Member{Name: keyName, Type: Any()}, LookupUnknown, Any()
 	}
 	if t.Kind == KindTable && t.Shape != nil {

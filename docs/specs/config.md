@@ -137,8 +137,9 @@ LSP settings section `picolsp` (editor settings layer overrides file keys):
 - A nested workspace folder's root config owns files under it; the parent
   folder's excludes do not hide child-owned files.
 - Config changes trigger full snapshot rebuild, reanalysis, diagnostics and
-  code-lens refresh; `.picolsp.json` is the only dynamically watched file glob
-  in Phase 2 (`**/.picolsp.json`).
+  code-lens refresh; Phase 2 watches `**/.picolsp.json`, and Phase 4 adds the
+  active `metaFiles` globs (re-registering watchers when config or folders
+  change).
 - No PICO-8 runtime probes apply (`CHAR-*`/`TOK-*` rows are unrelated).
 
 ## Oracle evidence and fixtures

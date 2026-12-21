@@ -319,8 +319,8 @@ func ParseFieldTag(tag DocTag) (FieldAnnotation, error) {
 	return FieldAnnotation{Name: name, Optional: optional, Type: typ, TypeText: typ.Raw, Description: desc}, nil
 }
 
-// ParseClassTag parses `Name[: Parent]`, tolerating spaces around the colon
-// and optional generic parameters on the class name.
+// ParseClassTag parses `Name[<Generics>][: Parent]`, tolerating spaces
+// around the colon and generic parameters/constraints on the class name.
 func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 	s := strings.TrimSpace(tag.Args)
 	if s == "" {
@@ -339,6 +339,7 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 	if j < len(s) && s[j] == '<' {
 		depth := 0
 		genStart := j + 1
+		closed := false
 		for ; j < len(s); j++ {
 			switch s[j] {
 			case '<':
@@ -347,23 +348,40 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 				depth--
 				if depth == 0 {
 					inner := strings.TrimSpace(s[genStart:j])
-					if inner != "" {
-						for _, part := range strings.Split(inner, ",") {
-							name := strings.TrimSpace(part)
-							if colon := strings.IndexByte(name, ':'); colon >= 0 {
-								name = strings.TrimSpace(name[:colon])
-							}
-							if name != "" {
-								generics = append(generics, name)
-							}
+					if inner == "" {
+						return ClassAnnotation{}, fmt.Errorf("@class %s: empty generic parameter list", name)
+					}
+					for _, part := range splitTopLevelCommas(inner) {
+						gp := strings.TrimSpace(part)
+						if gp == "" {
+							return ClassAnnotation{}, fmt.Errorf("@class %s: empty generic parameter", name)
 						}
+						if colon := topLevelColon(gp); colon >= 0 {
+							gpName := strings.TrimSpace(gp[:colon])
+							constraint := strings.TrimSpace(gp[colon+1:])
+							if gpName == "" || constraint == "" {
+								return ClassAnnotation{}, fmt.Errorf("@class %s: malformed generic constraint", name)
+							}
+							if _, err := ParseType(constraint); err != nil {
+								return ClassAnnotation{}, fmt.Errorf("@class %s generic %s: %w", name, gpName, err)
+							}
+							gp = gpName
+						}
+						if gp == "" {
+							return ClassAnnotation{}, fmt.Errorf("@class %s: missing generic parameter name", name)
+						}
+						generics = append(generics, gp)
 					}
 					j++
+					closed = true
 					goto genericDone
 				}
 			}
 		}
 	genericDone:
+		if !closed {
+			return ClassAnnotation{}, fmt.Errorf("@class %s: unterminated generic parameter list", name)
+		}
 	}
 	for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
 		j++
@@ -382,8 +400,57 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 		if parent == "" {
 			return ClassAnnotation{}, fmt.Errorf("@class %s: missing parent after ':'", name)
 		}
+		j = k
+	}
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+		j++
+	}
+	if j < len(s) {
+		return ClassAnnotation{}, fmt.Errorf("@class %s: unexpected trailing text %q", name, s[j:])
 	}
 	return ClassAnnotation{Name: name, Parent: parent, Generics: generics}, nil
+}
+
+func splitTopLevelCommas(s string) []string {
+	var out []string
+	depth := 0
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '<', '{', '(', '[':
+			depth++
+		case '>', '}', ')', ']':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				out = append(out, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	out = append(out, s[start:])
+	return out
+}
+
+func topLevelColon(s string) int {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '<', '{', '(', '[':
+			depth++
+		case '>', '}', ')', ']':
+			if depth > 0 {
+				depth--
+			}
+		case ':':
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // ParseAliasTag parses `Name Type`.

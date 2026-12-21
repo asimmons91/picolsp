@@ -19,8 +19,10 @@ type DocInfo struct {
 	TypeText       string
 	TypeSpan       source.Span
 	Classes        []luacats.ClassAnnotation
+	ClassFields    [][]FieldSpec
 	Aliases        []luacats.AliasAnnotation
 	Enums          []luacats.EnumAnnotation
+	EnumFields     [][]FieldSpec
 	Fields         []FieldSpec
 	Params         []ParamSpec
 	Vararg         *luacats.ParamAnnotation
@@ -104,6 +106,8 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 			Code: "malformed-annotation", Message: "Malformed @" + tag.Name + " annotation: " + err.Error(), Span: tagSpan(tag),
 		})
 	}
+	lastTypeKind := ""
+	lastTypeIdx := -1
 	for _, tag := range doc.Tags {
 		switch tag.Name {
 		case "class":
@@ -113,6 +117,9 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 				continue
 			}
 			info.Classes = append(info.Classes, ann)
+			info.ClassFields = append(info.ClassFields, nil)
+			lastTypeKind = "class"
+			lastTypeIdx = len(info.Classes) - 1
 		case "alias":
 			ann, err := luacats.ParseAliasTag(tag)
 			if err != nil {
@@ -120,6 +127,8 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 				continue
 			}
 			info.Aliases = append(info.Aliases, ann)
+			lastTypeKind = ""
+			lastTypeIdx = -1
 		case "enum":
 			ann, err := luacats.ParseEnumTag(tag)
 			if err != nil {
@@ -127,13 +136,27 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 				continue
 			}
 			info.Enums = append(info.Enums, ann)
+			info.EnumFields = append(info.EnumFields, nil)
+			lastTypeKind = "enum"
+			lastTypeIdx = len(info.Enums) - 1
 		case "field":
 			ann, err := luacats.ParseFieldTag(tag)
 			if err != nil {
 				malformed(tag, err)
 				continue
 			}
-			info.Fields = append(info.Fields, FieldSpec{Ann: ann, Span: tagSpan(tag), Tag: tag})
+			spec := FieldSpec{Ann: ann, Span: tagSpan(tag), Tag: tag}
+			info.Fields = append(info.Fields, spec)
+			switch lastTypeKind {
+			case "class":
+				if lastTypeIdx >= 0 && lastTypeIdx < len(info.ClassFields) {
+					info.ClassFields[lastTypeIdx] = append(info.ClassFields[lastTypeIdx], spec)
+				}
+			case "enum":
+				if lastTypeIdx >= 0 && lastTypeIdx < len(info.EnumFields) {
+					info.EnumFields[lastTypeIdx] = append(info.EnumFields[lastTypeIdx], spec)
+				}
+			}
 		case "type":
 			expr, err := luacats.ParseTypeTag(tag)
 			if err != nil {

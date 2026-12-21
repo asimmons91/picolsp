@@ -366,14 +366,18 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
     (key literal not necessarily tracked; `unknown-field` suppressed);
   - unannotated/unknown/dynamic `__index` → missing field access returns `any`
     and never emits `unknown-field`.
-- **Operator metamethods:** known metatable type fields named per Lua 5.2/PICO-8
-  metamethods (`__add`, `__sub`, `__mul`, `__div`, `__mod`, `__pow`, `__unm`,
-  `__concat`, `__len`, `__eq`, `__lt`, `__le`; bitwise metamethods only if
-  PICO-8 0.2.7 probes `[PROBE: META-*]` confirm them) with annotated function
-  signatures: operator allowed with result type = metamethod return;
-  `__call` allows calling table values with call signatures; known metatable
-  lacking required metamethod → `operator-type-mismatch`; unknown metatable →
-  permissive (`any` result, no operator diagnostic).
+- **Operator metamethods:** known metatable type fields named per Lua
+  5.2/PICO-8 metamethods (`__add`, `__sub`, `__mul`, `__div`, `__mod`,
+  `__pow`, `__unm`, `__concat`, `__len`, `__eq`, `__lt`, `__le`; bitwise
+  `__and`, `__or`, `__xor` and shifts/rotations `__shl`, `__shr`, `__lshr`,
+  `__rotl`, `__rotr`, verified by `META-001`; unary `~` has no metamethod and
+  z8lua-style names such as `__band`/`__bnot`/`__bor`/`__bxor` are not
+  consulted per `META-002`, since bitwise operations only consult
+  `__and`/`__or`/`__xor`) with annotated function signatures: operator allowed with result type =
+  metamethod return; `__call` allows calling table values with call
+  signatures; known metatable lacking required metamethod →
+  `operator-type-mismatch`; unknown metatable → permissive (`any` result, no
+  operator diagnostic).
 - **Dynamic escapes:** passing a table to an unknown/untyped function does not
   open its type automatically (no interprocedural mutation); `rawset`,
   dynamic key writes, unknown `__index`/operator uses, load-like escapes, and
@@ -565,7 +569,9 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
     `__unm`, `__concat`, `__len`, `__eq`/`__lt`/`__le`, `__call`, `__index`
     table/function, `__newindex`, `__and`/`__or`/`__xor`,
     `__shl`/`__shr`/`__lshr`/`__rotl`/`__rotr`) and `META-002` unsupported
-    `__band`/`__bor`/`__bxor`/`__bnot` plus no unary-bnot metamethod; backed by
+    z8lua-style bitwise names (`__band`/`__bnot` directly probed;
+    `__bor`/`__bxor` are not consulted by the bitwise metamethod table) plus no
+    unary-bnot metamethod; backed by
     `testdata/probes/{meta-metamethods,meta-bitwise-unsupported,
     meta-bnot-unsupported}/`.
   - Diagnostic spellings/default severities/message templates (§4.5),

@@ -55,55 +55,13 @@ func newEnv(cat *catalog.Catalog) *Env {
 	}
 }
 
-// Clone copies the environment for a single unit so inline declarations do not
-// leak between carts sharing a base meta environment.
+// Clone copies the environment for a single unit so inline declarations and
+// checker mutations do not leak between carts sharing a base meta environment.
 func (e *Env) Clone() *Env {
 	if e == nil {
 		return nil
 	}
-	out := &Env{
-		Catalog:     e.Catalog,
-		Classes:     make(map[string]*ClassDef, len(e.Classes)),
-		Aliases:     make(map[string]*AliasDef, len(e.Aliases)),
-		Enums:       make(map[string]*EnumDef, len(e.Enums)),
-		Globals:     make(map[string]*GlobalDef, len(e.Globals)),
-		MetaSources: make(map[string][]byte, len(e.MetaSources)),
-	}
-	for uri, src := range e.MetaSources {
-		out.MetaSources[uri] = append([]byte(nil), src...)
-	}
-	for name, c := range e.Classes {
-		cp := *c
-		cp.Fields = make(map[string]*Field, len(c.Fields))
-		for k, v := range c.Fields {
-			f := *v
-			cp.Fields[k] = &f
-		}
-		cp.FieldOrder = append([]string(nil), c.FieldOrder...)
-		if c.Indexer != nil {
-			cp.Indexer = &Indexer{Key: c.Indexer.Key, Value: c.Indexer.Value}
-		}
-		cp.Generics = append([]*TypeParam(nil), c.Generics...)
-		out.Classes[name] = &cp
-	}
-	for name, a := range e.Aliases {
-		cp := *a
-		out.Aliases[name] = &cp
-	}
-	for name, en := range e.Enums {
-		cp := *en
-		cp.Values = make(map[string]*Type, len(en.Values))
-		for k, v := range en.Values {
-			cp.Values[k] = v
-		}
-		cp.ValueOrder = append([]string(nil), en.ValueOrder...)
-		out.Enums[name] = &cp
-	}
-	for name, g := range e.Globals {
-		cp := *g
-		out.Globals[name] = &cp
-	}
-	return out
+	return e.cloneState().env
 }
 
 // LookupGlobal returns a meta/catalog global by name.
@@ -112,6 +70,36 @@ func (e *Env) LookupGlobal(name string) *GlobalDef {
 		return nil
 	}
 	return e.Globals[name]
+}
+
+// LookupUserTypeDecl returns user (meta/inline) class/alias/enum metadata,
+// excluding catalog built-ins.
+func (e *Env) LookupUserTypeDecl(name string) (kind, doc string, origin source.Span, uri string, ok bool) {
+	if e == nil {
+		return "", "", source.Span{}, "", false
+	}
+	if c, found := e.Classes[name]; found && c.Layer != LayerCatalog {
+		return "class", c.Doc, c.Origin, c.OriginURI, true
+	}
+	if a, found := e.Aliases[name]; found && a.Layer != LayerCatalog {
+		return "alias", a.Doc, a.Origin, a.OriginURI, true
+	}
+	if en, found := e.Enums[name]; found && en.Layer != LayerCatalog {
+		return "enum", en.Doc, en.Origin, en.OriginURI, true
+	}
+	return "", "", source.Span{}, "", false
+}
+
+// LookupUserGlobal returns a non-catalog global definition (meta/inline).
+func (e *Env) LookupUserGlobal(name string) *GlobalDef {
+	if e == nil {
+		return nil
+	}
+	gd := e.Globals[name]
+	if gd == nil || gd.Layer == LayerCatalog {
+		return nil
+	}
+	return gd
 }
 
 // LookupTypeDecl returns class/alias/enum metadata for a type name.
@@ -506,7 +494,6 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 		for _, name := range u {
 			report("malformed-annotation", "Unresolved type name '"+name+"' in function annotation", span)
 		}
-		unresolved = append(unresolved, u...)
 		return t
 	}
 	for _, p := range params {
@@ -537,7 +524,6 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 				for _, name := range u {
 					report("malformed-annotation", "Unresolved type name '"+name+"' in @return annotation", rs.Span)
 				}
-				unresolved = append(unresolved, u...)
 			}
 			sig.Returns = append(sig.Returns, rt)
 			if rs.Ann.Variadic {
@@ -554,7 +540,12 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 				sig.Overloads = append(sig.Overloads, osig)
 			}
 		}
+		seenUnresolved := map[string]bool{}
 		for _, name := range unresolved {
+			if seenUnresolved[name] {
+				continue
+			}
+			seenUnresolved[name] = true
 			report("malformed-annotation", "Unresolved type name '"+name+"' in annotation", doc.Span)
 		}
 		if doc.Deprecated {
@@ -627,10 +618,14 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 				d.Line = tree.Lines.Line(d.Offset)
 				metaDirectives[ms.URI] = append(metaDirectives[ms.URI], d)
 			}
-			for _, c := range info.Classes {
+			for ci, c := range info.Classes {
+				fields := info.Fields
+				if ci < len(info.ClassFields) {
+					fields = info.ClassFields[ci]
+				}
 				decls = append(decls, metaTypeDecl{
 					kind: "class", name: c.Name, class: c, span: classTagSpan(info, c.Name),
-					uri: ms.URI, doc: info.Doc, info: info, fields: info.Fields,
+					uri: ms.URI, doc: info.Doc, info: info, fields: fields,
 					generics: append(mergeClassGenerics(c.Generics, nil), info.Generics...),
 				})
 			}
@@ -640,10 +635,14 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 					uri: ms.URI, doc: info.Doc, info: info, generics: info.Generics,
 				})
 			}
-			for _, e := range info.Enums {
+			for ei, e := range info.Enums {
+				fields := info.Fields
+				if ei < len(info.EnumFields) {
+					fields = info.EnumFields[ei]
+				}
 				decls = append(decls, metaTypeDecl{
 					kind: "enum", name: e.Name, enum: e, span: enumTagSpan(info, e.Name),
-					uri: ms.URI, doc: info.Doc, info: info, fields: info.Fields,
+					uri: ms.URI, doc: info.Doc, info: info, fields: fields,
 				})
 			}
 		}
@@ -713,9 +712,10 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 				if fs.Ann.Indexer {
 					key, u1 := resolveTypeExprDiag(fs.Ann.Key, env, paramMap(params))
 					val, u2 := resolveTypeExprDiag(fs.Ann.Type, env, paramMap(params))
-					unresolved = append(unresolved, u1...)
-					unresolved = append(unresolved, u2...)
-					if cd.Indexer != nil && TypeKey(cd.Indexer.Value) != TypeKey(val) {
+					for _, un := range append(u1, u2...) {
+						malformed(d.uri, "Unresolved type name '"+un+"' in annotation", fs.Span)
+					}
+					if cd.Indexer != nil && (TypeKey(cd.Indexer.Key) != TypeKey(key) || TypeKey(cd.Indexer.Value) != TypeKey(val)) {
 						diags = append(diags, Diagnostic{
 							Code:    "type-declaration-conflict",
 							Message: "Conflicting indexer type on class '" + d.name + "'", Span: fs.Span, URI: d.uri,
@@ -725,7 +725,9 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 					continue
 				}
 				ft, u := resolveTypeExprDiag(fs.Ann.Type, env, paramMap(params))
-				unresolved = append(unresolved, u...)
+				for _, un := range u {
+					malformed(d.uri, "Unresolved type name '"+un+"' in annotation", fs.Span)
+				}
 				field := &Field{Name: fs.Ann.Name, Type: ft, Optional: fs.Ann.Optional, Origin: fs.Span, OriginURI: d.uri, Doc: fs.Ann.Description}
 				if existing := cd.Fields[fs.Ann.Name]; existing != nil {
 					if TypeKey(existing.Type) != TypeKey(field.Type) || existing.Optional != field.Optional {
@@ -735,9 +737,9 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 							Span:    fs.Span, URI: d.uri,
 							Related: []Related{{URI: existing.OriginURI, Span: existing.Origin, Message: "Previous field declaration"}},
 						})
+						// Later declaration wins on conflict.
+						*existing = *field
 					}
-					// Later/higher layer declaration wins on conflict.
-					*existing = *field
 					continue
 				}
 				cd.Fields[field.Name] = field
@@ -772,11 +774,21 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 			}
 		case "enum":
 			ed := env.Enums[d.name]
-			if ed.Underlying == nil {
+			if ed.Layer != LayerMeta || (ed.OriginURI == "" && ed.Origin == (source.Span{})) {
 				ed.Origin, ed.OriginURI, ed.Layer = d.span, d.uri, LayerMeta
-				if d.enum.ValueType != nil {
-					vt, u := resolveTypeExprDiag(d.enum.ValueType, env, nil)
-					unresolved = append(unresolved, u...)
+			}
+			if d.enum.ValueType != nil {
+				vt, u := resolveTypeExprDiag(d.enum.ValueType, env, nil)
+				unresolved = append(unresolved, u...)
+				if ed.Underlying == nil {
+					ed.Underlying = vt
+				} else if TypeKey(ed.Underlying) != TypeKey(vt) {
+					diags = append(diags, Diagnostic{
+						Code:    "type-declaration-conflict",
+						Message: "Conflicting value type for enum '" + d.name + "': " + ed.Underlying.String() + " vs " + vt.String(),
+						Span:    d.span, URI: d.uri,
+						Related: []Related{{URI: ed.OriginURI, Span: ed.Origin, Message: "Previous enum declaration"}},
+					})
 					ed.Underlying = vt
 				}
 			}
@@ -785,13 +797,19 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 					continue
 				}
 				ft, u := resolveTypeExprDiag(fs.Ann.Type, env, nil)
-				unresolved = append(unresolved, u...)
-				if existing := ed.Values[fs.Ann.Name]; existing != nil && TypeKey(existing) != TypeKey(ft) {
-					diags = append(diags, Diagnostic{
-						Code:    "type-declaration-conflict",
-						Message: "Conflicting value for enum '" + d.name + "' member '" + fs.Ann.Name + "'",
-						Span:    fs.Span, URI: d.uri,
-					})
+				for _, un := range u {
+					malformed(d.uri, "Unresolved type name '"+un+"' in annotation", fs.Span)
+				}
+				if existing := ed.Values[fs.Ann.Name]; existing != nil {
+					if TypeKey(existing) != TypeKey(ft) {
+						diags = append(diags, Diagnostic{
+							Code:    "type-declaration-conflict",
+							Message: "Conflicting value for enum '" + d.name + "' member '" + fs.Ann.Name + "'",
+							Span:    fs.Span, URI: d.uri,
+						})
+						ed.Values[fs.Ann.Name] = ft
+					}
+					continue
 				}
 				ed.Values[fs.Ann.Name] = ft
 				ed.ValueOrder = append(ed.ValueOrder, fs.Ann.Name)
@@ -800,7 +818,12 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 				ed.Doc = d.doc.Summary()
 			}
 		}
+		seenUnresolved := map[string]bool{}
 		for _, name := range unresolved {
+			if seenUnresolved[name] {
+				continue
+			}
+			seenUnresolved[name] = true
 			malformed(d.uri, "Unresolved type name '"+name+"' in annotation", d.span)
 		}
 	}
@@ -918,7 +941,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 					gd.Doc = docInfo.Doc
 					gd.DocInfo = docInfo
 				}
-				if existing := env.Globals[names[0]]; existing != nil && existing.Layer == LayerMeta && existing.Signature != nil {
+				if existing := env.Globals[names[0]]; existing != nil && existing.Layer == LayerMeta {
 					if TypeKey(existing.Type) != TypeKey(gd.Type) {
 						diags = append(diags, Diagnostic{
 							Code:    "type-declaration-conflict",
@@ -926,7 +949,12 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 							Span:    gd.Origin, URI: c.ms.URI,
 							Related: []Related{{URI: existing.OriginURI, Span: existing.Origin, Message: "Previous declaration"}},
 						})
+						env.Globals[names[0]] = gd
+					} else if existing.Doc == nil && gd.Doc != nil {
+						existing.Doc = gd.Doc
+						existing.DocInfo = gd.DocInfo
 					}
+					continue
 				}
 				env.Globals[names[0]] = gd
 			case parser.NodeAssignStmt, parser.NodeLocalDeclStmt:
@@ -951,14 +979,29 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 						}
 					} else if docInfo != nil && len(docInfo.Enums) > 0 {
 						if ed := env.Enums[docInfo.Enums[0].Name]; ed != nil {
-							typ = NamedEnum(ed)
 							// Extract literal table values from RHS if present.
 							if i < len(rhs) && rhs[i] != nil && rhs[i].Kind == parser.NodeTableExpr {
 								values, order := extractTableConstants(tree, rhs[i])
 								if len(order) > 0 {
-									for _, k := range order {
-										ed.Values[k] = values[k]
-										ed.ValueOrder = append(ed.ValueOrder, k)
+									if len(ed.Values) > 0 && !enumMapsEqual(ed.Values, values) {
+										diags = append(diags, Diagnostic{
+											Code:    "type-declaration-conflict",
+											Message: "Conflicting redefinition of enum '" + ed.Name + "'",
+											Span:    nameInfo.span, URI: c.ms.URI,
+										})
+									}
+									if len(ed.Values) == 0 {
+										for _, k := range order {
+											ed.Values[k] = values[k]
+											ed.ValueOrder = append(ed.ValueOrder, k)
+										}
+									} else if !enumMapsEqual(ed.Values, values) {
+										ed.Values = map[string]*Type{}
+										ed.ValueOrder = nil
+										for _, k := range order {
+											ed.Values[k] = values[k]
+											ed.ValueOrder = append(ed.ValueOrder, k)
+										}
 									}
 									var ms []*Type
 									for _, k := range ed.ValueOrder {
@@ -967,6 +1010,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 									ed.Underlying = Union(ms...)
 								}
 							}
+							typ = enumTableShape(ed)
 						}
 					} else if i < len(rhs) && rhs[i] != nil {
 						// Simple literal/table constant inference for meta stubs.
@@ -1000,7 +1044,12 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 								Span:    gd.Origin, URI: c.ms.URI,
 								Related: []Related{{URI: existing.OriginURI, Span: existing.Origin, Message: "Previous declaration"}},
 							})
+							env.Globals[nameInfo.name] = gd
+						} else if existing.Doc == nil && gd.Doc != nil {
+							existing.Doc = gd.Doc
+							existing.DocInfo = gd.DocInfo
 						}
+						continue
 					}
 					env.Globals[nameInfo.name] = gd
 				}
@@ -1207,6 +1256,33 @@ func plainDeclTargets(tree *parser.Tree, stmt *parser.Node) ([]plainName, []*par
 		}
 	}
 	return names, rhs
+}
+
+func enumTableShape(ed *EnumDef) *Type {
+	shape := &Shape{Fields: map[string]*Field{}, Open: false}
+	if ed == nil {
+		return NewShapeType(shape)
+	}
+	for _, name := range ed.ValueOrder {
+		if v := ed.Values[name]; v != nil {
+			shape.Fields[name] = &Field{Name: name, Type: v}
+			shape.FieldOrder = append(shape.FieldOrder, name)
+		}
+	}
+	return NewShapeType(shape)
+}
+
+func enumMapsEqual(a, b map[string]*Type) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, av := range a {
+		bv, ok := b[k]
+		if !ok || TypeKey(av) != TypeKey(bv) {
+			return false
+		}
+	}
+	return true
 }
 
 func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Type, []string) {

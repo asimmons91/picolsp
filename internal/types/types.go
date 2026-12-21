@@ -500,7 +500,19 @@ func (t *Type) displayKey() string {
 	case KindLiteral:
 		return "lit:" + strconv.Itoa(int(t.LitKind)) + ":" + t.LitValue
 	case KindClass, KindAlias, KindEnum, KindTypeParam:
-		return strings.ToLower(t.Name) + ":" + t.Name
+		key := strings.ToLower(t.Name) + ":" + t.Name
+		if len(t.TypeArgs) > 0 {
+			var args []string
+			for _, a := range t.TypeArgs {
+				if a == nil {
+					args = append(args, "any")
+				} else {
+					args = append(args, a.displayKey())
+				}
+			}
+			key += "<" + strings.Join(args, ",") + ">"
+		}
+		return key
 	default:
 		return t.String()
 	}

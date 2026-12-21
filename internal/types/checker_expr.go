@@ -246,7 +246,14 @@ func (c *checker) evalNameToken(tokIdx int, lexScope *scopeNode, emitUndefined b
 		if typ == nil {
 			typ = Any()
 		}
-		c.setTokenInfo(tok.Span.Start, c.tokenInfoForGlobalDef(gd))
+		info := c.tokenInfoForGlobalDef(gd)
+		if cast := c.metaCasts[tok.Text]; cast != nil {
+			typ = cast
+			if info != nil {
+				info.Type = cast
+			}
+		}
+		c.setTokenInfo(tok.Span.Start, info)
 		if gd.Deprecated {
 			var rel []Related
 			if gd.OriginURI != "" || gd.Origin.Start != gd.Origin.End {
@@ -768,10 +775,22 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 		if lt.ContainsAnyLike() || rt.ContainsAnyLike() {
 			return Any()
 		}
+		if definitelyFalsy(lt) {
+			return lt
+		}
+		if definitelyTruthy(lt) {
+			return rt
+		}
 		return Union(FalsyPart(lt), rt)
 	case "or":
 		if lt.ContainsAnyLike() || rt.ContainsAnyLike() {
 			return Any()
+		}
+		if definitelyTruthy(lt) {
+			return lt
+		}
+		if definitelyFalsy(lt) {
+			return rt
 		}
 		return Union(TruthyPart(lt), rt)
 	case "==", "~=", "!=":
@@ -1295,6 +1314,9 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 	if calleeType.Dynamic {
 		return callOutcome{types: []*Type{Any()}}
 	}
+	if calleeType.Kind == KindUnion {
+		return c.resolveUnionCall(calleeType, args, colon, calleeSpan, builtinName, lexScope)
+	}
 	if calleeType.Kind == KindFunction && calleeType.Func == nil {
 		return callOutcome{types: []*Type{Any()}}
 	}
@@ -1331,11 +1353,11 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 		violationsBySig[i] = viol
 	}
 	chosen := -1
-	for i, sig := range instSigs {
+	for i := range instSigs {
 		if len(violationsBySig[i]) > 0 {
 			continue
 		}
-		if signatureApplicable(sig, args) {
+		if signatureApplicable(instSigs[i], args) {
 			chosen = i
 			break
 		}
@@ -1412,19 +1434,9 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 		unknownTail = true
 	}
 	if !unknownTail {
-		required := 0
-		for _, p := range sig.Params {
-			if p.Vararg {
-				continue
-			}
-			if p.Optional || (p.Type != nil && p.Type.ContainsNil()) {
-				continue
-			}
-			required++
-		}
-		for i := knownArgs; i < required; i++ {
+		for i := knownArgs; i < len(sig.Params); i++ {
 			p := sig.Params[i]
-			if p.Type != nil && p.Type.ContainsNil() {
+			if !paramRequired(p) {
 				continue
 			}
 			rel := c.paramRelated(sig, i)
@@ -1546,61 +1558,73 @@ func instantiateSignature(sig *Signature, args []valueSlot) (*Signature, []gener
 }
 
 func materializeSubstituted(t *Type) *Type {
+	return materializeSubstitutedSeen(t, map[*Type]*Type{})
+}
+
+func materializeSubstitutedSeen(t *Type, memo map[*Type]*Type) *Type {
 	if t == nil {
 		return Any()
+	}
+	if cp, ok := memo[t]; ok {
+		return cp
 	}
 	switch t.Kind {
 	case KindTypeParam:
 		if t.TypeParam != nil && t.TypeParam.Constraint != nil {
-			return materializeSubstituted(t.TypeParam.Constraint)
+			return materializeSubstitutedSeen(t.TypeParam.Constraint, memo)
 		}
 		return Any()
 	case KindUnion:
 		var ms []*Type
 		for _, m := range t.Members {
-			ms = append(ms, materializeSubstituted(m))
+			ms = append(ms, materializeSubstitutedSeen(m, memo))
 		}
-		return Union(ms...)
+		out := Union(ms...)
+		memo[t] = out
+		return out
 	case KindTable:
 		if t.Shape == nil {
 			return t
 		}
 		cp := t.CloneShape()
+		memo[t] = cp
 		for k, f := range cp.Shape.Fields {
 			nf := *f
-			nf.Type = materializeSubstituted(f.Type)
+			nf.Type = materializeSubstitutedSeen(f.Type, memo)
 			cp.Shape.Fields[k] = &nf
 		}
 		if cp.Shape.Indexer != nil {
 			cp.Shape.Indexer = &Indexer{
-				Key: materializeSubstituted(cp.Shape.Indexer.Key), Value: materializeSubstituted(cp.Shape.Indexer.Value),
+				Key:   materializeSubstitutedSeen(cp.Shape.Indexer.Key, memo),
+				Value: materializeSubstitutedSeen(cp.Shape.Indexer.Value, memo),
 			}
 		}
 		if cp.Shape.Elem != nil {
-			cp.Shape.Elem = materializeSubstituted(cp.Shape.Elem)
+			cp.Shape.Elem = materializeSubstitutedSeen(cp.Shape.Elem, memo)
 		}
 		return cp
 	case KindFunction:
 		if t.Func == nil {
 			return t
 		}
+		cp := *t
 		nf := &FunctionType{}
+		cp.Func = nf
+		memo[t] = &cp
 		for _, sig := range t.Func.Sigs {
 			ns := *sig
 			ns.Params = nil
 			for _, p := range sig.Params {
 				np := p
-				np.Type = materializeSubstituted(p.Type)
+				np.Type = materializeSubstitutedSeen(p.Type, memo)
 				ns.Params = append(ns.Params, np)
 			}
 			ns.Returns = nil
 			for _, r := range sig.Returns {
-				ns.Returns = append(ns.Returns, materializeSubstituted(r))
+				ns.Returns = append(ns.Returns, materializeSubstitutedSeen(r, memo))
 			}
 			nf.Sigs = append(nf.Sigs, &ns)
 		}
-		cp := *t
-		cp.Func = nf
 		return &cp
 	}
 	return t
@@ -1761,16 +1785,12 @@ func paramIndexForPos(sig *Signature, pos int) int {
 	return -1
 }
 
-func signatureRequired(sig *Signature) int {
+func signatureMissingRequired(sig *Signature, knownArgs int) int {
 	n := 0
-	for _, p := range sig.Params {
-		if p.Vararg || p.Optional {
-			continue
+	for i := knownArgs; i < len(sig.Params); i++ {
+		if paramRequired(sig.Params[i]) {
+			n++
 		}
-		if p.Type != nil && p.Type.ContainsNil() {
-			continue
-		}
-		n++
 	}
 	return n
 }
@@ -1799,13 +1819,12 @@ func signatureApplicable(sig *Signature, args []valueSlot) bool {
 	if len(args) > 0 && args[len(args)-1].unknownTail {
 		unknownTail = true
 	}
-	req := signatureRequired(sig)
 	hasVararg := signatureHasVararg(sig)
 	if !unknownTail {
-		if len(args) < req {
+		if !hasVararg && len(args) > len(sig.Params) {
 			return false
 		}
-		if !hasVararg && len(args) > len(sig.Params) {
+		if signatureMissingRequired(sig, len(args)) > 0 {
 			return false
 		}
 	}
@@ -1841,11 +1860,8 @@ func signatureScore(sig *Signature, args []valueSlot) (mismatches, arityErrors i
 	unknownTail := len(args) > 0 && args[len(args)-1].unknownTail
 	hasVararg := signatureHasVararg(sig)
 	max := len(sig.Params)
-	req := signatureRequired(sig)
 	if !unknownTail {
-		if len(args) < req {
-			arityErrors += req - len(args)
-		}
+		arityErrors += signatureMissingRequired(sig, len(args))
 		if !hasVararg && len(args) > max {
 			arityErrors += len(args) - max
 		}
@@ -1866,6 +1882,114 @@ func signatureScore(sig *Signature, args []valueSlot) (mismatches, arityErrors i
 		}
 	}
 	return mismatches, arityErrors
+}
+
+func (c *checker) isCallableType(t *Type) bool {
+	if t == nil {
+		return false
+	}
+	t = expandForOp(t)
+	if t.IsAnyLike() || t.Dynamic {
+		return true
+	}
+	if t.Kind == KindFunction {
+		return true
+	}
+	if t.Kind == KindTable || t.Kind == KindClass {
+		if t.Meta == nil {
+			return false
+		}
+		if t.Meta.IsAnyLike() || t.Meta.Dynamic {
+			return true
+		}
+		mem, st := LookupMember(t.Meta, "__call")
+		if st != LookupFound || mem.Type == nil {
+			return false
+		}
+		return mem.Type.IsAnyLike() || mem.Type.Kind == KindFunction
+	}
+	return false
+}
+
+func (c *checker) resolveUnionCall(calleeType *Type, args []valueSlot, colon bool, calleeSpan source.Span, builtinName string, lexScope *scopeNode) callOutcome {
+	outerEmit := c.emit
+	var memberResults [][]*Type
+	var chosenSig *Signature
+	unknownTail := false
+	permissive := false
+	var fallbackDiags []Diagnostic
+	var fallbackOut callOutcome
+	hasFallback := false
+	for _, rawMember := range calleeType.Members {
+		m := expandForOp(rawMember)
+		if !c.isCallableType(m) {
+			c.addDiag("not-callable", "Cannot call value of type "+calleeType.String(), calleeSpan)
+			return callOutcome{types: []*Type{Error()}}
+		}
+		// Probe the arm with diagnostics captured separately so an applicable
+		// union arm does not leak diagnostics from a non-matching sibling.
+		savedEmit := c.emit
+		savedDiags := c.diags
+		c.emit = true
+		c.diags = nil
+		sub := c.resolveAndCheckCall(m, args, colon, calleeSpan, builtinName, lexScope)
+		capture := c.diags
+		c.diags = savedDiags
+		c.emit = savedEmit
+		if len(capture) == 0 {
+			if len(sub.types) == 1 && sub.types[0].IsAnyLike() {
+				permissive = true
+			} else {
+				memberResults = append(memberResults, sub.types)
+				if chosenSig == nil {
+					chosenSig = sub.sig
+				}
+			}
+			if sub.unknownTail {
+				unknownTail = true
+			}
+			continue
+		}
+		if !hasFallback || len(capture) < len(fallbackDiags) {
+			fallbackDiags = append([]Diagnostic(nil), capture...)
+			fallbackOut = sub
+			hasFallback = true
+		}
+	}
+	if permissive {
+		return callOutcome{types: []*Type{Any()}, unknownTail: unknownTail, sig: chosenSig}
+	}
+	if len(memberResults) > 0 {
+		maxLen := 0
+		for _, rs := range memberResults {
+			if len(rs) > maxLen {
+				maxLen = len(rs)
+			}
+		}
+		out := make([]*Type, maxLen)
+		for pos := 0; pos < maxLen; pos++ {
+			var vals []*Type
+			for _, rs := range memberResults {
+				if pos < len(rs) {
+					vals = append(vals, rs[pos])
+				} else {
+					vals = append(vals, Nil())
+				}
+			}
+			out[pos] = Union(vals...)
+		}
+		if len(out) == 0 {
+			out = []*Type{Nil()}
+		}
+		return callOutcome{types: out, unknownTail: unknownTail, sig: chosenSig}
+	}
+	if outerEmit && len(fallbackDiags) > 0 {
+		c.diags = append(c.diags, fallbackDiags...)
+	}
+	if hasFallback {
+		return callOutcome{types: fallbackOut.types, unknownTail: fallbackOut.unknownTail, sig: fallbackOut.sig}
+	}
+	return callOutcome{types: []*Type{Any()}}
 }
 
 func (c *checker) applySetmetatable(base *parser.Node, args []valueSlot, out callOutcome, lexScope *scopeNode) callOutcome {

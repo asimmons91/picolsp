@@ -132,6 +132,7 @@ type VarSymbol struct {
 	Name           string
 	Type           *Type
 	CastType       *Type
+	NarrowedBase   *Type
 	IsGlobal       bool
 	IsLocal        bool
 	IsFunction     bool
@@ -241,6 +242,7 @@ type checker struct {
 	order          int
 	suppression    *SuppressionIndex
 	curExprDoc     *DocInfo
+	metaCasts      map[string]*Type
 }
 
 // Check runs type checking over a single flat unit tree.
@@ -257,6 +259,7 @@ func Check(opts CheckOptions) *Result {
 		opts: opts, tree: opts.Tree, flat: nil, env: base.Clone(),
 		emit: opts.EmitDiagnostics, globals: map[string]*VarSymbol{},
 		stmtSignatures: map[*parser.Node]*Signature{},
+		metaCasts:      map[string]*Type{},
 	}
 	if c.tree != nil {
 		c.flat = c.tree.Source
@@ -290,13 +293,12 @@ func Check(opts CheckOptions) *Result {
 	c.mergeInlineTypes()
 	c.precollectGlobals()
 	// Prepass without diagnostics infers unannotated global return types so
-	// forward calls see inferred results.
+	// forward calls see inferred results. It runs against an isolated clone of
+	// the unit environment and globals so type-shape mutations from inference
+	// do not leak into the diagnostic pass; only inferred function signatures
+	// are carried back.
 	if opts.EmitDiagnostics && c.hasUnannotatedGlobalFunction() {
-		c.emit = false
-		c.runPass(false)
-		c.resetTransient()
-		c.diags = nil
-		c.emit = true
+		c.runInferencePrepass()
 	}
 	c.resetPassState()
 	c.runPass(true)
@@ -330,16 +332,68 @@ func (c *checker) runPass(emit bool) {
 	c.walkBlock(rootBlock, root)
 }
 
+func (c *checker) runInferencePrepass() {
+	savedEnv := c.env
+	savedGlobals := c.globals
+	ec := c.env.cloneState()
+	preGlobals := make(map[string]*VarSymbol, len(c.globals))
+	for name, sym := range c.globals {
+		cp := *sym
+		if sym.Type != nil {
+			if sym.IsFunction && sym.Type.Kind == KindFunction && sym.Type.Func != nil {
+				// Share signature pointers so inferred returns propagate to the
+				// real pass while cloned table/class shapes stay isolated.
+				sigs := append([]*Signature(nil), sym.Type.Func.Sigs...)
+				cp.Type = &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sigs}, Name: sym.Type.Name}
+			} else {
+				cp.Type = ec.cloneType(sym.Type)
+			}
+		}
+		if sym.Signature != nil {
+			cp.Signature = sym.Signature
+		}
+		preGlobals[name] = &cp
+	}
+	c.env = ec.env
+	c.globals = preGlobals
+	savedEmit := c.emit
+	c.emit = false
+	c.resetTransient()
+	c.resetPassState()
+	c.runPass(false)
+	c.emit = savedEmit
+	// Carry inferred function signatures/types back to the real symbols.
+	for name, preSym := range preGlobals {
+		orig := savedGlobals[name]
+		if orig == nil || !orig.IsFunction || !preSym.IsFunction {
+			continue
+		}
+		if preSym.Signature != nil {
+			orig.Signature = preSym.Signature
+			orig.Signatures = append([]*Signature(nil), preSym.Signatures...)
+			if orig.Type != nil && orig.Type.Kind == KindFunction && orig.Type.Func != nil &&
+				preSym.Type != nil && preSym.Type.Kind == KindFunction && preSym.Type.Func != nil {
+				orig.Type.Func.Sigs = append([]*Signature(nil), preSym.Type.Func.Sigs...)
+			}
+		}
+	}
+	c.env = savedEnv
+	c.globals = savedGlobals
+}
+
 func (c *checker) resetPassState() {
 	c.scopes = nil
 	c.castIdx = 0
 	c.curFunc = nil
+	c.curExprDoc = nil
+	c.rootScope = nil
 	c.res.ExprTypes = map[*parser.Node]*Type{}
 	c.res.TokenInfos = map[int]*TokenInfo{}
 	c.res.BindingTypes = map[int]*Type{}
 	c.res.BindingSigs = map[int][]*Signature{}
 	c.res.ReceiverTypes = map[int]*Type{}
 	c.res.CallResolutions = map[int]*Signature{}
+	c.metaCasts = map[string]*Type{}
 }
 
 func (c *checker) resetTransient() {
@@ -426,10 +480,14 @@ type inlineDecl struct {
 func (c *checker) mergeInlineTypes() {
 	var decls []inlineDecl
 	for _, info := range c.allInfos {
-		for _, cl := range info.Classes {
+		for ci, cl := range info.Classes {
+			fields := info.Fields
+			if ci < len(info.ClassFields) {
+				fields = info.ClassFields[ci]
+			}
 			decls = append(decls, inlineDecl{
 				info: info, kind: "class", name: cl.Name, class: cl,
-				span: classTagSpan(info, cl.Name), fields: info.Fields, generics: info.Generics,
+				span: classTagSpan(info, cl.Name), fields: fields, generics: info.Generics,
 			})
 		}
 		for _, al := range info.Aliases {
@@ -438,10 +496,14 @@ func (c *checker) mergeInlineTypes() {
 				span: aliasTagSpan(info, al.Name), generics: info.Generics,
 			})
 		}
-		for _, en := range info.Enums {
+		for ei, en := range info.Enums {
+			fields := info.Fields
+			if ei < len(info.EnumFields) {
+				fields = info.EnumFields[ei]
+			}
 			decls = append(decls, inlineDecl{
 				info: info, kind: "enum", name: en.Name, enum: en,
-				span: enumTagSpan(info, en.Name), fields: info.Fields,
+				span: enumTagSpan(info, en.Name), fields: fields,
 			})
 		}
 	}
@@ -499,9 +561,6 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 		if cd == nil {
 			return
 		}
-		if cd.Layer != LayerInline && cd.Layer != LayerCatalog || cd.Layer == LayerCatalog && cd.OriginURI == "" && cd.Origin == (source.Span{}) {
-			// Catalog classes have zero origin; still keep existing def as base.
-		}
 		params := genericParams(mergeClassGenerics(d.class.Generics, d.generics), c.env, &unresolved)
 		if len(cd.Generics) == 0 {
 			cd.Generics = params
@@ -524,13 +583,20 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 			if fs.Ann.Indexer {
 				key, u1 := resolveTypeExprDiag(fs.Ann.Key, c.env, paramMap(params))
 				val, u2 := resolveTypeExprDiag(fs.Ann.Type, c.env, paramMap(params))
-				unresolved = append(unresolved, u1...)
-				unresolved = append(unresolved, u2...)
+				for _, un := range append(u1, u2...) {
+					c.addDiag("malformed-annotation", "Unresolved type name '"+un+"' in annotation", fs.Span)
+				}
+				if cd.Indexer != nil && (TypeKey(cd.Indexer.Key) != TypeKey(key) || TypeKey(cd.Indexer.Value) != TypeKey(val)) {
+					c.addDiag("type-declaration-conflict",
+						"Conflicting indexer type on class '"+d.name+"'", fs.Span)
+				}
 				cd.Indexer = &Indexer{Key: key, Value: val}
 				continue
 			}
 			ft, u := resolveTypeExprDiag(fs.Ann.Type, c.env, paramMap(params))
-			unresolved = append(unresolved, u...)
+			for _, un := range u {
+				c.addDiag("malformed-annotation", "Unresolved type name '"+un+"' in annotation", fs.Span)
+			}
 			field := &Field{
 				Name: fs.Ann.Name, Type: ft, Optional: fs.Ann.Optional,
 				Origin: fs.Span, OriginURI: "", Doc: fs.Ann.Description,
@@ -588,13 +654,20 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 		if ed == nil {
 			return
 		}
-		if ed.Underlying == nil && d.enum.ValueType != nil {
+		if d.enum.ValueType != nil {
 			vt, u := resolveTypeExprDiag(d.enum.ValueType, c.env, nil)
 			unresolved = append(unresolved, u...)
-			ed.Underlying = vt
-			if ed.OriginURI == "" && ed.Origin == (source.Span{}) {
-				ed.Origin = d.span
-				ed.Layer = LayerInline
+			if ed.Underlying == nil {
+				ed.Underlying = vt
+				if ed.OriginURI == "" && ed.Origin == (source.Span{}) {
+					ed.Origin = d.span
+					ed.Layer = LayerInline
+				}
+			} else if TypeKey(ed.Underlying) != TypeKey(vt) {
+				rel := []Related{{URI: ed.OriginURI, Span: ed.Origin, Message: "Previous enum declaration"}}
+				c.addDiag("type-declaration-conflict",
+					"Conflicting value type for enum '"+d.name+"': "+ed.Underlying.String()+" vs "+vt.String(), d.span, rel...)
+				ed.Underlying = vt
 			}
 		}
 		for _, fs := range d.fields {
@@ -602,10 +675,16 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 				continue
 			}
 			ft, u := resolveTypeExprDiag(fs.Ann.Type, c.env, nil)
-			unresolved = append(unresolved, u...)
-			if existing := ed.Values[fs.Ann.Name]; existing != nil && TypeKey(existing) != TypeKey(ft) {
-				c.addDiag("type-declaration-conflict",
-					"Conflicting value for enum '"+d.name+"' member '"+fs.Ann.Name+"'", fs.Span)
+			for _, un := range u {
+				c.addDiag("malformed-annotation", "Unresolved type name '"+un+"' in annotation", fs.Span)
+			}
+			if existing := ed.Values[fs.Ann.Name]; existing != nil {
+				if TypeKey(existing) != TypeKey(ft) {
+					c.addDiag("type-declaration-conflict",
+						"Conflicting value for enum '"+d.name+"' member '"+fs.Ann.Name+"'", fs.Span)
+					ed.Values[fs.Ann.Name] = ft
+				}
+				continue
 			}
 			ed.Values[fs.Ann.Name] = ft
 			ed.ValueOrder = append(ed.ValueOrder, fs.Ann.Name)
@@ -737,7 +816,7 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 				c.recordBinding(sym)
 			}
 		} else if len(names) > 1 {
-			if !locals[names[0]] {
+			if !locals[names[0]] && c.lookupEnvGlobal(names[0]) == nil {
 				c.ensureGlobal(names[0])
 			}
 		}
@@ -767,7 +846,7 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 								sym.DeprecatedText = docInfo.DeprecatedText
 							}
 							if docInfo.HasType || len(docInfo.Classes) > 0 || len(docInfo.Enums) > 0 {
-								typ := c.declTypeForDoc(sym, docInfo, rhs, 0)
+								typ := c.declTypeForDoc(sym, docInfo, rhs, 0, false)
 								if typ != nil {
 									sym.Type = typ
 									sym.ExplicitType = true
@@ -784,7 +863,7 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 				if base := baseNameNode(t); base != nil {
 					if idx := FirstTokenIdx(c.tree, base); idx >= 0 {
 						tok := c.tree.Tokens[idx]
-						if tok.Kind == lexer.TokenIdentifier && !locals[tok.Text] {
+						if tok.Kind == lexer.TokenIdentifier && !locals[tok.Text] && c.lookupEnvGlobal(tok.Text) == nil {
 							c.ensureGlobal(tok.Text)
 						}
 					}
@@ -811,7 +890,7 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 			} else if base := baseNameNode(t); base != nil {
 				if idx := FirstTokenIdx(c.tree, base); idx >= 0 {
 					tok := c.tree.Tokens[idx]
-					if tok.Kind == lexer.TokenIdentifier && !locals[tok.Text] {
+					if tok.Kind == lexer.TokenIdentifier && !locals[tok.Text] && c.lookupEnvGlobal(tok.Text) == nil {
 						c.ensureGlobal(tok.Text)
 					}
 				}
@@ -966,7 +1045,7 @@ func assignParts(tree *parser.Tree, stmt *parser.Node) ([]*parser.Node, []*parse
 	return targets, rhs
 }
 
-func (c *checker) declTypeForDoc(sym *VarSymbol, doc *DocInfo, rhs []*parser.Node, rhsIndex int) *Type {
+func (c *checker) declTypeForDoc(sym *VarSymbol, doc *DocInfo, rhs []*parser.Node, rhsIndex int, emit bool) *Type {
 	if doc == nil {
 		return nil
 	}
@@ -976,8 +1055,10 @@ func (c *checker) declTypeForDoc(sym *VarSymbol, doc *DocInfo, rhs []*parser.Nod
 		if doc.TypeSpan.Start != 0 || doc.TypeSpan.End != 0 {
 			span = doc.TypeSpan
 		}
-		for _, u := range unresolved {
-			c.addDiag("malformed-annotation", "Unresolved type name '"+u+"' in @type annotation", span)
+		if emit {
+			for _, u := range unresolved {
+				c.addDiag("malformed-annotation", "Unresolved type name '"+u+"' in @type annotation", span)
+			}
 		}
 		return t
 	}
@@ -990,37 +1071,36 @@ func (c *checker) declTypeForDoc(sym *VarSymbol, doc *DocInfo, rhs []*parser.Nod
 	if len(doc.Enums) > 0 {
 		ed := c.env.Enums[doc.Enums[0].Name]
 		if ed != nil {
-			return c.enumTableType(ed, rhs, rhsIndex)
+			return c.enumTableType(ed, rhs, rhsIndex, doc.Span)
 		}
 	}
 	return nil
 }
 
-func (c *checker) enumTableType(ed *EnumDef, rhs []*parser.Node, rhsIndex int) *Type {
+func (c *checker) enumTableType(ed *EnumDef, rhs []*parser.Node, rhsIndex int, span source.Span) *Type {
 	if rhsIndex < len(rhs) && rhs[rhsIndex] != nil && rhs[rhsIndex].Kind == parser.NodeTableExpr {
 		values, order := extractTableConstants(c.tree, rhs[rhsIndex])
 		if len(order) > 0 {
-			ed.Values = map[string]*Type{}
-			ed.ValueOrder = nil
-			for _, k := range order {
-				ed.Values[k] = values[k]
-				ed.ValueOrder = append(ed.ValueOrder, k)
+			if len(ed.Values) > 0 && !enumMapsEqual(ed.Values, values) {
+				c.addDiag("type-declaration-conflict",
+					"Conflicting redefinition of enum '"+ed.Name+"'", span)
 			}
-			var ms []*Type
-			for _, k := range ed.ValueOrder {
-				ms = append(ms, ed.Values[k])
+			if len(ed.Values) == 0 || !enumMapsEqual(ed.Values, values) {
+				ed.Values = map[string]*Type{}
+				ed.ValueOrder = nil
+				for _, k := range order {
+					ed.Values[k] = values[k]
+					ed.ValueOrder = append(ed.ValueOrder, k)
+				}
+				var ms []*Type
+				for _, k := range ed.ValueOrder {
+					ms = append(ms, ed.Values[k])
+				}
+				ed.Underlying = Union(ms...)
 			}
-			ed.Underlying = Union(ms...)
 		}
 	}
-	shape := &Shape{Fields: map[string]*Field{}, Open: false}
-	for _, name := range ed.ValueOrder {
-		if v := ed.Values[name]; v != nil {
-			shape.Fields[name] = &Field{Name: name, Type: v}
-			shape.FieldOrder = append(shape.FieldOrder, name)
-		}
-	}
-	return NewShapeType(shape)
+	return enumTableShape(ed)
 }
 
 func (c *checker) activeTypeParams() map[string]*TypeParam {

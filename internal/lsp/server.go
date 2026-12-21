@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 
@@ -70,6 +71,8 @@ type Server struct {
 	supportsConfiguration bool
 	supportsRefresh       bool
 	watchDynamic          bool
+	watcherRegistered     bool
+	watcherKey            string
 	shutdownRequested     bool
 	exitCh                chan int
 }
@@ -256,9 +259,9 @@ func (s *Server) registerConfigWatcher(ctx context.Context) {
 	if !ok || client == nil {
 		return
 	}
-	watchers := []protocol.FileSystemWatcher{{GlobPattern: protocol.Pattern("**/.picolsp.json")}}
+	patterns := []string{"**/.picolsp.json"}
 	if snap := s.wm.Snapshot(); snap != nil {
-		seen := map[string]bool{"**/.picolsp.json": true}
+		seen := map[string]bool{patterns[0]: true}
 		for _, f := range snap.Folders {
 			for _, pat := range f.Config.MetaFiles {
 				glob := pat
@@ -269,21 +272,49 @@ func (s *Server) registerConfigWatcher(ctx context.Context) {
 					continue
 				}
 				seen[glob] = true
-				watchers = append(watchers, protocol.FileSystemWatcher{GlobPattern: protocol.Pattern(glob)})
+				patterns = append(patterns, glob)
 			}
 		}
+	}
+	sort.Strings(patterns)
+	key := strings.Join(patterns, "\n")
+	s.mu.Lock()
+	if s.watcherRegistered && s.watcherKey == key {
+		s.mu.Unlock()
+		return
+	}
+	wasRegistered := s.watcherRegistered
+	s.mu.Unlock()
+	if wasRegistered {
+		// Replace the previous watcher set when config/folder changes alter the
+		// configured meta-file globs.
+		_ = client.UnregisterCapability(ctx, &protocol.UnregistrationParams{
+			Unregisterations: []protocol.Unregistration{{
+				ID: "picolsp-watch-config", Method: "workspace/didChangeWatchedFiles",
+			}},
+		})
+	}
+	watchers := make([]protocol.FileSystemWatcher, 0, len(patterns))
+	for _, pat := range patterns {
+		watchers = append(watchers, protocol.FileSystemWatcher{GlobPattern: protocol.Pattern(pat)})
 	}
 	opts := protocol.DidChangeWatchedFilesRegistrationOptions{Watchers: watchers}
 	raw, err := protocol.Marshal(opts)
 	if err != nil {
 		return
 	}
-	_ = client.RegisterCapability(ctx, &protocol.RegistrationParams{
+	if err := client.RegisterCapability(ctx, &protocol.RegistrationParams{
 		Registrations: []protocol.Registration{{
 			ID: "picolsp-watch-config", Method: "workspace/didChangeWatchedFiles",
 			RegisterOptions: protocol.LSPAny(raw),
 		}},
-	})
+	}); err != nil {
+		return
+	}
+	s.mu.Lock()
+	s.watcherRegistered = true
+	s.watcherKey = key
+	s.mu.Unlock()
 }
 
 func (s *Server) refreshLockedNoLock(ctx context.Context) {
@@ -439,6 +470,7 @@ func (s *Server) DidChangeConfiguration(ctx context.Context, _ *protocol.DidChan
 	defer s.opMu.Unlock()
 	s.pullSettings(ctx)
 	s.refreshLockedNoLock(ctx)
+	s.registerConfigWatcher(ctx)
 	return nil
 }
 
@@ -466,6 +498,7 @@ func (s *Server) DidChangeWorkspaceFolders(ctx context.Context, params *protocol
 	s.wm.SetFolders(folders)
 	s.pullSettings(ctx)
 	s.refreshLockedNoLock(ctx)
+	s.registerConfigWatcher(ctx)
 	return nil
 }
 
@@ -482,6 +515,9 @@ func (s *Server) DidChangeWatchedFiles(ctx context.Context, params *protocol.Did
 		s.pullSettings(ctx)
 	}
 	s.refreshLockedNoLock(ctx)
+	if configChanged {
+		s.registerConfigWatcher(ctx)
+	}
 	return nil
 }
 

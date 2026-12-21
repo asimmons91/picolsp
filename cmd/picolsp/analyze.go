@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,6 +12,8 @@ import (
 	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/config"
+	"github.com/asimmons91/picolsp/internal/counting"
+	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
 	"github.com/asimmons91/picolsp/internal/types"
 )
@@ -21,7 +25,69 @@ func canonicalCLIPath(path string) string {
 	return filepath.Clean(path)
 }
 
-func analyzeCLIFile(path string, data []byte, kind assembly.RootKind) (*analysis.Unit, string) {
+type cliConfigContext struct {
+	cfg       config.Config
+	root      string
+	warnings  []string
+	metaPaths []string
+	metaSrcs  []types.MetaSource
+}
+
+func newCLIConfigContext(absFile string) *cliConfigContext {
+	ctx := &cliConfigContext{cfg: config.Default()}
+	if absFile == "" {
+		return ctx
+	}
+	dir := filepath.Dir(absFile)
+	ctx.root = dir
+	cfgPath := filepath.Join(dir, config.DefaultPath)
+	layer, err := config.LoadFile(cfgPath)
+	if err == nil {
+		cfg, warns := config.Effective(layer)
+		ctx.cfg = cfg
+		for _, w := range warns {
+			ctx.warnings = append(ctx.warnings, cfgPath+": "+w)
+		}
+	} else if !os.IsNotExist(err) {
+		ctx.warnings = append(ctx.warnings, cfgPath+": "+err.Error())
+	}
+	if len(ctx.cfg.MetaFiles) > 0 {
+		ctx.metaPaths = discoverCLIMetaPaths(dir, ctx.cfg)
+		for _, p := range ctx.metaPaths {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			abs := canonicalCLIPath(p)
+			ctx.metaSrcs = append(ctx.metaSrcs, types.MetaSource{
+				URI: source.FileURI(abs), Source: append([]byte(nil), data...),
+			})
+		}
+	}
+	return ctx
+}
+
+func (c *cliConfigContext) isMetaPath(abs string) bool {
+	if c == nil {
+		return false
+	}
+	abs = canonicalCLIPath(abs)
+	for _, p := range c.metaPaths {
+		if canonicalCLIPath(p) == abs {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *cliConfigContext) buildMeta() (*types.Env, []types.Diagnostic) {
+	if c == nil || len(c.metaSrcs) == 0 {
+		return nil, nil
+	}
+	return types.BuildEnvironment(catalog.Default(), c.metaSrcs)
+}
+
+func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
 	abs := canonicalCLIPath(path)
 	uri := source.FileURI(abs)
 	if path == "-" {
@@ -31,74 +97,112 @@ func analyzeCLIFile(path string, data []byte, kind assembly.RootKind) (*analysis
 	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
 	cfg := config.Default()
 	var metaEnv *types.Env
-	if abs != "" {
-		dir := filepath.Dir(abs)
-		configRoot := ""
-		for {
-			cfgPath := filepath.Join(dir, config.DefaultPath)
-			if _, err := os.Stat(cfgPath); err == nil {
-				if layer, err := config.LoadFile(cfgPath); err == nil {
-					cfg, _ = config.Effective(layer)
-				}
-				configRoot = dir
-				break
-			}
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
-			dir = parent
-		}
-		if configRoot != "" && len(cfg.MetaFiles) > 0 {
-			if env := buildCLIMetaEnv(configRoot, cfg.MetaFiles); env != nil {
-				metaEnv = env
-			}
+	if ctx != nil {
+		cfg = ctx.cfg
+		if env, _ := ctx.buildMeta(); env != nil {
+			metaEnv = env
 		}
 	}
 	unit := analysis.AnalyzeWithOptions(root, assembly.OSResolver{}, cfg, analysis.Options{MetaEnv: metaEnv})
 	return unit, uri
 }
 
-func buildCLIMetaEnv(root string, patterns []string) *types.Env {
+func analyzeCLIMetaFile(ctx *cliConfigContext, abs string, data []byte) *analysis.Unit {
+	uri := source.FileURI(abs)
+	cfg := config.Default()
+	var env *types.Env
+	var rawDiags []types.Diagnostic
+	if ctx != nil {
+		cfg = ctx.cfg
+		env, rawDiags = ctx.buildMeta()
+	}
+	converted := analysis.ConvertMetaDiagnostics(cfg, rawDiags)
+	diags := make([]analysis.Diagnostic, 0, len(converted))
+	for _, d := range converted {
+		if d.URI == uri {
+			diags = append(diags, d)
+		}
+	}
+	sort.SliceStable(diags, func(i, j int) bool {
+		a, b := diags[i], diags[j]
+		if a.Span.Start != b.Span.Start {
+			return a.Span.Start < b.Span.Start
+		}
+		if a.Span.End != b.Span.End {
+			return a.Span.End < b.Span.End
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		return a.Message < b.Message
+	})
+	tree := parser.Parse(data)
+	return &analysis.Unit{
+		RootURI: uri, RootPath: abs, Kind: analysis.UnitStandalone,
+		Name: filepath.Base(abs), Config: cfg, Tree: tree,
+		Tokens: counting.CountTokens(tree.Tokens), Chars: counting.CountChars(data),
+		Diagnostics: diags, OriginSources: map[string][]byte{uri: append([]byte(nil), data...)},
+		ContentHashes: map[string]string{}, TypeEnv: env,
+	}
+}
+
+func discoverCLIMetaPaths(root string, cfg config.Config) []string {
 	root = canonicalCLIPath(root)
+	walkRoot := root
+	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if eval, err := filepath.EvalSymlinks(root); err == nil {
+			walkRoot = eval
+		}
+	}
 	var paths []string
-	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-		if err != nil || p == root {
+	_ = filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+		if err != nil || p == walkRoot {
 			return nil
 		}
+		rel, err := filepath.Rel(walkRoot, p)
+		if err != nil {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
 		if d.IsDir() {
-			if d.Name() == ".git" {
+			if strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			if config.MatchAny(cfg.Workspace.Exclude, relSlash) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() {
+		if d.Type()&os.ModeSymlink != 0 {
+			if fi, err := os.Stat(p); err != nil || fi.IsDir() || !fi.Mode().IsRegular() {
+				return nil
+			}
+		} else if !d.Type().IsRegular() {
 			return nil
 		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
+		if isBinCartPath(p) {
 			return nil
 		}
-		if config.MatchAny(patterns, filepath.ToSlash(rel)) {
-			paths = append(paths, p)
+		if config.MatchAny(cfg.Workspace.Exclude, relSlash) {
+			return nil
+		}
+		if config.MatchAny(cfg.MetaFiles, relSlash) {
+			paths = append(paths, filepath.Join(root, rel))
 		}
 		return nil
 	})
 	sort.Strings(paths)
-	var sources []types.MetaSource
-	for _, p := range paths {
-		data, err := os.ReadFile(p)
-		if err != nil {
+	return paths
+}
+
+func warnCLIConfig(stderr io.Writer, warnings []string, seen map[string]bool) {
+	for _, w := range warnings {
+		if seen[w] {
 			continue
 		}
-		abs := canonicalCLIPath(p)
-		sources = append(sources, types.MetaSource{URI: source.FileURI(abs), Source: data})
+		seen[w] = true
+		fmt.Fprintf(stderr, "picolsp: %s\n", w)
 	}
-	if len(sources) == 0 {
-		return nil
-	}
-	env, _ := types.BuildEnvironment(catalog.Default(), sources)
-	return env
 }
 
 func isBinCartPath(path string) bool {

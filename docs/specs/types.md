@@ -251,9 +251,11 @@ Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
   `__mod`, `__pow`, `__unm`, `__concat`, `__len`, `__eq`, `__lt`, `__le`,
   `__call`, `__newindex`, `__and`, `__or`, `__xor`, `__shl`, `__shr`,
   `__lshr`, `__rotl`, `__rotr` (verified by `META-001`); unary `~` has no
-  metamethod and `__band`/`__bor`/`__bxor`/`__bnot` are not consulted
-  (`META-002`). Operators on a known metatable lacking the required
-  metamethod emit `operator-type-mismatch`; unknown metatable is permissive.
+  metamethod and the z8lua-style absent names `__band`/`__bnot` are not
+  consulted (`META-002`; bitwise operations use `__and`/`__or`/`__xor`, so
+  `__bor`/`__bxor` are likewise never consulted). Operators on a known
+  metatable lacking the required metamethod emit `operator-type-mismatch`;
+  unknown metatable is permissive.
   Dynamic key writes, `rawset`, and unknown metatable/`__index`/operator
   escapes mark the affected table dynamic and yield `any` silently. Passing a
   table to an unknown/untyped function does not open its type. `@operator`
@@ -390,8 +392,10 @@ Codes are stable lowercase kebab-case; default severities:
   in hover); dynamic/unknown targets return null.
 - Inlay hints/formatting/semantic tokens remain Phase 6; `picolsp check`
   gains Phase 4 diagnostics/severities (and loads workspace-folder-local
-  `.picolsp.json` metaFiles when present next to the checked file) while
-  preserving its output schema.
+  `.picolsp.json` metaFiles when present next to the checked file; configured
+  meta files checked directly are validated as meta stubs, with meta
+  diagnostics but without stub body checks) while preserving its output
+  schema.
 
 ## 8. Examples
 
@@ -440,7 +444,7 @@ local joined = value .. "!"
   without `unknown-field`.
 - Metamethod names follow `META-001`/`META-002` (bitwise `__and/__or/__xor`,
   shifts/rotations `__shl/__shr/__lshr/__rotl/__rotr`, no `__band`/`__bnot`
-  or unary bnot metamethod).
+  or unary bnot metamethod; `META-002` directly probes `&`/`~`).
 - Literal numeric types normalize value across decimal/hex/binary/fractional
   forms; unrepresentable/out-of-range values are not diagnosed.
 - `@class` table definitions may be empty without requiring declared fields

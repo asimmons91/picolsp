@@ -178,21 +178,73 @@ func DecodeStringLiteral(raw string) (string, bool) {
 			}
 			i++
 			switch inner[i] {
+			case 'a':
+				b.WriteByte(0x07)
+			case 'b':
+				b.WriteByte(0x08)
+			case 'f':
+				b.WriteByte(0x0c)
 			case 'n':
 				b.WriteByte('\n')
 			case 'r':
 				b.WriteByte('\r')
 			case 't':
 				b.WriteByte('\t')
+			case 'v':
+				b.WriteByte(0x0b)
 			case '\\':
 				b.WriteByte('\\')
 			case '"':
 				b.WriteByte('"')
 			case '\'':
 				b.WriteByte('\'')
-			case '0':
-				b.WriteByte(0)
+			case 'x':
+				if i+2 >= len(inner) {
+					b.WriteByte('x')
+					continue
+				}
+				h1, ok1 := hexVal(inner[i+1])
+				h2, ok2 := hexVal(inner[i+2])
+				if !ok1 || !ok2 {
+					b.WriteByte('x')
+					continue
+				}
+				b.WriteByte(byte(h1<<4 | h2))
+				i += 2
+			case 'z':
+				for i+1 < len(inner) {
+					n := inner[i+1]
+					if n == ' ' || n == '\t' || n == '\n' || n == '\r' || n == '\f' || n == '\v' {
+						i++
+						continue
+					}
+					break
+				}
+			case '\n':
+				b.WriteByte('\n')
+			case '\r':
+				if i+1 < len(inner) && inner[i+1] == '\n' {
+					i++
+				}
+				b.WriteByte('\n')
 			default:
+				if inner[i] >= '0' && inner[i] <= '9' {
+					val := int(inner[i] - '0')
+					j := i + 1
+					digits := 1
+					for j < len(inner) && digits < 3 && inner[j] >= '0' && inner[j] <= '9' {
+						val = val*10 + int(inner[j]-'0')
+						j++
+						digits++
+					}
+					if val <= 255 {
+						b.WriteByte(byte(val))
+						i = j - 1
+						continue
+					}
+				}
+				// P8SCII short escapes (and any tolerated escape) preserve the
+				// escaped character payload.
 				b.WriteByte(inner[i])
 			}
 		}
@@ -214,4 +266,16 @@ func DecodeStringLiteral(raw string) (string, bool) {
 		return raw[prefix : len(raw)-len(close)], true
 	}
 	return "", false
+}
+
+func hexVal(c byte) (int, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0'), true
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10, true
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10, true
+	}
+	return 0, false
 }

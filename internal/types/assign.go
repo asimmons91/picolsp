@@ -158,24 +158,16 @@ func signatureAssignable(src, dst *Signature, seen map[typePair]bool) bool {
 }
 
 func signatureArity(sig *Signature) (min, max int, vararg bool) {
-	seenVararg := false
-	for _, p := range sig.Params {
+	for i, p := range sig.Params {
 		if p.Vararg {
-			seenVararg = true
 			vararg = true
 			continue
 		}
-		if p.Optional {
-			continue
+		if paramRequired(p) {
+			min = i + 1
 		}
-		if p.Type != nil && p.Type.ContainsNil() {
-			continue
-		}
-		min++
 	}
-	if !seenVararg || vararg {
-		max = len(sig.Params)
-	}
+	max = len(sig.Params)
 	return min, max, vararg
 }
 
@@ -188,7 +180,7 @@ func assignStruct(src, dst *Type, seen map[typePair]bool) bool {
 	for name, df := range dstFields {
 		sf, ok := srcFields[name]
 		if !ok {
-			if df.Optional || df.Method {
+			if df.Optional || fieldIsMethod(df) {
 				continue
 			}
 			return false
@@ -313,6 +305,10 @@ func mergeClassFields(cd *ClassDef, out map[string]*Field, seen map[*ClassDef]bo
 }
 
 func indexerOf(t *Type) *Indexer {
+	return indexerOfSeen(t, map[*ClassDef]bool{})
+}
+
+func indexerOfSeen(t *Type, seen map[*ClassDef]bool) *Indexer {
 	if t == nil {
 		return nil
 	}
@@ -323,13 +319,19 @@ func indexerOf(t *Type) *Indexer {
 		if t.Shape.Array && t.Shape.Elem != nil {
 			return &Indexer{Key: Number(), Value: t.Shape.Elem}
 		}
+		return nil
 	}
 	if t.Kind == KindClass && t.Class != nil {
-		if t.Class.Indexer != nil {
-			return t.Class.Indexer
+		cd := t.Class
+		if seen[cd] {
+			return nil
 		}
-		if t.Class.Parent != nil {
-			return indexerOf(NamedClass(t.Class.Parent))
+		seen[cd] = true
+		if cd.Indexer != nil {
+			return cd.Indexer
+		}
+		if cd.Parent != nil {
+			return indexerOfSeen(NamedClass(cd.Parent), seen)
 		}
 	}
 	return nil
@@ -620,3 +622,106 @@ func IsBooleanFalse(t *Type) bool {
 }
 
 func normalizeKey(s string) string { return strings.TrimSpace(s) }
+
+// typeAcceptsNil reports whether t is permissive about nil (nilable union,
+// alias to nilable, or any/unknown/error).
+func typeAcceptsNil(t *Type) bool {
+	return typeAcceptsNilSeen(t, map[*Type]bool{})
+}
+
+func typeAcceptsNilSeen(t *Type, seen map[*Type]bool) bool {
+	if t == nil || seen[t] {
+		return true
+	}
+	seen[t] = true
+	if t.IsAnyLike() || t.Kind == KindNil {
+		return true
+	}
+	if t.Kind == KindUnion {
+		for _, m := range t.Members {
+			if typeAcceptsNilSeen(m, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	if t.Kind == KindAlias || t.Kind == KindEnum || t.Kind == KindTypeParam {
+		return typeAcceptsNilSeen(expandType(t, map[*Type]bool{}), seen)
+	}
+	return false
+}
+
+func paramRequired(p Param) bool {
+	if p.Vararg {
+		return false
+	}
+	if p.Optional {
+		return false
+	}
+	if p.Type == nil || typeAcceptsNil(p.Type) {
+		return false
+	}
+	return true
+}
+
+func fieldIsMethod(f *Field) bool {
+	if f == nil {
+		return false
+	}
+	if f.Method {
+		return true
+	}
+	if f.Type != nil && f.Type.Kind == KindFunction && f.Type.Func != nil && len(f.Type.Func.Sigs) > 0 {
+		return isMethodSignature(f.Type.Func.Sigs[0])
+	}
+	return false
+}
+
+func definitelyTruthy(t *Type) bool {
+	exp := expandForOp(t)
+	if exp.IsAnyLike() || exp.Dynamic {
+		return false
+	}
+	if exp.Kind == KindUnion {
+		for _, m := range exp.Members {
+			if !definitelyTruthy(m) {
+				return false
+			}
+		}
+		return true
+	}
+	switch exp.Kind {
+	case KindNil, KindBoolean:
+		return false
+	case KindLiteral:
+		if exp.LitKind == LitBoolean && exp.LitValue == "false" {
+			return false
+		}
+		return true
+	case KindAny, KindUnknown, KindError, KindInvalid:
+		return false
+	}
+	return true
+}
+
+func definitelyFalsy(t *Type) bool {
+	exp := expandForOp(t)
+	if exp.IsAnyLike() || exp.Dynamic {
+		return false
+	}
+	if exp.Kind == KindUnion {
+		for _, m := range exp.Members {
+			if !definitelyFalsy(m) {
+				return false
+			}
+		}
+		return true
+	}
+	switch exp.Kind {
+	case KindNil:
+		return true
+	case KindLiteral:
+		return exp.LitKind == LitBoolean && exp.LitValue == "false"
+	}
+	return false
+}

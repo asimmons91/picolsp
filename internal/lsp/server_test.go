@@ -1537,3 +1537,73 @@ func TestLSPBudgetSeverityOverridesMapInformationAndHint(t *testing.T) {
 	}
 	_ = s.close()
 }
+
+func TestReviewMetaWatcherReregistersOnConfigAndFolderChanges(t *testing.T) {
+	root := t.TempDir()
+	cfgPath := filepath.Join(root, ".picolsp.json")
+	writeTestFile(t, cfgPath, `{"metaFiles":["meta/*.lua"]}`)
+	writeTestFile(t, filepath.Join(root, "game.p8"), testCart("a=1"))
+	s := startSession(t)
+	defer s.close()
+	s.initialize(root, nil, false, false, true)
+	waitRegistration := func() []string {
+		t.Helper()
+		select {
+		case reg := <-s.client.regCh:
+			if len(reg.Registrations) != 1 {
+				t.Fatalf("registrations = %+v", reg.Registrations)
+			}
+			var opts protocol.DidChangeWatchedFilesRegistrationOptions
+			if err := protocol.Unmarshal(reg.Registrations[0].RegisterOptions, &opts); err != nil {
+				t.Fatalf("decode registration options: %v", err)
+			}
+			out := make([]string, 0, len(opts.Watchers))
+			for _, w := range opts.Watchers {
+				if p, ok := w.GlobPattern.(protocol.Pattern); ok {
+					out = append(out, string(p))
+				}
+			}
+			return out
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for watcher registration")
+			return nil
+		}
+	}
+	hasGlob := func(globs []string, want string) bool {
+		for _, g := range globs {
+			if g == want {
+				return true
+			}
+		}
+		return false
+	}
+	initial := waitRegistration()
+	if !hasGlob(initial, "**/meta/*.lua") {
+		t.Fatalf("initial watcher globs = %v", initial)
+	}
+	// Config change alters metaFiles globs and re-registers watchers.
+	writeTestFile(t, cfgPath, `{"metaFiles":["stubs/*.lua"]}`)
+	if err := s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{
+		Changes: []protocol.FileEvent{{URI: uri.File(cfgPath), Type: protocol.FileChangeTypeChanged}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	updated := waitRegistration()
+	if !hasGlob(updated, "**/stubs/*.lua") || hasGlob(updated, "**/meta/*.lua") {
+		t.Fatalf("updated watcher globs = %v", updated)
+	}
+	// Adding a workspace folder with different metaFiles globs re-registers.
+	root2 := t.TempDir()
+	writeTestFile(t, filepath.Join(root2, ".picolsp.json"), `{"metaFiles":["other/*.lua"]}`)
+	if err := s.srv.DidChangeWorkspaceFolders(s.ctx, &protocol.DidChangeWorkspaceFoldersParams{
+		Event: protocol.WorkspaceFoldersChangeEvent{
+			Added: []protocol.WorkspaceFolder{{URI: uri.File(root2), Name: "root2"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterFolder := waitRegistration()
+	if !hasGlob(afterFolder, "**/stubs/*.lua") || !hasGlob(afterFolder, "**/other/*.lua") {
+		t.Fatalf("folder-change watcher globs = %v", afterFolder)
+	}
+}

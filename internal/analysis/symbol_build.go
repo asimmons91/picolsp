@@ -415,15 +415,12 @@ func (b *builder) processDocBlock(doc *luacats.DocBlock) {
 		switch tag.Name {
 		case "class":
 			if ann, err := luacats.ParseClassTag(tag); err == nil && ann.Parent != "" {
-				if colon := strings.Index(tag.Args, ":"); colon >= 0 {
-					rest := tag.Args[colon+1:]
-					if idx := strings.Index(rest, ann.Parent); idx >= 0 {
-						start := tag.ArgsOffset + colon + 1 + idx
-						b.pending = append(b.pending, pendingRef{
-							kind: pType, flatSpan: source.Span{Start: start, End: start + len(ann.Parent)},
-							name: ann.Parent, inDoc: true,
-						})
-					}
+				if idx, ok := locateClassParentOffset(tag.Args, ann.Parent); ok {
+					start := tag.ArgsOffset + idx
+					b.pending = append(b.pending, pendingRef{
+						kind: pType, flatSpan: source.Span{Start: start, End: start + len(ann.Parent)},
+						name: ann.Parent, inDoc: true,
+					})
 				}
 			}
 		case "alias":
@@ -451,8 +448,59 @@ func (b *builder) processDocBlock(doc *luacats.DocBlock) {
 			if expr, err := luacats.ParseOverloadTag(tag); err == nil {
 				b.addDocTypeRefs(tag, expr, 0)
 			}
+		case "cast":
+			if ann, err := luacats.ParseCastTag(tag); err == nil && ann.Type != nil {
+				b.addDocTypeRefs(tag, ann.Type, locateAfterFirstToken(tag.Args))
+			}
+		case "enum":
+			if ann, err := luacats.ParseEnumTag(tag); err == nil && ann.ValueType != nil {
+				b.addDocTypeRefs(tag, ann.ValueType, locateAfterFirstToken(tag.Args))
+			}
+		case "generic":
+			if gps, err := luacats.ParseGenericTag(tag); err == nil {
+				cursor := 0
+				for _, gp := range gps {
+					if gp.Constraint == nil || gp.ConstraintText == "" {
+						continue
+					}
+					idx := strings.Index(tag.Args[cursor:], gp.ConstraintText)
+					if idx < 0 {
+						continue
+					}
+					start := cursor + idx
+					b.addDocTypeRefs(tag, gp.Constraint, start)
+					cursor = start + len(gp.ConstraintText)
+				}
+			}
 		}
 	}
+}
+
+func fieldTagsForTypeTag(doc *luacats.DocBlock, target luacats.DocTag) []luacats.DocTag {
+	if doc == nil {
+		return nil
+	}
+	start := -1
+	for i := range doc.Tags {
+		if doc.Tags[i].Offset == target.Offset && doc.Tags[i].Name == target.Name {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return doc.TagsNamed("field")
+	}
+	var out []luacats.DocTag
+	for i := start + 1; i < len(doc.Tags); i++ {
+		t := doc.Tags[i]
+		switch t.Name {
+		case "class", "alias", "enum":
+			return out
+		case "field":
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (b *builder) processTypeDeclaration(doc *luacats.DocBlock, tag luacats.DocTag) {
@@ -512,8 +560,9 @@ func (b *builder) processTypeDeclaration(doc *luacats.DocBlock, tag luacats.DocT
 			})
 		}
 	}
-	// Fields belong to class/enum type bindings.
-	for _, ft := range doc.TagsNamed("field") {
+	// Fields belong to class/enum type bindings (partitioned per preceding
+	// @class/@enum tag inside the block).
+	for _, ft := range fieldTagsForTypeTag(doc, tag) {
 		ann, err := luacats.ParseFieldTag(ft)
 		if err != nil {
 			continue
@@ -603,6 +652,33 @@ func locateReturnRestStart(args string) int {
 		}
 	}
 	return offset
+}
+
+func locateClassParentOffset(args, parent string) (int, bool) {
+	depth := 0
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case '<', '{', '(', '[':
+			depth++
+		case '>', '}', ')', ']':
+			if depth > 0 {
+				depth--
+			}
+		case ':':
+			if depth != 0 {
+				continue
+			}
+			j := i + 1
+			for j < len(args) && (args[j] == ' ' || args[j] == '\t') {
+				j++
+			}
+			if strings.HasPrefix(args[j:], parent) {
+				return j, true
+			}
+			return 0, false
+		}
+	}
+	return 0, false
 }
 
 func locateAfterFirstToken(args string) int {
@@ -2296,18 +2372,23 @@ func (b *builder) resolvePending() {
 			var decls []SourceLocation
 			if t, ok := b.idx.Types[pr.name]; ok {
 				bind = t
-			} else if e := b.catalog.Lookup(pr.name); e != nil && (e.Kind == catalog.KindAlias || e.Kind == catalog.KindClass || e.Kind == catalog.KindEnum) {
-				builtin = e
-			} else if b.u.TypeEnv != nil {
-				if kind, _, origin, uri, ok := b.u.TypeEnv.LookupTypeDecl(pr.name); ok && kind != "" {
-					if uri != "" {
-						decls = append(decls, SourceLocation{URI: uri, Span: origin})
-					} else if origin.Start != 0 || origin.End != 0 {
-						if loc, ok := b.locForFlatSpan(origin); ok {
-							decls = append(decls, loc)
-						}
+			} else if b.u.TypeEnv != nil && func() bool {
+				kind, _, origin, uri, ok := b.u.TypeEnv.LookupUserTypeDecl(pr.name)
+				if !ok || kind == "" {
+					return false
+				}
+				if uri != "" {
+					decls = append(decls, SourceLocation{URI: uri, Span: origin})
+				} else if origin.Start != 0 || origin.End != 0 {
+					if loc, ok := b.locForFlatSpan(origin); ok {
+						decls = append(decls, loc)
 					}
 				}
+				return true
+			}() {
+				bind = nil
+			} else if e := b.catalog.Lookup(pr.name); e != nil && (e.Kind == catalog.KindAlias || e.Kind == catalog.KindClass || e.Kind == catalog.KindEnum) {
+				builtin = e
 			}
 			if bind != nil || builtin != nil || len(decls) > 0 {
 				b.idx.Refs = append(b.idx.Refs, Ref{

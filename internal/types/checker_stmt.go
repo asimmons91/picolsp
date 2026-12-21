@@ -62,6 +62,21 @@ func (c *checker) applyCast(cs CastSpec, lexScope *scopeNode) {
 		}
 	}
 	if sym == nil {
+		if gd := c.lookupEnvGlobal(cs.Ann.Name); gd != nil {
+			cur := gd.Type
+			if cur == nil {
+				cur = Any()
+			}
+			if prev, ok := c.metaCasts[cs.Ann.Name]; ok {
+				cur = prev
+			}
+			if !cur.ContainsAnyLike() && !typ.ContainsAnyLike() && !Assignable(cur, typ) && !Assignable(typ, cur) {
+				c.addDiag("cast-type-mismatch",
+					"Cannot cast '"+cs.Ann.Name+"' from "+cur.String()+" to "+typ.String(), cs.Span)
+			}
+			c.metaCasts[cs.Ann.Name] = typ
+			return
+		}
 		c.addDiag("malformed-annotation", "Malformed @cast annotation: unknown variable '"+cs.Ann.Name+"'", cs.Span)
 		return
 	}
@@ -166,7 +181,7 @@ func (c *checker) walkLocalDecl(stmt *parser.Node, doc *DocInfo, lexScope *scope
 			explicit = true
 			enumDef = c.env.Enums[doc.Enums[0].Name]
 			if enumDef != nil {
-				explicitType = c.enumTableType(enumDef, rhs, 0)
+				explicitType = c.enumTableType(enumDef, rhs, 0, doc.Span)
 			}
 		}
 	}
@@ -194,10 +209,9 @@ func (c *checker) walkLocalDecl(stmt *parser.Node, doc *DocInfo, lexScope *scope
 			typ = explicitType
 			// @class declarations on class-table definitions are lenient about
 			// unpopulated fields; @type annotations are strict constructors.
-			if classDef == nil {
-				if val.node == nil && !val.unknownTail {
-					// Missing initializer is nil.
-				}
+			// An explicit annotation without an initializer is a valid forward
+			// declaration (no nil mismatch is reported).
+			if classDef == nil && (val.node != nil || val.unknownTail) {
 				if DefiniteMismatch(val.typ, typ) {
 					c.addDiag("assign-type-mismatch",
 						"Cannot assign "+val.typ.String()+" to variable '"+ni.name+"' of type "+typ.String(),
@@ -217,6 +231,10 @@ func (c *checker) walkLocalDecl(stmt *parser.Node, doc *DocInfo, lexScope *scope
 			NameSpan: ni.span, FullSpan: stmt.Span, VisibleFrom: stmt.Span.End,
 			Doc: doc, ExplicitType: explicit, Inferred: !explicit,
 			Uninitialized: uninitialized, BindingStart: ni.span.Start,
+		}
+		if doc != nil && doc.Deprecated {
+			bind.Deprecated = true
+			bind.DeprecatedText = doc.DeprecatedText
 		}
 		bind.Order = c.order
 		c.order++
@@ -324,24 +342,17 @@ func (c *checker) walkFunctionStmt(stmt *parser.Node, doc *DocInfo, lexScope *sc
 				c.addDiag(code, msg, span)
 			})
 		}
-		if sym.Doc == nil {
+		if doc != nil {
 			sym.Doc = doc
 		}
-		if sym.Signature == nil || !sym.IsLocal {
-			sym.Signature = sig
-			sym.Signatures = sigWithOverloads(sig)
-		}
+		sym.Signature = sig
+		sym.Signatures = sigWithOverloads(sig)
 		sym.IsFunction = true
 		sym.IsMethod = false
 		sym.Kind = "function"
-		if sym.Type == nil || sym.Type.Kind != KindFunction || sym.Type.Func == nil {
-			sym.Type = &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sym.Signatures}}
-		}
+		sym.Type = &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sym.Signatures}}
 		sym.Deprecated = sig.Deprecated
 		sym.DeprecatedText = sig.DeprecatedText
-		if doc != nil && sym.Doc == nil {
-			sym.Doc = doc
-		}
 		c.recordBinding(sym)
 		c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
 		c.walkFunctionBody(body, lexScope, sym, sym.Signature, sym.Doc, paramsNode)
@@ -463,7 +474,7 @@ func (c *checker) setFieldOnType(ownerType *Type, name string, fieldType *Type, 
 		return
 	}
 	if ownerType.Kind == KindAlias || ownerType.Kind == KindTypeParam {
-		ownerType = expandType(ownerType, map[*Type]bool{})
+		ownerType = expandType(ownerType, map[*Type]bool{}).CloneValueType()
 	}
 	switch ownerType.Kind {
 	case KindTable:
@@ -843,6 +854,14 @@ func (c *checker) assignTarget(target *parser.Node, val valueSlot, doc *DocInfo,
 			c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
 			return
 		}
+		if doc != nil && len(doc.Classes) > 0 && !doc.HasType {
+			// @class table definitions may be empty even when the class has
+			// required fields; field mismatches were checked against the class
+			// while evaluating the table constructor.
+			c.recordBinding(sym)
+			c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
+			return
+		}
 		if !sym.ExplicitType && (sym.Uninitialized || !sym.Inferred && (sym.Type == nil || sym.Type.Kind == KindUnknown)) {
 			if val.node != nil || val.unknownTail {
 				sym.Type = Widen(val.typ)
@@ -857,8 +876,12 @@ func (c *checker) assignTarget(target *parser.Node, val valueSlot, doc *DocInfo,
 			c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
 			return
 		}
-		// Check assignment against existing/inferred type.
+		// Check assignment against existing/inferred type. Branch narrowing
+		// affects expression reads, not the declared assignment target type.
 		expected := sym.effectiveType()
+		if sym.NarrowedBase != nil {
+			expected = sym.NarrowedBase
+		}
 		if val.node == nil && !val.unknownTail {
 			val.typ = Nil()
 		}
@@ -994,7 +1017,7 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 			continue
 		}
 		if ownerType.Kind == KindAlias || ownerType.Kind == KindTypeParam {
-			ownerType = expandType(ownerType, map[*Type]bool{})
+			ownerType = expandType(ownerType, map[*Type]bool{}).CloneValueType()
 		}
 		if ownerType.Kind != KindTable && ownerType.Kind != KindClass {
 			if isLast {
@@ -1008,11 +1031,23 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 			if st == LookupFound {
 				ownerType = mem.Type
 				c.setTokenInfo(seg.span.Start, memberTokenInfo(mem, c.env))
-			} else {
+			} else if ownerType.Kind == KindTable && ownerType.Shape != nil && ownerType.Shape.Open {
 				ft := NewShape(true)
 				c.setFieldOnType(ownerType, seg.name, ft, FieldMeta{Origin: seg.span})
 				c.setTokenInfo(seg.span.Start, &TokenInfo{Type: ft, Kind: "field", Name: seg.name, Env: c.env})
 				ownerType = ft
+			} else if st == LookupUnknown {
+				// __index/unknown metatable escape: follow the permissive type
+				// without opening or mutating the closed owner.
+				if mem.Type != nil {
+					ownerType = mem.Type
+				} else {
+					ownerType = Any()
+				}
+				c.setTokenInfo(seg.span.Start, memberTokenInfo(mem, c.env))
+			} else {
+				c.reportUnknownField(ownerType, seg.name, seg.span)
+				ownerType = Any()
 			}
 			continue
 		}
@@ -1026,7 +1061,8 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 			if field.Optional {
 				expectedField = Optional(expectedField)
 			}
-			if valueType != nil && DefiniteMismatch(valueType, expectedField) {
+			mismatch := valueType != nil && DefiniteMismatch(valueType, expectedField)
+			if mismatch {
 				rel := []Related{}
 				if field.OriginURI != "" || field.Origin.Start != field.Origin.End {
 					rel = append(rel, Related{URI: field.OriginURI, Span: field.Origin, Message: "Field declared here"})
@@ -1035,7 +1071,8 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 					"Cannot assign "+valueType.String()+" to field '"+seg.name+"' of type "+expectedField.String(),
 					seg.span, rel...)
 			}
-			if ownerType.Kind == KindTable && ownerType.Shape != nil && ownerType.Shape.Open && valueType != nil {
+			wasFunctionField := field.Type != nil && field.Type.Kind == KindFunction
+			if (!mismatch || wasFunctionField) && ownerType.Kind == KindTable && ownerType.Shape != nil && ownerType.Shape.Open && valueType != nil {
 				field.Type = Widen(valueType)
 				field.Optional = false
 				if valueType.Kind == KindFunction && valueType.Func != nil {
@@ -1066,7 +1103,13 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 			}
 			return
 		}
-		// Closing class/table missing field: warn and add for subsequent uses.
+		// Metatable __index/indexer escapes suppress unknown-field; closed
+		// classes/table shapes still stay closed and unmodified.
+		if _, st := LookupMember(ownerType, seg.name); st == LookupUnknown || st == LookupFound {
+			return
+		}
+		// Closed class/table missing field: warn, keeping the declaration
+		// closed and unmodified.
 		kindName := "class"
 		ownerName := ownerType.String()
 		if ownerType.Kind == KindTable {
@@ -1077,11 +1120,6 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 		}
 		c.addDiag("unknown-field",
 			fmt.Sprintf("Field '%s' does not exist on %s '%s'", seg.name, kindName, ownerName), seg.span)
-		newType := valueType
-		if newType == nil {
-			newType = Nil()
-		}
-		c.setFieldOnType(ownerType, seg.name, Widen(newType), FieldMeta{Origin: seg.span})
 	}
 }
 
@@ -1390,23 +1428,30 @@ func (c *checker) walkIf(stmt *parser.Node, lexScope *scopeNode) {
 }
 
 type typeSave struct {
-	sym  *VarSymbol
-	typ  *Type
-	cast *Type
+	sym          *VarSymbol
+	typ          *Type
+	cast         *Type
+	narrowedBase *Type
 }
 
 func (c *checker) walkBranch(block *parser.Node, parent *scopeNode, overrides map[*VarSymbol]*Type) {
 	var saves []typeSave
 	for sym, t := range overrides {
-		saves = append(saves, typeSave{sym: sym, typ: sym.Type, cast: sym.CastType})
+		base := sym.Type
+		if sym.CastType != nil {
+			base = sym.CastType
+		}
+		saves = append(saves, typeSave{sym: sym, typ: sym.Type, cast: sym.CastType, narrowedBase: sym.NarrowedBase})
 		sym.Type = t
 		sym.CastType = nil
+		sym.NarrowedBase = base
 	}
 	child := &scopeNode{parent: parent, span: block.Span}
 	c.walkBlock(block, child)
 	for _, sv := range saves {
 		sv.sym.Type = sv.typ
 		sv.sym.CastType = sv.cast
+		sv.sym.NarrowedBase = sv.narrowedBase
 	}
 }
 

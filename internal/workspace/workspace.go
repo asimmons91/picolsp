@@ -65,6 +65,7 @@ type Snapshot struct {
 	IncludedParents map[string][]*analysis.Unit // included file URI -> parent units
 	ConfigWarnings  []ConfigWarning
 	MetaFiles       map[string]bool
+	MetaSources     map[string][]byte
 	MetaDiagnostics map[string][]analysis.Diagnostic
 	global          config.Config
 	folderByPath    []FolderState // sorted deepest path first
@@ -379,6 +380,7 @@ func buildSnapshot(st managerState) *Snapshot {
 		RootUnits:       make(map[string]*analysis.Unit),
 		IncludedParents: make(map[string][]*analysis.Unit),
 		MetaFiles:       make(map[string]bool),
+		MetaSources:     make(map[string][]byte),
 		MetaDiagnostics: make(map[string][]analysis.Diagnostic),
 	}
 
@@ -451,15 +453,40 @@ func buildSnapshot(st managerState) *Snapshot {
 		if len(folder.Config.MetaFiles) == 0 {
 			continue
 		}
-		sources, uris := discoverMetaFiles(*folder, res)
+		candidates := discoverMetaPaths(*folder, overlaysByPath)
+		var owned []string
+		for _, p := range candidates {
+			if owner, ok := snap.folderForPath(p); ok && owner.URI != folder.URI {
+				continue
+			}
+			owned = append(owned, p)
+		}
+		sort.Strings(owned)
+		var sources []types.MetaSource
+		var uris []string
+		seen := map[string]bool{}
+		for _, p := range owned {
+			uri := source.FileURI(p)
+			if seen[uri] {
+				continue
+			}
+			data, err := res.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			seen[uri] = true
+			uris = append(uris, uri)
+			sources = append(sources, types.MetaSource{URI: uri, Source: append([]byte(nil), data...)})
+		}
 		if len(uris) == 0 {
 			continue
 		}
 		env, rawDiags := types.BuildEnvironment(catalog.Default(), sources)
 		folder.MetaFiles = uris
 		folder.TypeEnv = env
-		for _, u := range uris {
+		for i, u := range uris {
 			snap.MetaFiles[u] = true
+			snap.MetaSources[u] = append([]byte(nil), sources[i].Source...)
 		}
 		converted := analysis.ConvertMetaDiagnostics(folder.Config, rawDiags)
 		for _, d := range converted {
@@ -467,10 +494,10 @@ func buildSnapshot(st managerState) *Snapshot {
 				snap.MetaDiagnostics[d.URI] = append(snap.MetaDiagnostics[d.URI], d)
 			}
 		}
-		for uri := range snap.MetaDiagnostics {
-			snap.MetaDiagnostics[uri] = dedupeDiagnostics(snap.MetaDiagnostics[uri])
-			sortDiagnostics(snap.MetaDiagnostics[uri])
-		}
+	}
+	for uri := range snap.MetaDiagnostics {
+		snap.MetaDiagnostics[uri] = dedupeDiagnostics(snap.MetaDiagnostics[uri])
+		sortDiagnostics(snap.MetaDiagnostics[uri])
 	}
 	// Keep folderByPath copies synchronized with meta environments.
 	for i := range snap.folderByPath {
@@ -667,7 +694,7 @@ func discoverCarts(folder FolderState, out map[string]bool) {
 	})
 }
 
-func discoverMetaFiles(folder FolderState, res *workspaceResolver) ([]types.MetaSource, []string) {
+func discoverMetaPaths(folder FolderState, overlays map[string]Document) []string {
 	root := canonicalFolderPath(folder.Path)
 	walkRoot := root
 	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -675,7 +702,24 @@ func discoverMetaFiles(folder FolderState, res *workspaceResolver) ([]types.Meta
 			walkRoot = eval
 		}
 	}
+	seen := map[string]bool{}
 	var paths []string
+	addIfMatch := func(p, relSlash string) {
+		if isBinaryCartPath(p) {
+			return
+		}
+		if config.MatchAny(folder.Config.Workspace.Exclude, relSlash) {
+			return
+		}
+		if !config.MatchAny(folder.Config.MetaFiles, relSlash) {
+			return
+		}
+		cp := canonicalFolderPath(p)
+		if !seen[cp] {
+			seen[cp] = true
+			paths = append(paths, cp)
+		}
+	}
 	filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -689,7 +733,10 @@ func discoverMetaFiles(folder FolderState, res *workspaceResolver) ([]types.Meta
 		}
 		relSlash := filepath.ToSlash(rel)
 		if d.IsDir() {
-			if d.Name() == ".git" {
+			if strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			if config.MatchAny(folder.Config.Workspace.Exclude, relSlash) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -701,26 +748,55 @@ func discoverMetaFiles(folder FolderState, res *workspaceResolver) ([]types.Meta
 		} else if !d.Type().IsRegular() {
 			return nil
 		}
-		if !config.MatchAny(folder.Config.MetaFiles, relSlash) {
-			return nil
-		}
-		paths = append(paths, canonicalExistingPath(filepath.Join(root, rel)))
+		addIfMatch(filepath.Join(root, rel), relSlash)
 		return nil
 	})
-	sort.Strings(paths)
-	var sources []types.MetaSource
-	var uris []string
-	seen := map[string]bool{}
-	for _, p := range paths {
-		uri := source.FileURI(p)
-		if seen[uri] {
+	// Open-buffer overlays can provide configured meta files that are new or
+	// no longer present on disk.
+	overlayPaths := make([]string, 0, len(overlays))
+	for p := range overlays {
+		overlayPaths = append(overlayPaths, p)
+	}
+	sort.Strings(overlayPaths)
+	for _, p := range overlayPaths {
+		rel, err := filepath.Rel(root, p)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
+		relSlash := filepath.ToSlash(rel)
+		hidden := false
+		for _, part := range strings.Split(relSlash, "/") {
+			if strings.HasPrefix(part, ".") {
+				hidden = true
+				break
+			}
+		}
+		if hidden {
+			continue
+		}
+		addIfMatch(p, relSlash)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func isBinaryCartPath(p string) bool {
+	lower := strings.ToLower(p)
+	return strings.HasSuffix(lower, ".p8.png") || strings.HasSuffix(lower, ".p8.rom")
+}
+
+// discoverMetaFiles retains the previous helper shape for tests/callers that
+// need sources and URIs directly.
+func discoverMetaFiles(folder FolderState, res *workspaceResolver) ([]types.MetaSource, []string) {
+	paths := discoverMetaPaths(folder, res.overlays)
+	var sources []types.MetaSource
+	var uris []string
+	for _, p := range paths {
+		uri := source.FileURI(p)
 		data, err := res.ReadFile(p)
 		if err != nil {
 			continue
 		}
-		seen[uri] = true
 		uris = append(uris, uri)
 		sources = append(sources, types.MetaSource{URI: uri, Source: append([]byte(nil), data...)})
 	}
@@ -782,6 +858,9 @@ func (s *Snapshot) OriginText(uri string) ([]byte, bool) {
 	curi := NormalizeURI(uri)
 	if doc, ok := s.Documents[curi]; ok {
 		return append([]byte(nil), doc.Text...), true
+	}
+	if src, ok := s.MetaSources[curi]; ok {
+		return append([]byte(nil), src...), true
 	}
 	// Prefer the exact bytes used to build this snapshot before falling back
 	// to disk, so spans and text never come from different snapshots.
@@ -847,8 +926,15 @@ func (s *Snapshot) PublishTargets() []PublishTarget {
 	}
 	// Meta-file diagnostics are published on the meta document even when it
 	// is not open so malformed annotations/conflicts are discoverable.
-	metaURIs := make([]string, 0, len(s.MetaDiagnostics))
+	metaSet := map[string]bool{}
 	for uri := range s.MetaDiagnostics {
+		metaSet[uri] = true
+	}
+	for uri := range s.MetaFiles {
+		metaSet[uri] = true
+	}
+	metaURIs := make([]string, 0, len(metaSet))
+	for uri := range metaSet {
 		metaURIs = append(metaURIs, uri)
 	}
 	sort.Strings(metaURIs)

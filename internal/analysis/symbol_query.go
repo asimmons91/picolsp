@@ -1013,6 +1013,12 @@ func (idx *SymbolIndex) hoverAt(flatOffset int) *HoverResult {
 		return result
 	}
 	if ref != nil && ref.Builtin != nil {
+		if info != nil && (info.DeclURI != "" || info.GlobalDef != nil && info.GlobalDef.Layer > 0) && !info.Builtin {
+			if md := idx.Unit.typeInfoHoverMarkdown(info, idx.docBlockMarkdown); md != "" {
+				result.Markdown = md
+				return result
+			}
+		}
 		result.Markdown = catalog.Default().HoverMarkdown(ref.Builtin)
 		if result.Markdown == "" {
 			return nil
@@ -1535,41 +1541,47 @@ func (idx *SymbolIndex) signatureHelpAt(flatOffset int, afterFinalNewline bool) 
 	}
 	entry, methodName := idx.resolveCallTarget(tokens, frame.openIdx)
 	_ = methodName
-	// Count top-level commas in this call's active argument list.
-	depth := 0
-	commas := 0
-	anyArgToken := false
-	for i := frame.openIdx + 1; i < len(tokens); i++ {
-		tok := tokens[i]
-		if tok.Kind.IsTrivia() {
-			continue
-		}
-		if tok.Span.Start >= flatOffset {
-			break
-		}
-		if tok.Span.Start == openTok.Span.Start {
-			continue
-		}
-		anyArgToken = true
-		if tok.Kind == lexer.TokenOperator {
-			switch tok.Text {
-			case "(", "[", "{":
-				depth++
-			case ")", "]", "}":
-				if depth > 0 {
-					depth--
-				}
-			case ",":
-				if depth == 0 {
-					commas++
+	// Table-call sugar is always exactly one argument at the value position;
+	// do not count commas inside the table constructor as separate arguments.
+	activeParam := 0
+	argCount := 1
+	if frame.kind != '{' {
+		// Count top-level commas in this call's active argument list.
+		depth := 0
+		commas := 0
+		anyArgToken := false
+		for i := frame.openIdx + 1; i < len(tokens); i++ {
+			tok := tokens[i]
+			if tok.Kind.IsTrivia() {
+				continue
+			}
+			if tok.Span.Start >= flatOffset {
+				break
+			}
+			if tok.Span.Start == openTok.Span.Start {
+				continue
+			}
+			anyArgToken = true
+			if tok.Kind == lexer.TokenOperator {
+				switch tok.Text {
+				case "(", "[", "{":
+					depth++
+				case ")", "]", "}":
+					if depth > 0 {
+						depth--
+					}
+				case ",":
+					if depth == 0 {
+						commas++
+					}
 				}
 			}
 		}
-	}
-	activeParam := commas
-	argCount := 0
-	if anyArgToken {
-		argCount = activeParam + 1
+		activeParam = commas
+		argCount = 0
+		if anyArgToken {
+			argCount = activeParam + 1
+		}
 	}
 	if entry == nil || len(entry.Signatures) == 0 {
 		prev := prevSigTokenIdx(tokens, openTok.Span.Start)
@@ -1743,6 +1755,9 @@ func (idx *SymbolIndex) resolveCallTarget(tokens []lexer.Token, openIdx int) (*c
 		return nil, ""
 	}
 	if _, ok := idx.Globals[pt.Text]; ok {
+		return nil, ""
+	}
+	if idx.Unit != nil && idx.Unit.TypeEnv != nil && idx.Unit.TypeEnv.LookupUserGlobal(pt.Text) != nil {
 		return nil, ""
 	}
 	e := catalog.Default().Lookup(pt.Text)
