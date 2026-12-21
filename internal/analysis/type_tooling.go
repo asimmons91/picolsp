@@ -586,7 +586,7 @@ func (idx *SymbolIndex) userSignatureHelpAtToken(tokens []lexer.Token, tokIdx in
 		tokensJoinedByTrivia(tokens, before, tokIdx) {
 		hideSelf = true
 	}
-	if before >= 0 && tokens[before].Kind == lexer.TokenKeyword && tokens[before].Text == "function" {
+	if isFunctionDeclarationNameToken(tokens, tokIdx) {
 		return nil
 	}
 	info := idx.Unit.TypeInfo.TypeAt(tok.Span.Start)
@@ -651,6 +651,11 @@ func (idx *SymbolIndex) receiverHasExplicitAny(tokens []lexer.Token, triggerPos 
 	if bind != nil {
 		annot := strings.TrimSpace(bind.TypeAnnotation)
 		if annot != "" && (strings.Contains(annot, "any") || strings.Contains(annot, "unknown")) {
+			return true
+		}
+	}
+	if idx.Unit.TypeInfo != nil {
+		if info := idx.Unit.TypeInfo.TypeAt(baseTok.Span.Start); info != nil && info.Type != nil && info.Type.IsAnyLike() {
 			return true
 		}
 	}

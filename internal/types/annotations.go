@@ -280,6 +280,18 @@ func ScanDocBlocks(tree *parser.Tree) (attached map[int]*luacats.DocBlock, all [
 			i++
 			continue
 		}
+		if !docCommentStartsLine(tokens, i) {
+			// A trailing doc comment on a code line is not attached to the next
+			// declaration, but standalone directives such as disable-line still
+			// apply to its own line.
+			lines := []luacats.DocLine{luacats.NewDocLine(tok.Text, tok.Span.Start)}
+			doc := luacats.ParseDocLines(lines, tok.Span)
+			info := ParseDocInfo(doc, false)
+			all = append(all, doc)
+			allInfos = append(allInfos, info)
+			i++
+			continue
+		}
 		lines := []luacats.DocLine{luacats.NewDocLine(tok.Text, tok.Span.Start)}
 		lastIdx := i
 		for {
@@ -324,6 +336,20 @@ func ScanDocBlocks(tree *parser.Tree) (attached map[int]*luacats.DocBlock, all [
 		i = lastIdx + 1
 	}
 	return
+}
+
+func docCommentStartsLine(tokens []lexer.Token, i int) bool {
+	for j := i - 1; j >= 0; j-- {
+		switch tokens[j].Kind {
+		case lexer.TokenWhitespace:
+			continue
+		case lexer.TokenNewline:
+			return true
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // DocForNode returns the (already parsed) DocInfo attached to n's first token.

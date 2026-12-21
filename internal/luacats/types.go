@@ -188,10 +188,13 @@ type typeTok struct {
 }
 
 type typeParser struct {
-	src  string
-	toks []typeTok
-	pos  int
+	src   string
+	toks  []typeTok
+	pos   int
+	depth int
 }
+
+const maxTypeNesting = 256
 
 func newTypeParser(src string) (*typeParser, error) {
 	toks, err := lexType(src)
@@ -356,6 +359,11 @@ func (p *typeParser) makeExpr(kind TypeKind, start int, child *TypeExpr, extra .
 }
 
 func (p *typeParser) parseUnion() (*TypeExpr, error) {
+	p.depth++
+	defer func() { p.depth-- }()
+	if p.depth > maxTypeNesting {
+		return nil, fmt.Errorf("type expression nesting too deep")
+	}
 	start := p.cur().start
 	first, err := p.parsePostfix()
 	if err != nil {

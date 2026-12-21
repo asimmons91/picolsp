@@ -1,6 +1,7 @@
 package types
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -727,13 +728,10 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 			// Parent.
 			if d.class.Parent != "" {
 				parent, ok := env.Classes[d.class.Parent]
-				if !ok {
-					if isPrimitiveName(d.class.Parent) {
-						// string etc. are primitive classes; leave parent nil.
-					} else {
-						unresolved = append(unresolved, d.class.Parent)
-					}
-				} else if cd.ParentName == "" {
+				if !ok && !isPrimitiveName(d.class.Parent) {
+					unresolved = append(unresolved, d.class.Parent)
+				}
+				if cd.ParentName == "" {
 					cd.ParentName = d.class.Parent
 					cd.Parent = parent
 				} else if cd.ParentName != d.class.Parent {
@@ -918,39 +916,118 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 					sig := BuildSignature(docInfo, fnParams, env, stmt.Span, c.ms.URI, func(code, msg string, span source.Span) {
 						malformed(c.ms.URI, msg, span)
 					})
-					isMethod := lastSep == ":"
-					var ownerClass *ClassDef
-					var ownerTable *Type
-					if cd := env.Classes[baseName]; cd != nil {
-						ownerClass = cd
-					} else if gd := env.Globals[baseName]; gd != nil && gd.Type != nil {
-						if gd.Type.Kind == KindClass {
-							ownerClass = gd.Type.Class
-						} else if gd.Type.Kind == KindTable && gd.Type.Shape != nil {
-							ownerTable = gd.Type
-						}
+					sig.Deprecated = docInfo != nil && docInfo.Deprecated
+					if docInfo != nil && docInfo.Deprecated {
+						sig.DeprecatedText = docInfo.DeprecatedText
 					}
-					if ownerClass == nil && ownerTable == nil {
+					isMethod := lastSep == ":"
+					var ownerType *Type
+					if cd := env.Classes[baseName]; cd != nil {
+						ownerType = NamedClass(cd)
+					} else if gd := env.Globals[baseName]; gd != nil && gd.Type != nil {
+						ownerType = gd.Type
+					}
+					if ownerType == nil || ownerType.IsAnyLike() || ownerType.Dynamic {
 						continue
 					}
-					selfType := NamedClass(ownerClass)
-					if ownerClass == nil {
-						selfType = ownerTable
+					nameSpan := lastFuncNameSpan(tree, stmt)
+					addField := func(container *Type, seg string, ftype *Type) bool {
+						container = expandForOp(container)
+						switch container.Kind {
+						case KindClass:
+							if container.Class == nil {
+								return false
+							}
+							cd := container.Class
+							if existing := cd.Fields[seg]; existing != nil {
+								if existing.Type == nil || existing.Type.IsAnyLike() || existing.Type.Kind == KindUnknown {
+									existing.Type = ftype
+								}
+								return true
+							}
+							cd.Fields[seg] = &Field{Name: seg, Type: ftype, Origin: nameSpan, OriginURI: c.ms.URI}
+							cd.FieldOrder = append(cd.FieldOrder, seg)
+							return true
+						case KindTable:
+							if container.Shape == nil {
+								return false
+							}
+							if existing := container.Shape.Fields[seg]; existing != nil {
+								if existing.Type == nil || existing.Type.IsAnyLike() || existing.Type.Kind == KindUnknown {
+									existing.Type = ftype
+								}
+								return true
+							}
+							container.Shape.Fields[seg] = &Field{Name: seg, Type: ftype, Origin: nameSpan, OriginURI: c.ms.URI}
+							container.Shape.FieldOrder = append(container.Shape.FieldOrder, seg)
+							return true
+						}
+						return false
+					}
+					validChain := true
+					for _, seg := range names[1 : len(names)-1] {
+						container := expandForOp(ownerType)
+						var child *Type
+						switch container.Kind {
+						case KindClass:
+							if container.Class == nil {
+								validChain = false
+							} else if f := container.Class.Fields[seg]; f != nil {
+								child = f.Type
+							}
+						case KindTable:
+							if container.Shape == nil {
+								validChain = false
+							} else if f := container.Shape.Fields[seg]; f != nil {
+								child = f.Type
+							}
+						default:
+							validChain = false
+						}
+						if !validChain {
+							break
+						}
+						if child == nil {
+							child = NewShape(true)
+							if !addField(ownerType, seg, child) {
+								validChain = false
+								break
+							}
+						}
+						ownerType = child
+					}
+					if !validChain {
+						continue
 					}
 					if isMethod {
-						prependImplicitSelf(sig, selfType)
+						prependImplicitSelf(sig, ownerType)
 					}
 					fnType := &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sigWithOverloads(sig)}}
-					nameSpan := lastFuncNameSpan(tree, stmt)
 					field := &Field{
 						Name: fieldName, Type: fnType, Origin: nameSpan, OriginURI: c.ms.URI,
 						Method: isMethod, Doc: docSummary(docInfo),
 						Deprecated: sig.Deprecated, DeprecatedText: sig.DeprecatedText,
 					}
-					mergeMemberField := func(existing *Field, ownerKind string) {
+					container := expandForOp(ownerType)
+					var existing *Field
+					ownerKind := "table"
+					if container.Kind == KindClass && container.Class != nil {
+						ownerKind = "class"
+						existing = container.Class.Fields[fieldName]
 						if existing == nil {
-							return
+							container.Class.Fields[fieldName] = field
+							container.Class.FieldOrder = append(container.Class.FieldOrder, fieldName)
 						}
+					} else if container.Kind == KindTable && container.Shape != nil {
+						existing = container.Shape.Fields[fieldName]
+						if existing == nil {
+							container.Shape.Fields[fieldName] = field
+							container.Shape.FieldOrder = append(container.Shape.FieldOrder, fieldName)
+						}
+					} else {
+						continue
+					}
+					if existing != nil {
 						if TypeKey(existing.Type) != TypeKey(field.Type) || existing.Method != field.Method {
 							rel := []Related{}
 							if existing.OriginURI != "" || existing.Origin.Start != existing.Origin.End {
@@ -958,29 +1035,12 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 							}
 							diags = append(diags, Diagnostic{
 								Code:    "type-declaration-conflict",
-								Message: "Conflicting declaration of member '" + fieldName + "' on " + ownerKind + " '" + baseName + "': " + existing.Type.String() + " vs " + field.Type.String(),
+								Message: "Conflicting declaration of member '" + fieldName + "' on " + ownerKind + " '" + strings.Join(names[:len(names)-1], ".") + "': " + existing.Type.String() + " vs " + field.Type.String(),
 								Span:    nameSpan, URI: c.ms.URI, Related: rel,
 							})
 							*existing = *field
-							return
-						}
-						if existing.Doc == "" {
+						} else if existing.Doc == "" {
 							existing.Doc = field.Doc
-						}
-					}
-					if ownerClass != nil {
-						if existing := ownerClass.Fields[fieldName]; existing != nil {
-							mergeMemberField(existing, "class")
-						} else {
-							ownerClass.Fields[fieldName] = field
-							ownerClass.FieldOrder = append(ownerClass.FieldOrder, fieldName)
-						}
-					} else if ownerTable != nil {
-						if existing := ownerTable.Shape.Fields[fieldName]; existing != nil {
-							mergeMemberField(existing, "table")
-						} else {
-							ownerTable.Shape.Fields[fieldName] = field
-							ownerTable.Shape.FieldOrder = append(ownerTable.Shape.FieldOrder, fieldName)
 						}
 					}
 					continue
@@ -1034,6 +1094,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 					}
 					var typ *Type
 					var unresolved []string
+					var fnSig *Signature
 					if docInfo != nil && docInfo.HasType {
 						typ, unresolved = resolveTypeExprDiag(docInfo.TypeExpr, env, nil)
 					} else if docInfo != nil && len(docInfo.Classes) > 0 {
@@ -1076,8 +1137,20 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 							typ = enumTableShape(ed)
 						}
 					} else if i < len(rhs) && rhs[i] != nil {
-						// Simple literal/table constant inference for meta stubs.
-						typ = inferConstantExpr(tree, rhs[i], env)
+						if rhs[i].Kind == parser.NodeFunctionExpr {
+							paramsNode := functionExprParamsNode(rhs[i])
+							fnSig = BuildSignature(docInfo, fnParamsFromNode(tree, paramsNode), env, rhs[i].Span, c.ms.URI, func(code, msg string, span source.Span) {
+								malformed(c.ms.URI, msg, span)
+							})
+							fnSig.Deprecated = docInfo != nil && docInfo.Deprecated
+							if docInfo != nil && docInfo.Deprecated {
+								fnSig.DeprecatedText = docInfo.DeprecatedText
+							}
+							typ = &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sigWithOverloads(fnSig)}}
+						} else {
+							// Simple literal/table constant inference for meta stubs.
+							typ = inferConstantExpr(tree, rhs[i], env)
+						}
 					}
 					if typ == nil {
 						if docInfo != nil && (docInfo.Doc != nil || (docInfo.Doc != nil && docInfo.Doc.Summary() != "")) {
@@ -1092,6 +1165,10 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 					gd := &GlobalDef{
 						Name: nameInfo.name, Kind: "variable", Type: typ,
 						Origin: nameInfo.span, OriginURI: c.ms.URI, Layer: LayerMeta,
+					}
+					if fnSig != nil {
+						gd.Kind = "function"
+						gd.Signature = fnSig
 					}
 					if docInfo != nil {
 						gd.Doc = docInfo.Doc
@@ -1144,6 +1221,17 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 		}
 		diags = filtered
 	}
+	deduped := diags[:0]
+	seenDiag := map[string]bool{}
+	for _, d := range diags {
+		key := d.URI + "\x00" + d.Code + "\x00" + d.Message + "\x00" + fmt.Sprintf("%d:%d", d.Span.Start, d.Span.End)
+		if seenDiag[key] {
+			continue
+		}
+		seenDiag[key] = true
+		deduped = append(deduped, d)
+	}
+	diags = deduped
 	return env, diags
 }
 
@@ -1368,12 +1456,14 @@ func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Ty
 			continue
 		}
 		var key string
+		gotKey := false
 		var valNode *parser.Node
 		if len(field.Parts) >= 3 && field.Parts[0].Token >= 0 && field.Parts[1].Token >= 0 {
 			t0 := tree.Tokens[field.Parts[0].Token]
 			t1 := tree.Tokens[field.Parts[1].Token]
 			if t0.Kind == lexer.TokenIdentifier && t1.Kind == lexer.TokenOperator && t1.Text == "=" {
 				key = t0.Text
+				gotKey = true
 				for _, part := range field.Parts[2:] {
 					if part.Node != nil {
 						valNode = part.Node
@@ -1382,23 +1472,27 @@ func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Ty
 				}
 			}
 		}
-		if key == "" {
+		if !gotKey {
 			// [ "key" ] = value
 			for _, part := range field.Parts {
-				if part.Node != nil {
-					if valNode == nil && (part.Node.Kind == parser.NodeStringExpr || part.Node.Kind == parser.NodeLongStringExpr) {
-						if idx := FirstTokenIdx(tree, part.Node); idx >= 0 {
-							if s, ok := DecodeStringLiteral(tree.Tokens[idx].Text); ok {
-								key = s
-							}
+				if part.Node == nil {
+					continue
+				}
+				if !gotKey && (part.Node.Kind == parser.NodeStringExpr || part.Node.Kind == parser.NodeLongStringExpr) {
+					if idx := FirstTokenIdx(tree, part.Node); idx >= 0 {
+						if decoded, ok := DecodeStringLiteral(tree.Tokens[idx].Text); ok {
+							key = decoded
+							gotKey = true
+							continue
 						}
-						continue
 					}
+				}
+				if valNode == nil {
 					valNode = part.Node
 				}
 			}
 		}
-		if key == "" || valNode == nil {
+		if !gotKey || valNode == nil {
 			continue
 		}
 		if lit := literalNodeType(tree, valNode); lit != nil {
@@ -1413,6 +1507,28 @@ func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Ty
 
 func literalNodeType(tree *parser.Tree, n *parser.Node) *Type {
 	if n == nil {
+		return nil
+	}
+	switch n.Kind {
+	case parser.NodeUnaryExpr:
+		var op string
+		var operand *parser.Node
+		for _, part := range n.Parts {
+			if part.Node != nil {
+				operand = part.Node
+			} else if part.Token >= 0 {
+				op = tree.Tokens[part.Token].Text
+			}
+		}
+		if op == "-" && operand != nil && operand.Kind == parser.NodeNumberExpr {
+			toks := operand.Tokens()
+			if len(toks) > 0 {
+				raw := "-" + tree.Tokens[toks[0]].Text
+				if norm, ok := ParseNumberNormalized(raw); ok {
+					return LiteralNumber(raw, norm)
+				}
+			}
+		}
 		return nil
 	}
 	toks := n.Tokens()
@@ -1436,6 +1552,18 @@ func literalNodeType(tree *parser.Tree, n *parser.Node) *Type {
 		return LiteralBool(true)
 	case parser.NodeFalseExpr:
 		return LiteralBool(false)
+	}
+	return nil
+}
+
+func functionExprParamsNode(expr *parser.Node) *parser.Node {
+	if expr == nil {
+		return nil
+	}
+	for _, part := range expr.Parts {
+		if part.Node != nil && part.Node.Kind == parser.NodeFunctionParams {
+			return part.Node
+		}
 	}
 	return nil
 }

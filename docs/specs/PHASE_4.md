@@ -50,8 +50,8 @@ API catalog typing needs (`API-*`).
 | `internal/lsp` | No new LSP capabilities required; existing hover/completion/signature/publishDiagnostics/`picolsp check` responses become type-aware |
 
 No LSP types in `luacats`/`types`/`analysis`. All analysis remains pure over
-immutable unit snapshots; snapshots record content/config/meta hashes and
-rebuild affected contexts on change.
+immutable unit snapshots; unit snapshots record origin content hashes and
+rebuild affected contexts on config/meta/source changes.
 
 ## 3. Annotation syntax, attachment, and directives
 
@@ -138,8 +138,9 @@ preserved comments and silently ignored.
 - **Attachment:** the contiguous block of `---` line comments immediately
   preceding a declaration/statement line attaches to it (no blank line, no
   non-`---` comment between block and target). Plain `--- text` lines are
-  prose; `---@tag` lines are tags; multiple tags order-independent except
-  `@return`/`@param` (positional when names absent). `--` non-doc comments
+  prose; `---@tag` lines are tags; `@return` positions are ordered and
+  `@param` annotations match by parameter name (no positional fallback);
+  other tags are order-independent. `--` non-doc comments
   never attach and break a block. A standalone `---@diagnostic` or `@cast`
   line applies by position even when adjacent to a block (if inserted directly
   above a declaration it becomes the last line of its contiguous block and is
@@ -190,10 +191,10 @@ preserved comments and silently ignored.
   `local function f` sees itself).
 - Annotated functions are checked against their annotations; inferred return
   types from returned expressions (union per return position; missing position
-  `nil`; vararg returns `any` unless catalog/meta metadata refines). Recursive
-  unannotated function: uses of its return in its own body degrade to `any`
-  until inference completes (no fixpoint iteration); annotated recursion is
-  fully checked.
+  `nil`; vararg returns `any` unless catalog/meta metadata refines). A bounded
+  isolated prepass iterates unannotated global return inference so transitive
+  forward chains resolve. Recursive unannotated function: uses of its return
+  while unresolved degrade to `any`; annotated recursion is fully checked.
 - Unannotated parameters are `any`; no call-site parameter inference.
 - Table literals infer open records (literal field types widened per §4.3);
   static field additions open the shape; dynamic key writes (`t[k]`, `rawset`)
@@ -284,8 +285,8 @@ preserved comments and silently ignored.
 - **Methods/`self`:** `function T:m(...)` in a known class/table context gives
   implicit `self: T`; colon calls check receiver type against `self` (mismatch
   → `param-type-mismatch` anchored at the method-name token, message
-  `Argument 1 (self) ...`); catalog string methods type on `string`; dot calls
-  do not bind self. Methods declared via `@field m fun(self: T, ...): ...`
+  `Argument 1 (self) ...`); PICO-8 strings have no methods (`API-001`); dot
+  calls do not bind self. Methods declared via `@field m fun(self: T, ...): ...`
   supported.
 - **Multiple assignment/returns:** positional matching; missing positions
   `nil`; extra values allowed/ignored for assignment targets (Lua semantics;
@@ -462,18 +463,17 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
 - **Completion:** type-aware member completion:
   - receiver resolved via Phase 4 type inference for variables/expressions
     (annotations + inference + class fields/methods + metatable `__index`
-    fields + string methods; indexer entries are not offered as named
-    completion items);
+    fields; indexer entries are not offered as named completion items);
   - member candidates: class declared fields/methods (and inherited/parent
-    fields), open inferred table known fields, string methods for string
-    receivers, dynamic/open/any receivers yield no member suggestions
+    fields), open inferred table known fields, no string methods for string
+    receivers (`API-001`), dynamic/open/any receivers yield no member suggestions
     (avoid noise); union receivers offer fields present in any known member
     (field type union/nil); names deduped; ranking Phase 3 rules; details
     include typed signatures/types;
   - value-position candidates remain Phase 3 plus meta-defined symbols;
     docs/details updated with resolved types; type-only names not offered in
     value position.
-- **Signature help:** API + catalog string methods + user functions/methods
+- **Signature help:** API + user functions/methods
   with parameter names/types from annotations/inference (unannotated params
   display their names with `any` type omitted or shown as `any`; use
   syntactic names); active signature chosen by overload applicability using
@@ -571,9 +571,8 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
     `__unm`, `__concat`, `__len`, `__eq`/`__lt`/`__le`, `__call`, `__index`
     table/function, `__newindex`, `__and`/`__or`/`__xor`,
     `__shl`/`__shr`/`__lshr`/`__rotl`/`__rotr`) and `META-002` unsupported
-    z8lua-style bitwise names (`__band`/`__bnot` directly probed;
-    `__bor`/`__bxor` are not consulted by the bitwise metamethod table) plus no
-    unary-bnot metamethod; backed by
+    z8lua-style bitwise names (`__band`, `__bor`, `__bxor`, and `__bnot` all
+    directly probed) plus no unary-bnot metamethod; backed by
     `testdata/probes/{meta-metamethods,meta-bitwise-unsupported,
     meta-bor-unsupported,meta-bxor-unsupported,meta-bnot-unsupported}/`.
   - Diagnostic spellings/default severities/message templates (§4.5),

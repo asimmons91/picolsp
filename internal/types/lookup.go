@@ -135,6 +135,11 @@ func lookupMember(t *Type, name string, allowIndexer bool, seen map[*Type]bool) 
 			return mem, st
 		}
 		return Member{Name: name, Type: Any()}, LookupMissing
+	case KindLiteral:
+		if t.LitKind == LitString {
+			return Member{Name: name, Type: Unknown()}, LookupUnknown
+		}
+		return Member{}, LookupNotIndexable
 	case KindNil, KindBoolean, KindNumber, KindFunction, KindThread:
 		return Member{}, LookupNotIndexable
 	}
@@ -233,7 +238,7 @@ func classFieldWithSubs(t *Type, f *Field) *Field {
 		return f
 	}
 	cp := *f
-	cp.Type = substituteType(f.Type, classGenericSubs(t.Class, t.TypeArgs), map[*Type]bool{})
+	cp.Type = substituteTypeParams(f.Type, classGenericParamSubs(t.Class, t.TypeArgs), map[*Type]bool{})
 	return &cp
 }
 
@@ -289,16 +294,27 @@ func lookupIndex(t *Type, key *Type, keyName string, static bool, seen map[*Type
 	if t.Kind == KindUnion {
 		var vals []*Type
 		known := false
+		sawMissing := false
 		for _, m := range t.Members {
 			mem, st, vt := lookupIndex(m, key, keyName, static, seen)
-			if st == LookupFound || st == LookupUnknown {
+			switch st {
+			case LookupFound, LookupUnknown:
 				known = true
 				vals = append(vals, vt)
 				_ = mem
+			case LookupMissing:
+				sawMissing = true
 			}
 		}
 		if known {
-			return Member{Name: keyName, Type: Union(vals...)}, LookupFound, Union(vals...)
+			mt := Union(vals...)
+			if sawMissing {
+				mt = Optional(mt)
+			}
+			return Member{Name: keyName, Type: mt}, LookupFound, mt
+		}
+		if sawMissing && static {
+			return Member{Name: keyName, Type: Any()}, LookupMissing, Any()
 		}
 		return Member{}, LookupUnknown, Any()
 	}

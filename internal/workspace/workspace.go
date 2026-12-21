@@ -262,11 +262,31 @@ type workspaceResolver struct {
 	reads     map[string][]byte
 }
 
+func metaPathIdentityKeys(path string) []string {
+	var keys []string
+	add := func(p string) {
+		if p == "" {
+			return
+		}
+		keys = append(keys, canonicalFolderPath(p), canonicalExistingPath(p))
+	}
+	add(path)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		add(resolved)
+	}
+	return keys
+}
+
 func (r *workspaceResolver) IsMetaPath(path string) bool {
 	if r == nil || len(r.metaPaths) == 0 {
 		return false
 	}
-	return r.metaPaths[canonicalFolderPath(path)]
+	for _, k := range metaPathIdentityKeys(path) {
+		if r.metaPaths[k] {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *workspaceResolver) resolvePath(path string) string {
@@ -496,7 +516,9 @@ func buildSnapshot(st managerState) *Snapshot {
 			snap.MetaFiles[u] = true
 			snap.MetaSources[u] = append([]byte(nil), sources[i].Source...)
 			if p, ok := source.URIToPath(u); ok {
-				res.metaPaths[canonicalFolderPath(p)] = true
+				for _, k := range metaPathIdentityKeys(p) {
+					res.metaPaths[k] = true
+				}
 			}
 		}
 		converted := analysis.ConvertMetaDiagnostics(folder.Config, rawDiags)
@@ -775,14 +797,22 @@ func discoverMetaPaths(folder FolderState, overlays map[string]Document) []strin
 			continue
 		}
 		relSlash := filepath.ToSlash(rel)
-		hidden := false
-		for _, part := range strings.Split(relSlash, "/") {
-			if strings.HasPrefix(part, ".") {
-				hidden = true
+		parts := strings.Split(relSlash, "/")
+		skipOverlay := false
+		for i := 0; i < len(parts); i++ {
+			if strings.HasPrefix(parts[i], ".") {
+				skipOverlay = true
 				break
 			}
+			if i < len(parts)-1 {
+				dirRel := strings.Join(parts[:i+1], "/")
+				if config.MatchAny(folder.Config.Workspace.Exclude, dirRel) {
+					skipOverlay = true
+					break
+				}
+			}
 		}
-		if hidden {
+		if skipOverlay {
 			continue
 		}
 		addIfMatch(p, relSlash)

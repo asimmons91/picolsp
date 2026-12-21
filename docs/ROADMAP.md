@@ -698,7 +698,8 @@ powering type-aware completion/hover/signature help and user meta definitions.
   (positional multiple returns; parenthesized calls truncate to one value;
   varargs `any` unless catalog/meta metadata refines them). Annotated
   recursion is checked against annotations; unannotated recursion falls back
-  to `any` (no fixpoint heroics). Multiple assignment/returns match
+  to `any` while unresolved (bounded isolated prepass handles forward chains).
+  Multiple assignment/returns match
   positionally, missing positions become `nil`, extras follow Lua semantics.
   Unions distribute over operations; narrowing is limited to cheap local
   cases (truthiness removing `nil`/`false`, `== nil`/`~= nil` tests on

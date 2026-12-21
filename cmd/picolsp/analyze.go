@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -118,11 +119,35 @@ type cliResolver struct {
 	metaPaths map[string]bool
 }
 
+func cliPathIdentityKeys(path string) []string {
+	var keys []string
+	add := func(p string) {
+		if p == "" {
+			return
+		}
+		k := canonicalCLIPath(p)
+		keys = append(keys, k)
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+			keys = append(keys, strings.ToLower(k))
+		}
+	}
+	add(path)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		add(resolved)
+	}
+	return keys
+}
+
 func (r cliResolver) IsMetaPath(path string) bool {
 	if len(r.metaPaths) == 0 {
 		return false
 	}
-	return r.metaPaths[canonicalCLIPath(path)]
+	for _, k := range cliPathIdentityKeys(path) {
+		if r.metaPaths[k] {
+			return true
+		}
+	}
+	return false
 }
 
 func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
@@ -144,7 +169,9 @@ func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliCo
 		if len(ctx.metaPaths) > 0 {
 			metaSet := make(map[string]bool, len(ctx.metaPaths))
 			for _, p := range ctx.metaPaths {
-				metaSet[canonicalCLIPath(p)] = true
+				for _, k := range cliPathIdentityKeys(p) {
+					metaSet[k] = true
+				}
 			}
 			resolver = cliResolver{metaPaths: metaSet}
 		}

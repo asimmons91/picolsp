@@ -154,3 +154,14 @@ func TestRound2MalformedAnnotationsAndStringDelimiters(t *testing.T) {
 		}
 	}
 }
+
+func TestRound3TypeNestingDepthGuard(t *testing.T) {
+	deep := strings.Repeat("(", 1000) + "number" + strings.Repeat(")", 1000)
+	if _, err := ParseType(deep); err == nil {
+		t.Fatal("excessive type nesting accepted")
+	}
+	ok := strings.Repeat("(", 20) + "number" + strings.Repeat(")", 20)
+	if _, err := ParseType(ok); err != nil {
+		t.Fatalf("reasonable nested type rejected: %v", err)
+	}
+}

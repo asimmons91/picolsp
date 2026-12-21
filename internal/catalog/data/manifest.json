@@ -353,12 +353,12 @@
         "print(\"hello\", 0, 0, 7)"
       ],
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PRINT",
-      "notes": "Probe API-004 observed two numeric return values in 0.2.7 (4, -14 for print(\"x\", 0, -20)); the documented primary return is the rightmost x position. print accepts non-string values and coerces them with tostr; catalog parameter type is any."
+      "notes": "Probe API-004 observed two numeric return values in 0.2.7 (4, -14 for print(\"x\", 0, -20)); the documented primary return is the rightmost x position. Probe api-print-coercion observed print accepting non-string values and coercing them with tostr; catalog parameter type is any."
     },
     "printh": {
       "category": "system",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PRINTH",
-      "notes": "printh accepts non-string values and coerces them with tostr; catalog parameter type is any."
+      "notes": "Probe api-print-coercion observed printh accepting non-string values and coercing them with tostr; catalog parameter type is any."
     },
     "pset": {
       "category": "graphics",

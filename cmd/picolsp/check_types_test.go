@@ -252,3 +252,79 @@ func TestReviewCLIBrokenMetaAndTokensConfigWarning(t *testing.T) {
 		t.Fatalf("tokens config warning count = %d stderr=%q", strings.Count(stderr.String(), "picolsp:"), stderr.String())
 	}
 }
+
+func TestRound3CLIConfigStopsAtGitRoot(t *testing.T) {
+	outer := t.TempDir()
+	writeCLIFile(t, filepath.Join(outer, ".picolsp.json"), `{"diagnostics":{"severities":{"assign-type-mismatch":"off"}}}`)
+	repo := filepath.Join(outer, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cart := filepath.Join(repo, "sub", "main.p8")
+	writeCLIFile(t, cart, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nlocal x = 1\nx = \"bad\"\n")
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"check", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 || !strings.Contains(stdout.String(), "assign-type-mismatch") {
+		t.Fatalf("CLI config search escaped git root: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	// Repo-root config is still honored for files below it.
+	writeCLIFile(t, filepath.Join(repo, ".picolsp.json"), `{"diagnostics":{"severities":{"assign-type-mismatch":"off"}}}`)
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"check", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || strings.Contains(stdout.String(), "assign-type-mismatch") {
+		t.Fatalf("repo-root config not applied: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestRound3CLIMetaDiscoveryFiltersAndSymlinkGuard(t *testing.T) {
+	root := t.TempDir()
+	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua","links/*.lua"],"workspace":{"exclude":["vendor"]}}`)
+	writeCLIFile(t, filepath.Join(root, "allowed.meta.lua"), "---@meta\n---@return string\nfunction ok()\nend\n")
+	writeCLIFile(t, filepath.Join(root, "vendor", "stub.meta.lua"), "---@meta\n---@return string\nfunction bad()\nend\n")
+	writeCLIFile(t, filepath.Join(root, ".hidden", "hidden.meta.lua"), "---@meta\n---@return string\nfunction hidden()\nend\n")
+	writeCLIFile(t, filepath.Join(root, "real", "real.lua"), "function helper() return 1 end\n")
+	writeCLIFile(t, filepath.Join(root, "main.p8"), "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na = 1\n")
+	link := filepath.Join(root, "links", "linked.meta.lua")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "real", "real.lua"), link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	ctx := newCLIConfigContext(filepath.Join(root, "main.p8"))
+	joined := strings.Join(ctx.metaPaths, ",")
+	if !strings.Contains(joined, "allowed.meta.lua") || !strings.Contains(joined, "linked.meta.lua") {
+		t.Fatalf("expected meta paths missing: %v", ctx.metaPaths)
+	}
+	if strings.Contains(joined, "vendor") || strings.Contains(joined, ".hidden") {
+		t.Fatalf("excluded/hidden meta path discovered: %v", ctx.metaPaths)
+	}
+	// Vendor stub is excluded from metaFiles, so it is checked as ordinary Lua.
+	var stdout, stderr bytes.Buffer
+	vendorStub := filepath.Join(root, "vendor", "stub.meta.lua")
+	code := runIO([]string{"check", "--json", vendorStub}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 || !strings.Contains(stdout.String(), "return-type-mismatch") {
+		t.Fatalf("excluded vendor meta treated as stub: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	// Allowed configured stub is validated without body checks.
+	stdout.Reset()
+	stderr.Reset()
+	allowed := filepath.Join(root, "allowed.meta.lua")
+	code = runIO([]string{"check", "--json", allowed}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || strings.Contains(stdout.String(), "return-type-mismatch") {
+		t.Fatalf("allowed meta stub body checked: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	// Symlink-shaped include alias to a configured meta target is rejected.
+	cart := filepath.Join(root, "include.p8")
+	writeCLIFile(t, cart, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include real/real.lua\nlocal x = 1\n")
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"check", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 || !strings.Contains(stdout.String(), "include-unsupported") {
+		t.Fatalf("symlink meta include not rejected: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stdout.String(), "function helper") {
+		t.Fatalf("meta body in CLI output: %s", stdout.String())
+	}
+}

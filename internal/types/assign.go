@@ -269,9 +269,9 @@ func allFields(t *Type) map[string]*Field {
 		}
 	case KindClass:
 		if t.Class != nil {
-			subs := map[string]*Type{}
+			var subs map[*TypeParam]*Type
 			if len(t.TypeArgs) > 0 {
-				subs = classGenericSubs(t.Class, t.TypeArgs)
+				subs = classGenericParamSubs(t.Class, t.TypeArgs)
 			}
 			mergeClassFieldsSubs(t.Class, out, map[*ClassDef]bool{}, subs)
 		}
@@ -279,7 +279,7 @@ func allFields(t *Type) map[string]*Field {
 	return out
 }
 
-func mergeClassFieldsSubs(cd *ClassDef, out map[string]*Field, seen map[*ClassDef]bool, subs map[string]*Type) {
+func mergeClassFieldsSubs(cd *ClassDef, out map[string]*Field, seen map[*ClassDef]bool, subs map[*TypeParam]*Type) {
 	if cd == nil || seen[cd] {
 		return
 	}
@@ -290,7 +290,7 @@ func mergeClassFieldsSubs(cd *ClassDef, out map[string]*Field, seen map[*ClassDe
 	for k, f := range cd.Fields {
 		if len(subs) > 0 && f.Type != nil {
 			nf := *f
-			nf.Type = substituteType(f.Type, subs, map[*Type]bool{})
+			nf.Type = substituteTypeParams(f.Type, subs, map[*Type]bool{})
 			out[k] = &nf
 		} else {
 			out[k] = f
@@ -335,6 +335,13 @@ func indexerOfSeen(t *Type, seen map[*ClassDef]bool) *Indexer {
 		}
 		seen[cd] = true
 		if cd.Indexer != nil {
+			if len(t.TypeArgs) > 0 && len(cd.Generics) > 0 {
+				subs := classGenericParamSubs(cd, t.TypeArgs)
+				return &Indexer{
+					Key:   substituteTypeParams(cd.Indexer.Key, subs, map[*Type]bool{}),
+					Value: substituteTypeParams(cd.Indexer.Value, subs, map[*Type]bool{}),
+				}
+			}
 			return cd.Indexer
 		}
 		if cd.Parent != nil {
@@ -347,6 +354,10 @@ func indexerOfSeen(t *Type, seen map[*ClassDef]bool) *Indexer {
 // expandType expands top-level aliases, enums, and type parameters. It keeps
 // original type pointers for display; assignability/operations call it.
 func expandType(t *Type, seen map[*Type]bool) *Type {
+	return expandTypeSeen(t, seen, map[*AliasDef]bool{})
+}
+
+func expandTypeSeen(t *Type, seen map[*Type]bool, aliasSeen map[*AliasDef]bool) *Type {
 	if t == nil || seen[t] {
 		return Any()
 	}
@@ -357,6 +368,11 @@ func expandType(t *Type, seen map[*Type]bool) *Type {
 		if t.Alias == nil || t.Alias.Target == nil {
 			return Any()
 		}
+		if aliasSeen[t.Alias] {
+			return Any()
+		}
+		aliasSeen[t.Alias] = true
+		defer delete(aliasSeen, t.Alias)
 		target := t.Alias.Target
 		if t.Alias.Generics != nil && len(t.TypeArgs) > 0 {
 			subs := map[string]*Type{}
@@ -371,13 +387,13 @@ func expandType(t *Type, seen map[*Type]bool) *Type {
 			}
 			target = substituteType(target, subs, map[*Type]bool{})
 		}
-		return expandType(target, seen)
+		return expandTypeSeen(target, seen, aliasSeen)
 	case KindEnum:
 		if t.Enum == nil {
 			return Any()
 		}
 		if t.Enum.Underlying != nil {
-			return expandType(t.Enum.Underlying, seen)
+			return expandTypeSeen(t.Enum.Underlying, seen, aliasSeen)
 		}
 		var ms []*Type
 		for _, name := range t.Enum.ValueOrder {
@@ -391,11 +407,121 @@ func expandType(t *Type, seen map[*Type]bool) *Type {
 		return Union(ms...)
 	case KindTypeParam:
 		if t.TypeParam != nil && t.TypeParam.Constraint != nil {
-			return expandType(t.TypeParam.Constraint, seen)
+			return expandTypeSeen(t.TypeParam.Constraint, seen, aliasSeen)
 		}
 		return Any()
 	}
 	return t
+}
+
+// substituteTypeParams substitutes only the specific class type-parameter
+// objects in subs, preserving method-level generics that shadow a class name.
+func substituteTypeParams(t *Type, subs map[*TypeParam]*Type, seen map[*Type]bool) *Type {
+	if t == nil || len(subs) == 0 {
+		return t
+	}
+	if seen[t] {
+		return t
+	}
+	seen[t] = true
+	defer delete(seen, t)
+	switch t.Kind {
+	case KindTypeParam:
+		if t.TypeParam != nil {
+			if rep, ok := subs[t.TypeParam]; ok && len(t.TypeArgs) == 0 {
+				return rep
+			}
+		}
+		return t
+	case KindClass, KindAlias, KindEnum:
+		if len(t.TypeArgs) > 0 {
+			cp := *t
+			cp.TypeArgs = nil
+			for _, a := range t.TypeArgs {
+				cp.TypeArgs = append(cp.TypeArgs, substituteTypeParams(a, subs, seen))
+			}
+			cp.Meta = substituteTypeParams(t.Meta, subs, seen)
+			return &cp
+		}
+		if t.Meta != nil {
+			cp := *t
+			cp.Meta = substituteTypeParams(t.Meta, subs, seen)
+			return &cp
+		}
+		return t
+	case KindUnion:
+		ms := make([]*Type, 0, len(t.Members))
+		for _, m := range t.Members {
+			ms = append(ms, substituteTypeParams(m, subs, seen))
+		}
+		return Union(ms...)
+	case KindTable:
+		if t.Shape == nil {
+			return t
+		}
+		cp := *t
+		sh := *t.Shape
+		sh.Fields = make(map[string]*Field, len(t.Shape.Fields))
+		for k, f := range t.Shape.Fields {
+			if f == nil {
+				continue
+			}
+			nf := *f
+			nf.Type = substituteTypeParams(f.Type, subs, seen)
+			sh.Fields[k] = &nf
+		}
+		if t.Shape.Indexer != nil {
+			sh.Indexer = &Indexer{
+				Key:   substituteTypeParams(t.Shape.Indexer.Key, subs, seen),
+				Value: substituteTypeParams(t.Shape.Indexer.Value, subs, seen),
+			}
+		}
+		sh.Elem = substituteTypeParams(t.Shape.Elem, subs, seen)
+		cp.Shape = &sh
+		cp.Meta = substituteTypeParams(t.Meta, subs, seen)
+		return &cp
+	case KindFunction:
+		if t.Func == nil {
+			return t
+		}
+		cp := *t
+		nf := &FunctionType{}
+		for _, sig := range t.Func.Sigs {
+			ns := *sig
+			ns.Params = make([]Param, len(sig.Params))
+			for i, p := range sig.Params {
+				np := p
+				np.Type = substituteTypeParams(p.Type, subs, seen)
+				ns.Params[i] = np
+			}
+			ns.Returns = nil
+			for _, r := range sig.Returns {
+				ns.Returns = append(ns.Returns, substituteTypeParams(r, subs, seen))
+			}
+			nf.Sigs = append(nf.Sigs, &ns)
+		}
+		cp.Func = nf
+		cp.Meta = substituteTypeParams(t.Meta, subs, seen)
+		return &cp
+	}
+	return t
+}
+
+func classGenericParamSubs(cd *ClassDef, args []*Type) map[*TypeParam]*Type {
+	if cd == nil || len(cd.Generics) == 0 {
+		return nil
+	}
+	subs := make(map[*TypeParam]*Type, len(cd.Generics))
+	for i, gp := range cd.Generics {
+		if i < len(args) && args[i] != nil {
+			subs[gp] = args[i]
+		} else if gp.Constraint != nil {
+			subs[gp] = gp.Constraint
+		} else {
+			subs[gp] = Any()
+		}
+	}
+	return subs
 }
 
 func substituteType(t *Type, subs map[string]*Type, seen map[*Type]bool) *Type {

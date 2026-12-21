@@ -593,15 +593,21 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 		if typedReceiver != nil && typedReceiver.Dynamic {
 			return nil
 		}
-		if typedReceiver != nil && typedReceiver.IsAnyLike() && idx.receiverHasExplicitAny(tokens, triggerPos) {
-			return nil
-		}
 		if typedReceiver == nil {
 			typedReceiver = idx.typedReceiverTypeBefore(tokens, triggerPos)
 		}
-		if typedReceiver != nil && !receiverIsOpenInferredTable(typedReceiver) {
-			members, known := types.EnumerateMembers(typedReceiver, idx.Unit.TypeEnv)
-			if known {
+		if typedReceiver != nil {
+			if typedReceiver.IsAnyLike() {
+				if idx.receiverHasExplicitAny(tokens, triggerPos) {
+					return nil
+				}
+				// Dynamic escape on a static table prefix still falls back to
+				// Phase 3 source-order member snapshots.
+			} else if !receiverIsOpenInferredTable(typedReceiver) {
+				members, known := types.EnumerateMembers(typedReceiver, idx.Unit.TypeEnv)
+				if !known {
+					return nil
+				}
 				var typedItems []CompletionItem
 				for _, mem := range members {
 					if !strings.HasPrefix(mem.Name, prefix) {
@@ -985,11 +991,6 @@ func (idx *SymbolIndex) hoverAt(flatOffset int) *HoverResult {
 		var md string
 		if ref.Binding != nil {
 			md = idx.userHoverMarkdownAt(ref.Binding, ref.FlatSpan.Start)
-			if idx.Unit.TypeEnv != nil && ref.Name != "" {
-				if td := idx.Unit.typeDeclMarkdown(idx.Unit.TypeEnv, ref.Name); td != "" {
-					md = strings.TrimSpace(md + "\n\n" + td)
-				}
-			}
 		} else if ref.Builtin != nil {
 			md = catalog.Default().HoverMarkdown(ref.Builtin)
 		} else if len(ref.Decls) > 0 || idx.Unit.TypeEnv != nil {
@@ -1107,6 +1108,11 @@ func (idx *SymbolIndex) userHoverMarkdownAt(bind *Binding, offset int) string {
 	if bind == nil {
 		return ""
 	}
+	if bind.IsType && idx.Unit != nil && idx.Unit.TypeEnv != nil {
+		if extra := idx.Unit.typeDeclMarkdown(idx.Unit.TypeEnv, bind.Name); extra != "" {
+			return extra
+		}
+	}
 	state := bind.functionStateAt(offset)
 	header := bind.DeclSnippet
 	if state != nil {
@@ -1140,12 +1146,6 @@ func (idx *SymbolIndex) userHoverMarkdownAt(bind *Binding, offset int) string {
 	if doc := idx.docBlockMarkdown(bind.Doc); doc != "" {
 		b.WriteString("\n\n")
 		b.WriteString(doc)
-	}
-	if bind.IsType && idx.Unit != nil && idx.Unit.TypeEnv != nil {
-		if extra := idx.Unit.typeDeclMarkdown(idx.Unit.TypeEnv, bind.Name); extra != "" {
-			b.WriteString("\n\n")
-			b.WriteString(extra)
-		}
 	}
 	return b.String()
 }
@@ -1692,10 +1692,9 @@ func isCallParen(tokens []lexer.Token, openIdx int) bool {
 	}
 	pt := tokens[prev]
 	if pt.Kind == lexer.TokenIdentifier {
-		// Exclude function declaration/definition parameter lists.
-		beforeName := prevSigTokenIdx(tokens, pt.Span.Start)
-		if beforeName >= 0 && tokens[beforeName].Kind == lexer.TokenKeyword && tokens[beforeName].Text == "function" &&
-			tokensJoinedByTrivia(tokens, beforeName, prev) {
+		// Exclude function declaration/definition parameter lists, including
+		// dotted/colon method chains (function t:m(...)).
+		if isFunctionDeclarationNameToken(tokens, prev) {
 			return false
 		}
 		return true
@@ -1704,6 +1703,32 @@ func isCallParen(tokens []lexer.Token, openIdx int) bool {
 		return true
 	}
 	return false
+}
+
+func isFunctionDeclarationNameToken(tokens []lexer.Token, tokIdx int) bool {
+	if tokIdx < 0 || tokIdx >= len(tokens) {
+		return false
+	}
+	cur := tokIdx
+	for {
+		prev := prevSigTokenIdx(tokens, tokens[cur].Span.Start)
+		if prev < 0 {
+			return false
+		}
+		pt := tokens[prev]
+		if pt.Kind == lexer.TokenKeyword && pt.Text == "function" {
+			return tokensJoinedByTrivia(tokens, prev, cur)
+		}
+		if pt.Kind == lexer.TokenOperator && (pt.Text == "." || pt.Text == ":") {
+			prev2 := prevSigTokenIdx(tokens, pt.Span.Start)
+			if prev2 < 0 || tokens[prev2].Kind != lexer.TokenIdentifier {
+				return false
+			}
+			cur = prev2
+			continue
+		}
+		return false
+	}
 }
 
 func isCallablePrefixToken(tokens []lexer.Token, idx int) bool {

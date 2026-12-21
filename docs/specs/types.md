@@ -32,8 +32,9 @@ aggregation, and type-aware hover/completion/signature/definition behavior.
   - `@enum` follows LuaLS's enum-table model; catalog pseudo-enums remain
     literal-union aliases (`pico8.*`).
 - **Catalog coercion note:** PICO-8's `print` and `printh` accept any value
-  and coerce via `tostr`; their catalog `str` parameter is `any` to avoid
-  false-positive diagnostics on valid cart patterns such as `print(score)`.
+  and coerce via `tostr` (probe `api-print-coercion`); their catalog `str`
+  parameter is `any` to avoid false-positive diagnostics on valid cart
+  patterns such as `print(score)`.
 
 ## 3. Annotation syntax and attachment
 
@@ -146,8 +147,10 @@ Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
   positions are inferred from returned expressions, unioned per position,
   with missing positions becoming `nil` and literals widened to base types.
   Partial `@return` annotations override annotated positions and allow extra
-  positions to be inferred. Recursive unannotated calls degrade to `any` until
-  inference completes (no fixpoint iteration); annotated recursion is checked.
+  positions to be inferred. A bounded isolated prepass iterates unannotated
+  global return inference to support forward chains (transitive callees);
+  recursive unannotated calls degrade to `any` while unresolved; annotated
+  recursion is checked directly.
 - Unannotated parameters are `any`; no call-site parameter inference.
 - Table literals infer open records with known fields; field literals widen
   unless the expected type is a literal union/enum; static field assignments
@@ -379,7 +382,7 @@ Codes are stable lowercase kebab-case; default severities:
   snapshots. Value-position candidates remain Phase 3 plus meta-defined
   globals (meta overrides same-named builtins); details include resolved
   types/typed signatures; type-only names are never offered as values.
-- **Signature help:** API catalog + future string methods + user/meta
+- **Signature help:** API catalog + user/meta
   functions and methods with parameter names/types from annotations or
   inference (unannotated `any`); active signature uses checker overload
   resolution when available, otherwise arity matching as Phase 3; allows

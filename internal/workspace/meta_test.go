@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -536,4 +537,105 @@ func TestRound2MetaDiagnosticsClearAndConfigSeverity(t *testing.T) {
 	if target == nil || len(target.Diagnostics) != 1 || target.Diagnostics[0].Severity != "information" {
 		t.Fatalf("meta severity override = %+v", target)
 	}
+}
+
+func TestRound3ExcludedDirectoryOverlayMetaNotLoaded(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua"],"workspace":{"exclude":["vendor"]}}`)
+	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1\n"))
+	vendorMeta := filepath.Join(root, "vendor", "stub.meta.lua")
+	vendorURI := source.FileURI(vendorMeta)
+	src := "---@meta\n---@class ExcludedType\n"
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	m.DidOpen(vendorURI, []byte(src), 1, "lua")
+	snap := m.Snapshot()
+	if snap.MetaFiles[vendorURI] {
+		t.Fatalf("excluded-directory overlay meta loaded: %+v", snap.MetaFiles)
+	}
+	for _, f := range snap.Folders {
+		if f.TypeEnv != nil && f.TypeEnv.Classes["ExcludedType"] != nil {
+			t.Fatalf("excluded-directory overlay class leaked into env: %+v", f.TypeEnv.Classes)
+		}
+	}
+}
+
+func TestRound3SymlinkMetaIncludeRejected(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	writeFile(t, filepath.Join(root, "real", "real.lua"), "function helper() return 1 end\n")
+	link := filepath.Join(root, "game.meta.lua")
+	if err := os.Symlink(filepath.Join(root, "real", "real.lua"), link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	cartPath := filepath.Join(root, "main.p8")
+	writeFile(t, cartPath, cartContent("#include real/real.lua\nlocal x = 1\n"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	unit := snap.RootUnits[source.FileURI(cartPath)]
+	if unit == nil {
+		t.Fatal("cart unit missing")
+	}
+	found := false
+	for _, d := range unit.Diagnostics {
+		if d.Code == "include-unsupported" && strings.Contains(d.Message, "meta files") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("symlink meta include not rejected: %+v", unit.Diagnostics)
+	}
+	if strings.Contains(string(unit.Assembled.Text), "function helper") {
+		t.Fatalf("symlink meta body merged into cart: %q", unit.Assembled.Text)
+	}
+}
+
+func TestRound3SharedLuaSeverityAttribution(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	writeFile(t, filepath.Join(sub, ".picolsp.json"), `{"diagnostics":{"severities":{"assign-type-mismatch":"warning"}}}`)
+	sharedPath := filepath.Join(root, "shared.lua")
+	sharedURI := source.FileURI(sharedPath)
+	rootCart := filepath.Join(root, "root.p8")
+	subCart := filepath.Join(sub, "sub.p8")
+	writeFile(t, filepath.Join(root, "root.p8"), cartContent("#include shared.lua\n"))
+	writeFile(t, filepath.Join(sub, "sub.p8"), cartContent("#include ../shared.lua\n"))
+	sharedCode := "local x = 1\nx = \"bad\"\n"
+	writeFile(t, sharedPath, sharedCode)
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}, {Path: sub}})
+	m.DidOpen(sharedURI, []byte(sharedCode), 1, "lua")
+	snap := m.Snapshot()
+	st := targetByURI(snap.PublishTargets(), sharedURI)
+	if st == nil {
+		t.Fatal("shared.lua target missing")
+	}
+	var found bool
+	for _, d := range st.Diagnostics {
+		if d.Code != "assign-type-mismatch" {
+			continue
+		}
+		found = true
+		if d.Severity != "error" {
+			t.Fatalf("shared severity = %s, want highest error: %+v", d.Severity, d)
+		}
+		var sawRoot, sawSub bool
+		for _, rel := range d.Related {
+			if rel.URI == source.FileURI(rootCart) {
+				sawRoot = true
+			}
+			if rel.URI == source.FileURI(subCart) {
+				sawSub = true
+			}
+		}
+		if !sawRoot || !sawSub {
+			t.Fatalf("shared context attribution = %+v", d.Related)
+		}
+	}
+	if !found {
+		t.Fatalf("shared diagnostic missing: %+v", st.Diagnostics)
+	}
+	_ = rootCart
+	_ = subCart
 }

@@ -208,10 +208,10 @@ func (c *checker) walkLocalDecl(stmt *parser.Node, doc *DocInfo, lexScope *scope
 		if explicit && explicitType != nil {
 			typ = explicitType
 			// @class declarations on class-table definitions are lenient about
-			// unpopulated fields; @type annotations are strict constructors.
+			// unpopulated fields; non-table values still report a mismatch.
 			// An explicit annotation without an initializer is a valid forward
 			// declaration (no nil mismatch is reported).
-			if classDef == nil && (val.node != nil || val.unknownTail) {
+			if (val.node != nil || val.unknownTail) && (classDef == nil || !isTableLike(val.typ)) {
 				if DefiniteMismatch(val.typ, typ) {
 					c.addDiag("assign-type-mismatch",
 						"Cannot assign "+val.typ.String()+" to variable '"+ni.name+"' of type "+typ.String(),
@@ -437,7 +437,9 @@ func prependImplicitSelf(sig *Signature, selfType *Type) {
 	if sig == nil || selfType == nil {
 		return
 	}
-	selfType = selfType.CloneValueType()
+	if selfType.Kind != KindTable || selfType.Shape == nil {
+		selfType = selfType.CloneValueType()
+	}
 	selfParam := Param{Name: "self", Type: selfType, ImplicitSelf: true, Optional: false}
 	prepend := func(s *Signature) {
 		if s == nil || len(s.Params) > 0 && s.Params[0].ImplicitSelf {
@@ -668,8 +670,8 @@ func (c *checker) walkFunctionBody(body *parser.Node, parent *scopeNode, sym *Va
 		}
 	} else if !sig.ReturnAnnotated {
 		sig.Returns = inferred
-	} else if len(inferred) > annotatedCount {
-		// Fewer @return annotations than returned positions: infer the rest.
+	} else if len(inferred) > annotatedCount && !sig.VarargReturns {
+		// Fewer fixed @return annotations than returned positions: infer the rest.
 		sig.Returns = append(append([]*Type(nil), sig.Returns...), inferred[annotatedCount:]...)
 	}
 	if sym != nil {
@@ -933,11 +935,13 @@ func (c *checker) assignTarget(target *parser.Node, val valueSlot, doc *DocInfo,
 		}
 		if doc != nil && len(doc.Classes) > 0 && !doc.HasType {
 			// @class table definitions may be empty even when the class has
-			// required fields; field mismatches were checked against the class
-			// while evaluating the table constructor.
-			c.recordBinding(sym)
-			c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
-			return
+			// required fields; non-table values still fall through to the
+			// normal mismatch check below.
+			if val.typ == nil || isTableLike(val.typ) || val.typ.IsAnyLike() || val.typ.Dynamic {
+				c.recordBinding(sym)
+				c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
+				return
+			}
 		}
 		if !sym.ExplicitType && (sym.Uninitialized || !sym.Inferred && (sym.Type == nil || sym.Type.Kind == KindUnknown)) {
 			if val.node != nil || val.unknownTail {
@@ -986,10 +990,14 @@ func (c *checker) assignTarget(target *parser.Node, val valueSlot, doc *DocInfo,
 			if newType == nil {
 				newType = Nil()
 			}
-			if !sym.IsFunction || newType.Kind == KindFunction {
-				sym.Type = Widen(newType)
-			} else {
-				sym.Type = Widen(newType)
+			keepUnion := !mismatch && sym.Type != nil && sym.Type.Kind == KindUnion &&
+				newType != nil && Assignable(newType, sym.Type)
+			if !keepUnion {
+				if !sym.IsFunction || newType.Kind == KindFunction {
+					sym.Type = Widen(newType)
+				} else {
+					sym.Type = Widen(newType)
+				}
 			}
 			sym.Uninitialized = false
 			sym.Inferred = true
@@ -1022,7 +1030,16 @@ func (c *checker) assignTarget(target *parser.Node, val valueSlot, doc *DocInfo,
 		_ = isLocal
 		c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
 	case parser.NodeFieldExpr, parser.NodeIndexExpr:
-		c.assignComplexTarget(target, val.typ, lexScope, stmtSpan)
+		assignVal := val.typ
+		if docType != nil {
+			if val.typ != nil && DefiniteMismatch(val.typ, docType) {
+				c.addDiag("assign-type-mismatch",
+					"Cannot assign "+val.typ.String()+" to target of type "+docType.String(),
+					target.Span, c.diagRelatedForDoc(doc, "Type annotation")...)
+			}
+			assignVal = docType
+		}
+		c.assignComplexTarget(target, assignVal, lexScope, stmtSpan)
 	default:
 		c.evalExpr(target, lexScope)
 	}
@@ -1528,52 +1545,305 @@ func (c *checker) walkIf(stmt *parser.Node, lexScope *scopeNode) {
 		elseBlock = blocks[len(blocks)-1]
 		blocks = blocks[:len(blocks)-1]
 	}
+	base := c.snapshotBranchState(lexScope)
+	var finals []map[*VarSymbol]varState
 	for i, block := range blocks {
 		var cond *parser.Node
 		if i < len(conds) {
 			cond = conds[i]
 		}
 		overrides := c.narrowFromCondition(cond, true, lexScope)
-		c.walkBranch(block, lexScope, overrides)
+		finals = append(finals, c.walkBranchIsolated(block, lexScope, overrides, base))
 	}
+	includeBase := true
 	if elseBlock != nil {
 		var overrides map[*VarSymbol]*Type
 		if len(conds) == 1 {
 			overrides = c.narrowFromCondition(conds[0], false, lexScope)
 		}
-		c.walkBranch(elseBlock, lexScope, overrides)
+		finals = append(finals, c.walkBranchIsolated(elseBlock, lexScope, overrides, base))
+		includeBase = false
+	}
+	c.mergeBranchStates(base, finals, includeBase)
+}
+
+type varState struct {
+	typ            *Type
+	cast           *Type
+	narrowedBase   *Type
+	isGlobal       bool
+	isLocal        bool
+	isFunction     bool
+	isMethod       bool
+	kind           string
+	signature      *Signature
+	signatures     []*Signature
+	deprecated     bool
+	deprecatedText string
+	doc            *DocInfo
+	explicitType   bool
+	inferred       bool
+	uninitialized  bool
+	dynamic        bool
+}
+
+func captureVarState(sym *VarSymbol) varState {
+	if sym == nil {
+		return varState{}
+	}
+	return varState{
+		typ: sym.Type, cast: sym.CastType, narrowedBase: sym.NarrowedBase,
+		isGlobal: sym.IsGlobal, isLocal: sym.IsLocal, isFunction: sym.IsFunction,
+		isMethod: sym.IsMethod, kind: sym.Kind, signature: sym.Signature,
+		signatures: append([]*Signature(nil), sym.Signatures...),
+		deprecated: sym.Deprecated, deprecatedText: sym.DeprecatedText, doc: sym.Doc,
+		explicitType: sym.ExplicitType, inferred: sym.Inferred,
+		uninitialized: sym.Uninitialized, dynamic: sym.Dynamic,
 	}
 }
 
-type typeSave struct {
-	sym          *VarSymbol
-	typ          *Type
-	cast         *Type
-	narrowedBase *Type
+func applyVarState(sym *VarSymbol, st varState) {
+	if sym == nil {
+		return
+	}
+	sym.Type = st.typ
+	sym.CastType = st.cast
+	sym.NarrowedBase = st.narrowedBase
+	sym.IsGlobal = st.isGlobal
+	sym.IsLocal = st.isLocal
+	sym.IsFunction = st.isFunction
+	sym.IsMethod = st.isMethod
+	sym.Kind = st.kind
+	sym.Signature = st.signature
+	sym.Signatures = append([]*Signature(nil), st.signatures...)
+	sym.Deprecated = st.deprecated
+	sym.DeprecatedText = st.deprecatedText
+	sym.Doc = st.doc
+	sym.ExplicitType = st.explicitType
+	sym.Inferred = st.inferred
+	sym.Uninitialized = st.uninitialized
+	sym.Dynamic = st.dynamic
 }
 
-func (c *checker) walkBranch(block *parser.Node, parent *scopeNode, overrides map[*VarSymbol]*Type) {
-	var saves []typeSave
+type bindingSnap struct {
+	typ     *Type
+	hasType bool
+	sigs    []*Signature
+	hasSigs bool
+}
+
+type tokenSnap struct {
+	info *TokenInfo
+	has  bool
+}
+
+type branchSnapshot struct {
+	states       map[*VarSymbol]varState
+	bindings     map[int]bindingSnap
+	tokenInfos   map[int]tokenSnap
+	metaCasts    map[string]*Type
+	globalExtras map[string]bool
+}
+
+func (c *checker) scopeSymbols(parent *scopeNode) map[*VarSymbol]bool {
+	syms := map[*VarSymbol]bool{}
+	for sc := parent; sc != nil; sc = sc.parent {
+		for _, sym := range sc.vars {
+			if sym != nil {
+				syms[sym] = true
+			}
+		}
+	}
+	for _, sym := range c.globals {
+		if sym != nil {
+			syms[sym] = true
+		}
+	}
+	return syms
+}
+
+func (c *checker) snapshotBranchState(parent *scopeNode) *branchSnapshot {
+	bs := &branchSnapshot{
+		states: map[*VarSymbol]varState{}, bindings: map[int]bindingSnap{},
+		tokenInfos: map[int]tokenSnap{}, metaCasts: map[string]*Type{},
+		globalExtras: map[string]bool{},
+	}
+	for name := range c.globals {
+		bs.globalExtras[name] = true
+	}
+	for name, t := range c.metaCasts {
+		bs.metaCasts[name] = t
+	}
+	for sym := range c.scopeSymbols(parent) {
+		bs.states[sym] = captureVarState(sym)
+		key := sym.BindingStart
+		if key == 0 {
+			key = sym.NameSpan.Start
+		}
+		if key != 0 || sym.NameSpan.Start == 0 && sym.NameSpan.End > 0 {
+			bs.bindings[key] = bindingSnap{
+				typ: c.res.BindingTypes[key], hasType: func() bool { _, ok := c.res.BindingTypes[key]; return ok }(),
+				sigs: c.res.BindingSigs[key], hasSigs: func() bool { _, ok := c.res.BindingSigs[key]; return ok }(),
+			}
+		}
+		if sym.NameSpan.Start != 0 || sym.NameSpan.End != 0 {
+			start := sym.NameSpan.Start
+			bs.tokenInfos[start] = tokenSnap{info: c.res.TokenInfos[start], has: func() bool { _, ok := c.res.TokenInfos[start]; return ok }()}
+		}
+	}
+	return bs
+}
+
+func (c *checker) restoreBranchState(bs *branchSnapshot) {
+	if bs == nil {
+		return
+	}
+	for sym, st := range bs.states {
+		applyVarState(sym, st)
+	}
+	for key, b := range bs.bindings {
+		if b.hasType {
+			c.res.BindingTypes[key] = b.typ
+		} else {
+			delete(c.res.BindingTypes, key)
+		}
+		if b.hasSigs {
+			c.res.BindingSigs[key] = append([]*Signature(nil), b.sigs...)
+		} else {
+			delete(c.res.BindingSigs, key)
+		}
+	}
+	for key, t := range bs.tokenInfos {
+		if t.has {
+			c.res.TokenInfos[key] = t.info
+		} else {
+			delete(c.res.TokenInfos, key)
+		}
+	}
+	c.metaCasts = map[string]*Type{}
+	for name, t := range bs.metaCasts {
+		c.metaCasts[name] = t
+	}
+	for name := range c.globals {
+		if !bs.globalExtras[name] {
+			delete(c.globals, name)
+		}
+	}
+}
+
+func (c *checker) captureBranchStates(bs *branchSnapshot) map[*VarSymbol]varState {
+	out := make(map[*VarSymbol]varState, len(bs.states))
+	for sym := range bs.states {
+		out[sym] = captureVarState(sym)
+	}
+	return out
+}
+
+func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, overrides map[*VarSymbol]*Type, base *branchSnapshot) map[*VarSymbol]varState {
+	c.restoreBranchState(base)
 	for sym, t := range overrides {
-		base := sym.Type
+		baseType := sym.Type
 		if sym.CastType != nil {
-			base = sym.CastType
+			baseType = sym.CastType
 		}
 		if sym.NarrowedBase != nil {
-			base = sym.NarrowedBase
+			baseType = sym.NarrowedBase
 		}
-		saves = append(saves, typeSave{sym: sym, typ: sym.Type, cast: sym.CastType, narrowedBase: sym.NarrowedBase})
 		sym.Type = t
 		sym.CastType = nil
-		sym.NarrowedBase = base
+		sym.NarrowedBase = baseType
 	}
 	child := &scopeNode{parent: parent, span: block.Span}
 	c.walkBlock(block, child)
-	for _, sv := range saves {
-		sv.sym.Type = sv.typ
-		sv.sym.CastType = sv.cast
-		sv.sym.NarrowedBase = sv.narrowedBase
+	final := c.captureBranchStates(base)
+	c.restoreBranchState(base)
+	return final
+}
+
+func mergeBranchTypes(types []*Type, fallback *Type) *Type {
+	seen := map[string]bool{}
+	var unique []*Type
+	for _, t := range types {
+		if t == nil {
+			continue
+		}
+		key := TypeKey(t)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		unique = append(unique, t)
 	}
+	if len(unique) == 0 {
+		return fallback
+	}
+	if len(unique) == 1 {
+		return unique[0]
+	}
+	return Union(unique...)
+}
+
+func (c *checker) mergeBranchStates(base *branchSnapshot, finals []map[*VarSymbol]varState, includeBase bool) {
+	for sym, baseState := range base.states {
+		var states []varState
+		if includeBase {
+			states = append(states, baseState)
+		}
+		for _, final := range finals {
+			if st, ok := final[sym]; ok {
+				states = append(states, st)
+			}
+		}
+		if len(states) == 0 {
+			continue
+		}
+		var types []*Type
+		sameMeta := true
+		first := states[0]
+		for _, st := range states {
+			types = append(types, st.typ)
+			if st.kind != first.kind || st.isGlobal != first.isGlobal || st.isLocal != first.isLocal ||
+				st.isFunction != first.isFunction || st.isMethod != first.isMethod ||
+				st.signature != first.signature || st.explicitType != first.explicitType ||
+				st.inferred != first.inferred || st.uninitialized != first.uninitialized ||
+				st.dynamic != first.dynamic || st.cast != first.cast || st.narrowedBase != first.narrowedBase ||
+				st.deprecated != first.deprecated || st.doc != first.doc {
+				sameMeta = false
+			}
+			if len(st.signatures) != len(first.signatures) {
+				sameMeta = false
+			}
+		}
+		merged := baseState
+		if sameMeta {
+			merged = first
+		}
+		merged.typ = mergeBranchTypes(types, baseState.typ)
+		if baseState.uninitialized {
+			assigned := false
+			for _, st := range states {
+				if !st.uninitialized {
+					assigned = true
+					break
+				}
+			}
+			if assigned {
+				merged.uninitialized = false
+				merged.inferred = true
+			}
+		}
+		applyVarState(sym, merged)
+		c.recordBinding(sym)
+		if sym.NameSpan.Start != 0 || sym.NameSpan.End != 0 {
+			c.setTokenInfo(sym.NameSpan.Start, c.tokenInfoForSymbol(sym, nil))
+		}
+	}
+}
+
+func (c *checker) walkBranch(block *parser.Node, parent *scopeNode, overrides map[*VarSymbol]*Type) {
+	base := c.snapshotBranchState(parent)
+	final := c.walkBranchIsolated(block, parent, overrides, base)
+	c.mergeBranchStates(base, []map[*VarSymbol]varState{final}, true)
 }
 
 func (c *checker) narrowFromCondition(cond *parser.Node, truthy bool, lexScope *scopeNode) map[*VarSymbol]*Type {

@@ -204,9 +204,10 @@ type EnumAnnotation struct {
 
 // GenericParam is one type parameter declared by @generic.
 type GenericParam struct {
-	Name           string
-	Constraint     *TypeExpr
-	ConstraintText string
+	Name            string
+	Constraint      *TypeExpr
+	ConstraintText  string
+	ConstraintStart int // offset within the tag args payload
 }
 
 // CastAnnotation is a parsed @cast directive.
@@ -361,16 +362,22 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 					if inner == "" {
 						return ClassAnnotation{}, fmt.Errorf("@class %s: empty generic parameter list", name)
 					}
-					for _, part := range splitTopLevelCommas(inner) {
-						gp := strings.TrimSpace(part)
+					for _, bounds := range splitTopLevelCommaParts(inner) {
+						partOffset := genStart + bounds[0]
+						rawPart := inner[bounds[0]:bounds[1]]
+						lead := len(rawPart) - len(strings.TrimLeft(rawPart, " \t"))
+						gp := strings.TrimSpace(rawPart)
 						if gp == "" {
 							return ClassAnnotation{}, fmt.Errorf("@class %s: empty generic parameter", name)
 						}
 						gpName := gp
 						var constraint *TypeExpr
+						constraintStart := 0
 						if colon := topLevelColon(gp); colon >= 0 {
 							gpName = strings.TrimSpace(gp[:colon])
-							ctext := strings.TrimSpace(gp[colon+1:])
+							restRaw := gp[colon+1:]
+							restLead := len(restRaw) - len(strings.TrimLeft(restRaw, " \t"))
+							ctext := strings.TrimSpace(restRaw)
 							if gpName == "" || ctext == "" {
 								return ClassAnnotation{}, fmt.Errorf("@class %s: malformed generic constraint", name)
 							}
@@ -379,12 +386,13 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 								return ClassAnnotation{}, fmt.Errorf("@class %s generic %s: %w", name, gpName, err)
 							}
 							constraint = typ
+							constraintStart = partOffset + lead + colon + 1 + restLead
 						}
 						if !isGenericParamName(gpName) {
 							return ClassAnnotation{}, fmt.Errorf("@class %s: invalid generic parameter name %q", name, gpName)
 						}
 						generics = append(generics, gpName)
-						genericDefs = append(genericDefs, GenericParam{Name: gpName, Constraint: constraint, ConstraintText: constraintText(constraint)})
+						genericDefs = append(genericDefs, GenericParam{Name: gpName, Constraint: constraint, ConstraintText: constraintText(constraint), ConstraintStart: constraintStart})
 					}
 					j++
 					closed = true
@@ -426,7 +434,16 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 }
 
 func splitTopLevelCommas(s string) []string {
-	var out []string
+	parts := splitTopLevelCommaParts(s)
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		out = append(out, s[p[0]:p[1]])
+	}
+	return out
+}
+
+func splitTopLevelCommaParts(s string) [][2]int {
+	var out [][2]int
 	depth := 0
 	start := 0
 	for i := 0; i < len(s); i++ {
@@ -443,12 +460,12 @@ func splitTopLevelCommas(s string) []string {
 			}
 		case ',':
 			if depth == 0 {
-				out = append(out, s[start:i])
+				out = append(out, [2]int{start, i})
 				start = i + 1
 			}
 		}
 	}
-	out = append(out, s[start:])
+	out = append(out, [2]int{start, len(s)})
 	return out
 }
 
@@ -585,8 +602,9 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 	// types with commas).
 	depth := 0
 	start := 0
-	flush := func(part string) error {
-		part = strings.TrimSpace(part)
+	flush := func(partStart int, rawPart string) error {
+		lead := len(rawPart) - len(strings.TrimLeft(rawPart, " \t"))
+		part := strings.TrimSpace(rawPart)
 		if part == "" {
 			return fmt.Errorf("@generic: empty type parameter")
 		}
@@ -613,7 +631,9 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 		}
 		if colon >= 0 {
 			gp.Name = strings.TrimSpace(part[:colon])
-			rest := strings.TrimSpace(part[colon+1:])
+			restRaw := part[colon+1:]
+			restLead := len(restRaw) - len(strings.TrimLeft(restRaw, " \t"))
+			rest := strings.TrimSpace(restRaw)
 			if rest == "" {
 				return fmt.Errorf("@generic %s: missing constraint type", gp.Name)
 			}
@@ -623,6 +643,7 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 			}
 			gp.Constraint = typ
 			gp.ConstraintText = typ.Raw
+			gp.ConstraintStart = partStart + lead + colon + 1 + restLead
 		} else {
 			gp.Name = part
 		}
@@ -649,14 +670,14 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 			}
 		case ',':
 			if depth == 0 {
-				if err := flush(s[start:i]); err != nil {
+				if err := flush(start, s[start:i]); err != nil {
 					return nil, err
 				}
 				start = i + 1
 			}
 		}
 	}
-	if err := flush(s[start:]); err != nil {
+	if err := flush(start, s[start:]); err != nil {
 		return nil, err
 	}
 	return out, nil

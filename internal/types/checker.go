@@ -386,10 +386,16 @@ func (c *checker) addDiagURI(code, msg string, span source.Span, uri string, rel
 
 func (c *checker) filterDiagnostics(in []Diagnostic) []Diagnostic {
 	var out []Diagnostic
+	seen := map[string]bool{}
 	for _, d := range in {
 		if d.URI == "" && c.suppression != nil && c.suppression.Suppressed(d.Code, d.Span.Start) {
 			continue
 		}
+		key := d.URI + "\x00" + d.Code + "\x00" + d.Message + "\x00" + itoaSpan(d.Span)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		out = append(out, d)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -409,6 +415,10 @@ func (c *checker) filterDiagnostics(in []Diagnostic) []Diagnostic {
 		return a.Message < b.Message
 	})
 	return out
+}
+
+func itoaSpan(sp source.Span) string {
+	return fmt.Sprintf("%d:%d", sp.Start, sp.End)
 }
 
 func (c *checker) finishDirectives() {
@@ -525,8 +535,11 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 				cd.ParentName = d.class.Parent
 				if p := c.env.Classes[d.class.Parent]; p != nil {
 					cd.Parent = p
-				} else if !isPrimitiveName(d.class.Parent) {
-					unresolved = append(unresolved, d.class.Parent)
+				} else {
+					cd.Parent = nil
+					if !isPrimitiveName(d.class.Parent) {
+						unresolved = append(unresolved, d.class.Parent)
+					}
 				}
 			} else if cd.ParentName != d.class.Parent {
 				rel := []Related{{URI: cd.OriginURI, Span: cd.Origin, Message: "Previous class declaration"}}
@@ -535,8 +548,11 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 				cd.ParentName = d.class.Parent
 				if p := c.env.Classes[d.class.Parent]; p != nil {
 					cd.Parent = p
-				} else if !isPrimitiveName(d.class.Parent) {
-					unresolved = append(unresolved, d.class.Parent)
+				} else {
+					cd.Parent = nil
+					if !isPrimitiveName(d.class.Parent) {
+						unresolved = append(unresolved, d.class.Parent)
+					}
 				}
 			}
 		}
@@ -714,6 +730,58 @@ func (c *checker) precollectParams(paramsNode *parser.Node, locals map[string]bo
 	}
 }
 
+func (c *checker) predeclareFunctionChain(docInfo *DocInfo, stmt *parser.Node, names []string, paramsNode *parser.Node, lastSep string, baseIsLocal bool) {
+	if len(names) < 2 || baseIsLocal || lastSep != ":" {
+		return
+	}
+	var ownerType *Type
+	if cd := c.env.Classes[names[0]]; cd != nil {
+		ownerType = NamedClass(cd)
+	} else if sym := c.lookupGlobal(names[0]); sym != nil && sym.Type != nil {
+		ownerType = sym.Type
+	} else if gd := c.lookupEnvGlobal(names[0]); gd != nil {
+		ownerType = gd.Type
+	}
+	if ownerType == nil || ownerType.IsAnyLike() || ownerType.Dynamic {
+		return
+	}
+	nameSpan := stmtNameSpan(c.tree, stmt)
+	for _, seg := range names[1 : len(names)-1] {
+		ownerType = expandForOp(ownerType)
+		if ownerType.Kind != KindClass && ownerType.Kind != KindTable {
+			return
+		}
+		f := directFieldOf(ownerType, seg)
+		if f == nil {
+			child := NewShape(true)
+			c.setFieldOnType(ownerType, seg, child, FieldMeta{Origin: nameSpan})
+			ownerType = child
+			continue
+		}
+		ownerType = f.Type
+		if ownerType == nil {
+			return
+		}
+	}
+	if ownerType == nil || ownerType.IsAnyLike() || ownerType.Dynamic {
+		return
+	}
+	fieldName := names[len(names)-1]
+	if directFieldOf(ownerType, fieldName) != nil {
+		return
+	}
+	sig := BuildSignature(docInfo, fnParamsFromNode(c.tree, paramsNode), c.env, stmt.Span, "", func(code, msg string, span source.Span) {})
+	isMethod := lastSep == ":"
+	if isMethod {
+		prependImplicitSelf(sig, ownerType)
+	}
+	fnType := &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sigWithOverloads(sig)}}
+	c.setFieldOnType(ownerType, fieldName, fnType, FieldMeta{
+		Origin: nameSpan, Method: isMethod, Doc: docSummary(docInfo),
+		Deprecated: sig.Deprecated, DeprecatedText: sig.DeprecatedText,
+	})
+}
+
 func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 	if stmt == nil {
 		return
@@ -746,7 +814,7 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 		c.precollectParams(paramsNode, child)
 		c.precollectBlock(body, child)
 	case parser.NodeFunctionStmt:
-		names, paramsNode := functionStmtHeader(c.tree, stmt)
+		names, paramsNode, lastSep := functionStmtHeaderWithSep(c.tree, stmt)
 		var body *parser.Node
 		for _, p := range stmt.Parts {
 			if p.Node != nil && p.Node.Kind == parser.NodeBlock {
@@ -785,9 +853,11 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 				c.recordBinding(sym)
 			}
 		} else if len(names) > 1 {
-			if !locals[names[0]] && c.lookupEnvGlobal(names[0]) == nil {
-				c.ensureGlobal(names[0])
+			baseName := names[0]
+			if !locals[baseName] && c.lookupEnvGlobal(baseName) == nil {
+				c.ensureGlobal(baseName)
 			}
+			c.predeclareFunctionChain(docInfo, stmt, names, paramsNode, lastSep, locals[baseName])
 		}
 		child := cloneLocalNames(locals)
 		c.precollectParams(paramsNode, child)
