@@ -111,3 +111,46 @@ func TestReviewClassTagStrictnessAndNestedGenerics(t *testing.T) {
 		t.Fatalf("parsed generics = %+v", gps)
 	}
 }
+
+func TestRound2MalformedAnnotationsAndStringDelimiters(t *testing.T) {
+	// String literals containing delimiter characters must not split tags.
+	fs, err := ParseFieldTag(DocTag{Args: `["a]b"] number`})
+	if err != nil || !fs.Indexer || fs.Key == nil || fs.Key.Kind != TypeLiteral || fs.Key.Literal != `"a]b"` {
+		t.Fatalf("quoted indexer key = %+v err=%v", fs, err)
+	}
+	gps, err := ParseGenericTag(DocTag{Args: `T: "a,b"`})
+	if err != nil || len(gps) != 1 || gps[0].Name != "T" || gps[0].Constraint == nil || gps[0].ConstraintText != `"a,b"` {
+		t.Fatalf("quoted generic constraint = %+v err=%v", gps, err)
+	}
+	cl, err := ParseClassTag(DocTag{Args: `Box<T: "a,b">`})
+	if err != nil || len(cl.GenericDefs) != 1 || cl.GenericDefs[0].Constraint == nil || cl.GenericDefs[0].ConstraintText != `"a,b"` {
+		t.Fatalf("quoted class constraint = %+v err=%v", cl, err)
+	}
+	// Malformed parser branches.
+	if _, err := ParseFieldTag(DocTag{Args: "[string number"}); err == nil {
+		t.Error("unterminated indexer accepted")
+	}
+	if _, err := ParseClassTag(DocTag{Args: "Box<T: }>"}); err == nil {
+		t.Error("malformed class constraint accepted")
+	}
+	if _, err := ParseEnumTag(DocTag{Args: "E ???"}); err == nil {
+		t.Error("malformed enum value type accepted")
+	}
+	if _, err := ParseVarargTag(DocTag{Args: ""}); err == nil {
+		t.Error("empty @vararg accepted")
+	}
+	if _, err := ParseCastTag(DocTag{Args: "n ???"}); err == nil {
+		t.Error("malformed @cast type accepted")
+	}
+	if _, err := ParseTypeTag(DocTag{Args: "number trailing"}); err == nil {
+		t.Error("@type trailing text accepted")
+	}
+	for _, bad := range []string{"T U", "T?", "1T"} {
+		if _, err := ParseGenericTag(DocTag{Args: bad}); err == nil {
+			t.Errorf("invalid generic name %q accepted", bad)
+		}
+		if _, err := ParseClassTag(DocTag{Args: "Box<" + bad + ">"}); err == nil {
+			t.Errorf("invalid class generic name %q accepted", bad)
+		}
+	}
+}

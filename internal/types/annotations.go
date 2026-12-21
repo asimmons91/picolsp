@@ -28,7 +28,9 @@ type DocInfo struct {
 	Vararg         *luacats.ParamAnnotation
 	Returns        []ReturnSpec
 	Overloads      []*luacats.TypeExpr
+	OverloadSpans  []source.Span
 	Generics       []luacats.GenericParam
+	GenericSpans   []source.Span
 	Casts          []CastSpec
 	Directives     []DirectiveSpec
 	Deprecated     bool
@@ -203,6 +205,7 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 				continue
 			}
 			info.Overloads = append(info.Overloads, expr)
+			info.OverloadSpans = append(info.OverloadSpans, tagSpan(tag))
 		case "generic":
 			gps, err := luacats.ParseGenericTag(tag)
 			if err != nil {
@@ -210,6 +213,9 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 				continue
 			}
 			info.Generics = append(info.Generics, gps...)
+			for range gps {
+				info.GenericSpans = append(info.GenericSpans, tagSpan(tag))
+			}
 		case "cast":
 			ann, err := luacats.ParseCastTag(tag)
 			if err != nil {

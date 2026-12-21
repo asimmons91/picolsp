@@ -263,7 +263,13 @@ func DecodeStringLiteral(raw string) (string, bool) {
 		if !strings.HasSuffix(raw, close) || len(raw) < prefix+len(close) {
 			return "", false
 		}
-		return raw[prefix : len(raw)-len(close)], true
+		inner := raw[prefix : len(raw)-len(close)]
+		if strings.HasPrefix(inner, "\r\n") {
+			inner = inner[2:]
+		} else if strings.HasPrefix(inner, "\n") || strings.HasPrefix(inner, "\r") {
+			inner = inner[1:]
+		}
+		return inner, true
 	}
 	return "", false
 }

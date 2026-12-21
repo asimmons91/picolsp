@@ -593,6 +593,9 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 		if typedReceiver != nil && typedReceiver.Dynamic {
 			return nil
 		}
+		if typedReceiver != nil && typedReceiver.IsAnyLike() && idx.receiverHasExplicitAny(tokens, triggerPos) {
+			return nil
+		}
 		if typedReceiver == nil {
 			typedReceiver = idx.typedReceiverTypeBefore(tokens, triggerPos)
 		}
@@ -1383,7 +1386,11 @@ func formatDocTag(tag luacats.DocTag) string {
 		}
 	case "field":
 		if ann, err := luacats.ParseFieldTag(tag); err == nil {
-			line := fmt.Sprintf("- **@field** `%s` (`%s`)", ann.Name, ann.TypeText)
+			label := ann.Name
+			if ann.Indexer {
+				label = "[" + ann.KeyText + "]"
+			}
+			line := fmt.Sprintf("- **@field** `%s` (`%s`)", label, ann.TypeText)
 			if ann.Description != "" {
 				line += ": " + ann.Description
 			}

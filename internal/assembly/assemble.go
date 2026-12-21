@@ -417,6 +417,12 @@ func (b *builder) processDirective(site DirectiveSite, lineSpan, filenameSpan so
 		return
 	}
 	targetPath := filepath.Clean(filepath.Join(b.rootDir, filepath.FromSlash(target.path)))
+	if checker, ok := b.resolver.(MetaPathChecker); ok && checker.IsMetaPath(targetPath) {
+		b.addDiagnostic("include-unsupported", source.SeverityError, b.root.URI, lineSpan,
+			"Unsupported include target '%s': meta files are not cart code", site.Filename)
+		failedReplacement(target.isP8 || strings.HasSuffix(strings.ToLower(target.path), ".p8.png") || strings.HasSuffix(strings.ToLower(target.path), ".p8.rom"))
+		return
+	}
 	if fi, err := b.resolver.Stat(targetPath); err != nil {
 		b.addDiagnostic("include-not-found", source.SeverityError, b.root.URI, lineSpan,
 			"Could not include '%s': file not found or unreadable", site.Filename)

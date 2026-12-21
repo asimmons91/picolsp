@@ -333,52 +333,7 @@ func (c *checker) runPass(emit bool) {
 }
 
 func (c *checker) runInferencePrepass() {
-	savedEnv := c.env
-	savedGlobals := c.globals
-	ec := c.env.cloneState()
-	preGlobals := make(map[string]*VarSymbol, len(c.globals))
-	for name, sym := range c.globals {
-		cp := *sym
-		if sym.Type != nil {
-			if sym.IsFunction && sym.Type.Kind == KindFunction && sym.Type.Func != nil {
-				// Share signature pointers so inferred returns propagate to the
-				// real pass while cloned table/class shapes stay isolated.
-				sigs := append([]*Signature(nil), sym.Type.Func.Sigs...)
-				cp.Type = &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sigs}, Name: sym.Type.Name}
-			} else {
-				cp.Type = ec.cloneType(sym.Type)
-			}
-		}
-		if sym.Signature != nil {
-			cp.Signature = sym.Signature
-		}
-		preGlobals[name] = &cp
-	}
-	c.env = ec.env
-	c.globals = preGlobals
-	savedEmit := c.emit
-	c.emit = false
-	c.resetTransient()
-	c.resetPassState()
-	c.runPass(false)
-	c.emit = savedEmit
-	// Carry inferred function signatures/types back to the real symbols.
-	for name, preSym := range preGlobals {
-		orig := savedGlobals[name]
-		if orig == nil || !orig.IsFunction || !preSym.IsFunction {
-			continue
-		}
-		if preSym.Signature != nil {
-			orig.Signature = preSym.Signature
-			orig.Signatures = append([]*Signature(nil), preSym.Signatures...)
-			if orig.Type != nil && orig.Type.Kind == KindFunction && orig.Type.Func != nil &&
-				preSym.Type != nil && preSym.Type.Kind == KindFunction && preSym.Type.Func != nil {
-				orig.Type.Func.Sigs = append([]*Signature(nil), preSym.Type.Func.Sigs...)
-			}
-		}
-	}
-	c.env = savedEnv
-	c.globals = savedGlobals
+	c.runIsolatedInferencePrepass()
 }
 
 func (c *checker) resetPassState() {
@@ -561,7 +516,7 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 		if cd == nil {
 			return
 		}
-		params := genericParams(mergeClassGenerics(d.class.Generics, d.generics), c.env, &unresolved)
+		params := genericParams(mergeClassGenerics(d.class, d.generics), c.env, &unresolved)
 		if len(cd.Generics) == 0 {
 			cd.Generics = params
 		}
@@ -577,6 +532,12 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 				rel := []Related{{URI: cd.OriginURI, Span: cd.Origin, Message: "Previous class declaration"}}
 				c.addDiag("type-declaration-conflict",
 					"Conflicting parent for class '"+d.name+"': '"+cd.ParentName+"' vs '"+d.class.Parent+"'", d.span, rel...)
+				cd.ParentName = d.class.Parent
+				if p := c.env.Classes[d.class.Parent]; p != nil {
+					cd.Parent = p
+				} else if !isPrimitiveName(d.class.Parent) {
+					unresolved = append(unresolved, d.class.Parent)
+				}
 			}
 		}
 		for _, fs := range d.fields {
@@ -587,8 +548,12 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 					c.addDiag("malformed-annotation", "Unresolved type name '"+un+"' in annotation", fs.Span)
 				}
 				if cd.Indexer != nil && (TypeKey(cd.Indexer.Key) != TypeKey(key) || TypeKey(cd.Indexer.Value) != TypeKey(val)) {
+					rel := []Related{}
+					if cd.OriginURI != "" || cd.Origin.Start != cd.Origin.End {
+						rel = append(rel, Related{URI: cd.OriginURI, Span: cd.Origin, Message: "Previous class declaration"})
+					}
 					c.addDiag("type-declaration-conflict",
-						"Conflicting indexer type on class '"+d.name+"'", fs.Span)
+						"Conflicting indexer type on class '"+d.name+"'", fs.Span, rel...)
 				}
 				cd.Indexer = &Indexer{Key: key, Value: val}
 				continue
@@ -680,8 +645,12 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 			}
 			if existing := ed.Values[fs.Ann.Name]; existing != nil {
 				if TypeKey(existing) != TypeKey(ft) {
+					rel := []Related{}
+					if ed.OriginURI != "" || ed.Origin.Start != ed.Origin.End {
+						rel = append(rel, Related{URI: ed.OriginURI, Span: ed.Origin, Message: "Previous enum declaration"})
+					}
 					c.addDiag("type-declaration-conflict",
-						"Conflicting value for enum '"+d.name+"' member '"+fs.Ann.Name+"'", fs.Span)
+						"Conflicting value for enum '"+d.name+"' member '"+fs.Ann.Name+"'", fs.Span, rel...)
 					ed.Values[fs.Ann.Name] = ft
 				}
 				continue
@@ -1243,21 +1212,34 @@ func formatNumberNormalized(raw string) (string, bool) { return ParseNumberNorma
 var _ = fmt.Sprintf
 var _ = strings.TrimSpace
 
-func mergeClassGenerics(names []string, extra []luacats.GenericParam) []luacats.GenericParam {
-	seen := map[string]bool{}
+func mergeClassGenerics(ann luacats.ClassAnnotation, extra []luacats.GenericParam) []luacats.GenericParam {
+	seen := map[string]int{}
 	var out []luacats.GenericParam
-	for _, n := range names {
-		n = strings.TrimSpace(n)
-		if n != "" && !seen[n] {
-			seen[n] = true
-			out = append(out, luacats.GenericParam{Name: n})
+	add := func(g luacats.GenericParam) {
+		g.Name = strings.TrimSpace(g.Name)
+		if g.Name == "" {
+			return
+		}
+		if i, ok := seen[g.Name]; ok {
+			if out[i].Constraint == nil && g.Constraint != nil {
+				out[i].Constraint = g.Constraint
+				out[i].ConstraintText = g.ConstraintText
+			}
+			return
+		}
+		seen[g.Name] = len(out)
+		out = append(out, g)
+	}
+	if len(ann.GenericDefs) > 0 {
+		for _, g := range ann.GenericDefs {
+			add(g)
 		}
 	}
+	for _, n := range ann.Generics {
+		add(luacats.GenericParam{Name: n})
+	}
 	for _, g := range extra {
-		if g.Name != "" && !seen[g.Name] {
-			seen[g.Name] = true
-			out = append(out, g)
-		}
+		add(g)
 	}
 	return out
 }

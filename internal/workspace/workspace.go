@@ -256,9 +256,17 @@ func (m *Manager) Snapshot() *Snapshot {
 }
 
 type workspaceResolver struct {
-	overlays map[string]Document // canonical path -> document for open file docs
-	mu       sync.Mutex
-	reads    map[string][]byte
+	overlays  map[string]Document // canonical path -> document for open file docs
+	metaPaths map[string]bool
+	mu        sync.Mutex
+	reads     map[string][]byte
+}
+
+func (r *workspaceResolver) IsMetaPath(path string) bool {
+	if r == nil || len(r.metaPaths) == 0 {
+		return false
+	}
+	return r.metaPaths[canonicalFolderPath(path)]
 }
 
 func (r *workspaceResolver) resolvePath(path string) string {
@@ -445,7 +453,7 @@ func buildSnapshot(st managerState) *Snapshot {
 		}
 		snap.Documents[uri] = doc
 	}
-	res := &workspaceResolver{overlays: overlaysByPath, reads: make(map[string][]byte)}
+	res := &workspaceResolver{overlays: overlaysByPath, metaPaths: make(map[string]bool), reads: make(map[string][]byte)}
 
 	// Load per-folder meta files and build their ambient type environments.
 	for i := range snap.Folders {
@@ -487,6 +495,9 @@ func buildSnapshot(st managerState) *Snapshot {
 		for i, u := range uris {
 			snap.MetaFiles[u] = true
 			snap.MetaSources[u] = append([]byte(nil), sources[i].Source...)
+			if p, ok := source.URIToPath(u); ok {
+				res.metaPaths[canonicalFolderPath(p)] = true
+			}
 		}
 		converted := analysis.ConvertMetaDiagnostics(folder.Config, rawDiags)
 		for _, d := range converted {

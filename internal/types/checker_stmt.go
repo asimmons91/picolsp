@@ -582,7 +582,7 @@ func (c *checker) walkFunctionBody(body *parser.Node, parent *scopeNode, sym *Va
 			Name: "self", Type: selfType, IsLocal: true, Kind: "parameter",
 			NameSpan: selfParam.Span, FullSpan: spanOrZero(selfParam.Span),
 			VisibleFrom: fscope.span.Start, ImplicitSelf: true, Inferred: true,
-			BindingStart: fscope.span.Start,
+			ExplicitType: true, BindingStart: fscope.span.Start,
 		}
 		if sym != nil {
 			selfSym.NameSpan = sym.NameSpan
@@ -607,7 +607,7 @@ func (c *checker) walkFunctionBody(body *parser.Node, parent *scopeNode, sym *Va
 		psym := &VarSymbol{
 			Name: p.Name, Type: pType, IsLocal: true, Kind: "parameter",
 			NameSpan: p.Span, FullSpan: stmtLikeSpan(p.Span), VisibleFrom: fscope.span.Start,
-			Inferred: true, BindingStart: p.Span.Start,
+			Inferred: true, ExplicitType: true, BindingStart: p.Span.Start,
 		}
 		if doc != nil {
 			psym.Doc = doc
@@ -621,11 +621,22 @@ func (c *checker) walkFunctionBody(body *parser.Node, parent *scopeNode, sym *Va
 	}
 	prev := c.curFunc
 	c.curFunc = ctx
+	savedCurDoc := c.curExprDoc
+	c.curExprDoc = nil
 	c.walkBlock(body, fscope)
+	if sym != nil && sym.FullSpan.End > 0 {
+		c.applyPendingCasts(sym.FullSpan.End, fscope)
+	}
+	c.curExprDoc = savedCurDoc
 	c.curFunc = prev
 	sig.ReturnsPending = false
 	if sig.ReturnAnnotated && len(ctx.returnLists) == 0 {
-		for i, exp := range ctx.expectedReturns {
+		fixedLen := len(ctx.expectedReturns)
+		if sig.VarargReturns && sig.FixedReturnCount < fixedLen {
+			fixedLen = sig.FixedReturnCount
+		}
+		for i := 0; i < fixedLen; i++ {
+			exp := ctx.expectedReturns[i]
 			if exp == nil || !DefiniteMismatch(Nil(), exp) {
 				continue
 			}
@@ -805,7 +816,73 @@ func (c *checker) expectedTargetType(target *parser.Node, lexScope *scopeNode) *
 		if gd := c.lookupEnvGlobal(tok.Text); gd != nil {
 			return gd.Type
 		}
-	case parser.NodeFieldExpr, parser.NodeIndexExpr:
+	case parser.NodeFieldExpr:
+		ch := target.Children()
+		if len(ch) < 1 {
+			return nil
+		}
+		name := ""
+		for i := len(target.Parts) - 1; i >= 0; i-- {
+			if target.Parts[i].Token >= 0 {
+				tok := c.tree.Tokens[target.Parts[i].Token]
+				if tok.Kind == lexer.TokenIdentifier {
+					name = tok.Text
+					break
+				}
+			}
+		}
+		if name == "" {
+			return nil
+		}
+		baseType := c.inferExprSilent(ch[0], lexScope)
+		if baseType == nil {
+			return nil
+		}
+		baseType = expandForOp(baseType)
+		if baseType.IsAnyLike() || baseType.Dynamic {
+			return nil
+		}
+		if mem, st := LookupMember(baseType, name); st == LookupFound {
+			return mem.Type
+		}
+		if idx := indexerOf(baseType); idx != nil {
+			return idx.Value
+		}
+		return nil
+	case parser.NodeIndexExpr:
+		ch := target.Children()
+		if len(ch) < 2 {
+			return nil
+		}
+		baseType := c.inferExprSilent(ch[0], lexScope)
+		if baseType == nil {
+			return nil
+		}
+		baseType = expandForOp(baseType)
+		if baseType.IsAnyLike() || baseType.Dynamic {
+			return nil
+		}
+		if ch[1].Kind == parser.NodeStringExpr || ch[1].Kind == parser.NodeLongStringExpr {
+			toks := ch[1].Tokens()
+			if len(toks) > 0 {
+				if name, ok := DecodeStringLiteral(c.tree.Tokens[toks[0]].Text); ok {
+					keyType := c.inferExprSilent(ch[1], lexScope)
+					if mem, st, vt := LookupIndex(baseType, keyType, name, true); st == LookupFound {
+						if mem.Name != "" && vt != nil {
+							return vt
+						}
+						return mem.Type
+					}
+				}
+			}
+		} else {
+			keyType := c.inferExprSilent(ch[1], lexScope)
+			if idx := indexerOf(baseType); idx != nil {
+				if keyType == nil || keyType.IsAnyLike() || Assignable(keyType, idx.Key) || Assignable(idx.Key, keyType) {
+					return idx.Value
+				}
+			}
+		}
 		return nil
 	}
 	return nil
@@ -1194,10 +1271,18 @@ func directFieldOf(t *Type, name string) *Field {
 	}
 	if t.Kind == KindClass && t.Class != nil {
 		if f, ok := classField(t.Class, name, map[*ClassDef]bool{}); ok {
-			return f
+			return classFieldWithSubs(t, f)
 		}
 	}
 	return nil
+}
+
+func (c *checker) inferExprSilent(expr *parser.Node, lexScope *scopeNode) *Type {
+	savedEmit := c.emit
+	c.emit = false
+	t := c.inferExpr(expr, lexScope, nil)
+	c.emit = savedEmit
+	return t
 }
 
 type targetSegment struct {
@@ -1320,10 +1405,23 @@ func (c *checker) walkReturn(stmt *parser.Node, lexScope *scopeNode) {
 	}
 	ctx := c.curFunc
 	var expected []*Type
+	fixedLen := 0
+	var variadicType *Type
 	if ctx != nil && ctx.returnAnnotated {
 		expected = ctx.expectedReturns
+		fixedLen = len(expected)
+		if ctx.sig != nil && ctx.sig.VarargReturns && ctx.sig.FixedReturnCount < fixedLen {
+			fixedLen = ctx.sig.FixedReturnCount
+			if fixedLen < len(expected) {
+				variadicType = expected[fixedLen]
+			}
+		}
 	}
-	slots := c.evalList(exprs, lexScope, expected, len(expected))
+	want := len(expected)
+	if variadicType != nil {
+		want = fixedLen
+	}
+	slots := c.evalList(exprs, lexScope, expected, want)
 	if ctx == nil {
 		return
 	}
@@ -1341,9 +1439,9 @@ func (c *checker) walkReturn(stmt *parser.Node, lexScope *scopeNode) {
 		allTypes = append(allTypes, s.typ)
 	}
 	ctx.returnLists = append(ctx.returnLists, allTypes)
-	for i, exp := range expected {
+	checkReturnAt := func(i int, exp *Type, isVariadic bool) {
 		if exp == nil {
-			continue
+			return
 		}
 		var actual *Type
 		var span source.Span
@@ -1359,24 +1457,44 @@ func (c *checker) walkReturn(stmt *parser.Node, lexScope *scopeNode) {
 		}
 		if DefiniteMismatch(actual, exp) {
 			var rel []Related
-			if i < len(ctx.returnSpans) {
+			spanIdx := i
+			if isVariadic {
+				spanIdx = fixedLen
+			}
+			if spanIdx >= 0 && spanIdx < len(ctx.returnSpans) {
 				uri := ""
 				if ctx.sig != nil {
 					uri = ctx.sig.OriginURI
 				}
-				rel = append(rel, Related{URI: uri, Span: ctx.returnSpans[i], Message: "Return annotation"})
+				rel = append(rel, Related{URI: uri, Span: ctx.returnSpans[spanIdx], Message: "Return annotation"})
 			} else if ctx.sig != nil && (ctx.sig.Origin != (source.Span{}) || ctx.sig.OriginURI != "") {
 				rel = append(rel, Related{URI: ctx.sig.OriginURI, Span: ctx.sig.Origin, Message: "Function declaration"})
 			}
 			pos := i + 1
 			var msg string
-			if len(expected) == 1 {
+			if len(expected) == 1 && !isVariadic {
 				msg = fmt.Sprintf("Return value expected %s, got %s", exp.String(), actual.String())
 			} else {
 				msg = fmt.Sprintf("Return value %d expected %s, got %s", pos, exp.String(), actual.String())
 			}
 			c.addDiag("return-type-mismatch", msg, span, rel...)
 		}
+	}
+	if variadicType != nil {
+		for i := 0; i < fixedLen; i++ {
+			checkReturnAt(i, expected[i], false)
+		}
+		for i := fixedLen; i < len(slots); i++ {
+			if i < len(slots) && slots[i].node == nil && !slots[i].unknownTail {
+				// Padded slot beyond explicit returns in variadic position.
+				continue
+			}
+			checkReturnAt(i, variadicType, true)
+		}
+		return
+	}
+	for i, exp := range expected {
+		checkReturnAt(i, exp, false)
 	}
 }
 
@@ -1440,6 +1558,9 @@ func (c *checker) walkBranch(block *parser.Node, parent *scopeNode, overrides ma
 		base := sym.Type
 		if sym.CastType != nil {
 			base = sym.CastType
+		}
+		if sym.NarrowedBase != nil {
+			base = sym.NarrowedBase
 		}
 		saves = append(saves, typeSave{sym: sym, typ: sym.Type, cast: sym.CastType, narrowedBase: sym.NarrowedBase})
 		sym.Type = t
@@ -1634,7 +1755,11 @@ func (c *checker) matchTypeComparison(left, right *parser.Node, lexScope *scopeN
 		return nil, nil, false
 	}
 	// Ensure type is not shadowed before treating it as builtin type().
-	if sh := lexScope.lookup("type", idx); sh != nil || c.lookupGlobal("type") != nil {
+	typeOffset := c.tree.Tokens[idx].Span.Start
+	if sh := lexScope.lookup("type", typeOffset); sh != nil || c.lookupGlobal("type") != nil {
+		return nil, nil, false
+	}
+	if gd := c.lookupEnvGlobal("type"); gd != nil && (gd.Layer != LayerCatalog || gd.Builtin == nil) {
 		return nil, nil, false
 	}
 	oIdx := FirstTokenIdx(c.tree, other)

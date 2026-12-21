@@ -209,7 +209,14 @@ func assignStruct(src, dst *Type, seen map[typePair]bool) bool {
 			// compatible values and the indexer key accepts strings.
 			if src.Kind == KindTable && src.Shape != nil && len(src.Shape.Fields) > 0 {
 				if !assignable(String(), di.Key, seen) && !di.Key.IsAnyLike() {
-					return false
+					// A plain record can satisfy a literal-keyed indexer when
+					// every static field key matches the literal key type.
+					for name := range src.Shape.Fields {
+						keyLit := LiteralString(name, name)
+						if !assignable(keyLit, di.Key, seen) {
+							return false
+						}
+					}
 				}
 				for _, sf := range src.Shape.Fields {
 					if !assignable(sf.Type, di.Value, seen) {

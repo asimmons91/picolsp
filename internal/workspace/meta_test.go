@@ -421,3 +421,119 @@ func TestReviewMetaSyntaxErrorPublishedOnMetaURI(t *testing.T) {
 		}
 	}
 }
+
+func TestRound2MetaIncludeRejectedAndNotBudgeted(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	writeFile(t, filepath.Join(root, "stub.meta.lua"), "---@meta\nfunction foo() return 1 end\n")
+	cartPath := filepath.Join(root, "main.p8")
+	writeFile(t, cartPath, cartContent("#include stub.meta.lua\nlocal x = 1\n"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	unit := snap.RootUnits[source.FileURI(cartPath)]
+	if unit == nil {
+		t.Fatal("cart unit missing")
+	}
+	foundInclude := false
+	for _, d := range unit.Diagnostics {
+		if d.Code == "include-unsupported" && strings.Contains(d.Message, "meta files") {
+			foundInclude = true
+		}
+	}
+	if !foundInclude {
+		t.Fatalf("meta include not rejected: %+v", unit.Diagnostics)
+	}
+	if strings.Contains(string(unit.Assembled.Text), "function foo") {
+		t.Fatalf("meta body merged into cart code: %q", unit.Assembled.Text)
+	}
+	cleanCart := filepath.Join(root, "clean.p8")
+	writeFile(t, cleanCart, cartContent("local x = 1\n"))
+	m2 := NewManager()
+	m2.SetFolders([]Folder{{Path: root}})
+	clean := m2.Snapshot().RootUnits[source.FileURI(cleanCart)]
+	if clean == nil || unit.Tokens.Total != clean.Tokens.Total {
+		t.Fatalf("meta include affected token budget: got %d want %d", unit.Tokens.Total, clean.Tokens.Total)
+	}
+	for _, c := range unit.Assembled.Contributors {
+		if strings.HasSuffix(c.URI, "stub.meta.lua") {
+			t.Fatalf("meta file became cart contributor: %+v", c)
+		}
+	}
+	if unit.Chars > clean.Chars+3 {
+		t.Fatalf("meta include inflated characters beyond failed-include placeholder: got %d clean %d", unit.Chars, clean.Chars)
+	}
+}
+
+func TestRound2StandaloneLuaUsesFolderMetaContext(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"],"files":{"standaloneLuaGlobs":["*.lua"]}}`)
+	writeFile(t, filepath.Join(root, "types.meta.lua"), "---@meta\n---@class Player\n---@field hp number\n")
+	soloPath := filepath.Join(root, "solo.lua")
+	soloURI := source.FileURI(soloPath)
+	soloCode := "---@type Player\nlocal p = {hp = \"bad\"}\nlocal q = p.missing\n"
+	writeFile(t, soloPath, soloCode)
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	m.DidOpen(soloURI, []byte(soloCode), 1, "pico8-lua")
+	snap := m.Snapshot()
+	unit := snap.RootUnits[soloURI]
+	if unit == nil {
+		t.Fatal("standalone solo.lua unit missing")
+	}
+	var assign, missing bool
+	for _, d := range unit.Diagnostics {
+		if d.Code == "assign-type-mismatch" && strings.Contains(d.Message, "hp") {
+			assign = true
+		}
+		if d.Code == "unknown-field" && strings.Contains(d.Message, "missing") {
+			missing = true
+		}
+	}
+	if !assign || !missing {
+		t.Fatalf("standalone meta diagnostics missing assign=%v missing=%v: %+v", assign, missing, unit.Diagnostics)
+	}
+	// Meta overlay changes recompute standalone diagnostics.
+	metaURI := source.FileURI(filepath.Join(root, "types.meta.lua"))
+	m.DidOpen(metaURI, []byte("---@meta\n---@class Player\n---@field hp number\n---@field missing number\n"), 2, "lua")
+	snap = m.Snapshot()
+	unit = snap.RootUnits[soloURI]
+	if unit == nil {
+		t.Fatal("standalone unit missing after meta update")
+	}
+	for _, d := range unit.Diagnostics {
+		if d.Code == "unknown-field" && strings.Contains(d.Message, "missing") {
+			t.Fatalf("standalone diagnostics not recomputed after meta change: %+v", unit.Diagnostics)
+		}
+	}
+}
+
+func TestRound2MetaDiagnosticsClearAndConfigSeverity(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	metaPath := filepath.Join(root, "bad.meta.lua")
+	metaURI := source.FileURI(metaPath)
+	writeFile(t, metaPath, "---@meta\n---@param x\nfunction f(x) end\n")
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	target := targetByURI(snap.PublishTargets(), metaURI)
+	if target == nil || len(target.Diagnostics) != 1 {
+		t.Fatalf("initial meta diagnostics = %+v", target)
+	}
+	// Directive suppression inside the meta file clears the published warning.
+	m.DidOpen(metaURI, []byte("---@meta\n---@diagnostic disable-next-line: malformed-annotation\n---@param x\nfunction f(x) end\n"), 2, "lua")
+	snap = m.Snapshot()
+	target = targetByURI(snap.PublishTargets(), metaURI)
+	if target == nil || len(target.Diagnostics) != 0 {
+		t.Fatalf("directive-suppressed meta diagnostics not cleared: %+v", target)
+	}
+	// Severity override information.
+	m.DidClose(metaURI)
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"],"diagnostics":{"severities":{"malformed-annotation":"information"}}}`)
+	snap = m.Snapshot()
+	target = targetByURI(snap.PublishTargets(), metaURI)
+	if target == nil || len(target.Diagnostics) != 1 || target.Diagnostics[0].Severity != "information" {
+		t.Fatalf("meta severity override = %+v", target)
+	}
+}

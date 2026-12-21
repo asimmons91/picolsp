@@ -78,6 +78,7 @@ func AnalyzeWithOptions(root assembly.Root, resolver assembly.Resolver, cfg conf
 		})
 	}
 	// Lex/parse assembled code, except carts with no __lua__ region.
+	syntaxError := false
 	if root.Kind == assembly.RootStandalone || (model != nil && model.HasLua()) {
 		tree := parser.Parse(asm.Text)
 		u.Tree = tree
@@ -85,6 +86,7 @@ func AnalyzeWithOptions(root assembly.Root, resolver assembly.Resolver, cfg conf
 			if inSuppressedSpan(d.Span, asm.SuppressedSyntaxSpans) {
 				continue
 			}
+			syntaxError = true
 			uri, span, ok := asm.Map.MapSpan(d.Span)
 			if !ok {
 				uri, span = root.URI, d.Span
@@ -105,7 +107,7 @@ func AnalyzeWithOptions(root assembly.Root, resolver assembly.Resolver, cfg conf
 		// Type checking runs over the assembled unit with ambient meta/catalog
 		// definitions. Suppress type diagnostics when the unit has syntax
 		// errors to avoid cascades on broken code.
-		emit := len(u.Tree.Diagnostics) == 0
+		emit := !syntaxError
 		originKey := func(flat int) string {
 			if u.Assembled == nil || u.Assembled.Map == nil {
 				return ""

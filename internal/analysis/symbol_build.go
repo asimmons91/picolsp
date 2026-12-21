@@ -437,8 +437,15 @@ func (b *builder) processDocBlock(doc *luacats.DocBlock) {
 				b.addDocTypeRefs(tag, ann.Type, locateReturnRestStart(tag.Args))
 			}
 		case "field":
-			if ann, err := luacats.ParseFieldTag(tag); err == nil && ann.Type != nil {
-				b.addDocTypeRefs(tag, ann.Type, locateFieldRestStart(tag.Args))
+			if ann, err := luacats.ParseFieldTag(tag); err == nil {
+				if ann.Indexer && ann.Key != nil {
+					if idx := strings.Index(tag.Args, ann.Key.Raw); idx >= 0 {
+						b.addDocTypeRefs(tag, ann.Key, idx)
+					}
+				}
+				if ann.Type != nil {
+					b.addDocTypeRefs(tag, ann.Type, locateFieldRestStart(tag.Args))
+				}
 			}
 		case "type":
 			if expr, err := luacats.ParseTypeTag(tag); err == nil {
@@ -564,7 +571,7 @@ func (b *builder) processTypeDeclaration(doc *luacats.DocBlock, tag luacats.DocT
 	// @class/@enum tag inside the block).
 	for _, ft := range fieldTagsForTypeTag(doc, tag) {
 		ann, err := luacats.ParseFieldTag(ft)
-		if err != nil {
+		if err != nil || ann.Indexer || ann.Name == "" {
 			continue
 		}
 		nameStart := ft.ArgsOffset

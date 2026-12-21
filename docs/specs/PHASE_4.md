@@ -46,12 +46,12 @@ API catalog typing needs (`API-*`).
 | `internal/types` | Type model, canonical formatting, assignability/subtyping, union/optional/class/generic operations, overload resolution, inference/checker, diagnostic codes/catalog |
 | `internal/analysis` | Per-unit type snapshot attachment: meta definitions merged with catalog + cart symbols, type info per expression/binding, type-aware queries, diagnostic aggregation for shared `.lua` |
 | `internal/config` | Activates `metaFiles` (workspace-folder scoped); `diagnostics.severities` accepts all Phase 4 codes |
-| `internal/workspace` | Loads/caches configured meta files per folder, injects into unit contexts, invalidates on config/meta file changes |
+| `internal/workspace` | Loads configured meta files per folder, injects into unit contexts, recomputes meta environments/diagnostics on config/meta file changes |
 | `internal/lsp` | No new LSP capabilities required; existing hover/completion/signature/publishDiagnostics/`picolsp check` responses become type-aware |
 
 No LSP types in `luacats`/`types`/`analysis`. All analysis remains pure over
-immutable unit snapshots; caches are keyed by content/config/meta hashes and
-recomputed only for affected units.
+immutable unit snapshots; snapshots record content/config/meta hashes and
+rebuild affected contexts on change.
 
 ## 3. Annotation syntax, attachment, and directives
 
@@ -100,7 +100,7 @@ Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
 | `@type Type` | before variable/global declaration, assignment, or table field | Explicit type for the declared symbol(s)/field; overrides inference. For multiple-name declarations, applies the same type to each declared name (or positional variants unsupported). |
 | `@alias Name Type` | comment block | Named alias expanded to Type; conflicting redefinitions → `type-declaration-conflict`. |
 | `@enum Name` | before a table constructor/assignment with constant keys | Declares enum type whose values are literal union of the enum table's constant values (numbers/strings); enum table/keys usable; members typed as literals. Duplicate/conflict as `type-declaration-conflict`. |
-| `@param name? Type` | function comment block | Parameter type; optional marker per pinned syntax; unnamed/positional matching by order; unknown/duplicate/extra `@param` names → `malformed-annotation`. |
+| `@param name? Type` | function comment block | Parameter type; optional marker per pinned syntax; matched by parameter name (including `...`); unknown/duplicate/extra `@param` names → `malformed-annotation` (no positional fallback). |
 | `@vararg Type` | function comment block | Type of `...` vararg elements. |
 | `@return Type` | function comment block, repeated | Positional return types in order; fewer annotations → unannotated positions inferred; explicit annotations override inference for all annotated positions. |
 | `@overload fun(params): returns` | function comment block | Additional call signature; tried alongside the primary signature per §4.4. Parameter names/types use `fun` grammar. |
@@ -283,10 +283,10 @@ preserved comments and silently ignored.
      expression `...` uses enclosing function's vararg type.
 - **Methods/`self`:** `function T:m(...)` in a known class/table context gives
   implicit `self: T`; colon calls check receiver type against `self` (mismatch
-  → `param-type-mismatch` on self? report as `param-type-mismatch` at method
-  name or receiver; define message identifies self); catalog string methods
-  type on `string`; dot calls do not bind self. Methods declared via
-  `@field m fun(self: T, ...): ...` supported.
+  → `param-type-mismatch` anchored at the method-name token, message
+  `Argument 1 (self) ...`); catalog string methods type on `string`; dot calls
+  do not bind self. Methods declared via `@field m fun(self: T, ...): ...`
+  supported.
 - **Multiple assignment/returns:** positional matching; missing positions
   `nil`; extra values allowed/ignored for assignment targets (Lua semantics;
   no diagnostic for extra returns); return positions checked against
@@ -371,9 +371,9 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   `__pow`, `__unm`, `__concat`, `__len`, `__eq`, `__lt`, `__le`; bitwise
   `__and`, `__or`, `__xor` and shifts/rotations `__shl`, `__shr`, `__lshr`,
   `__rotl`, `__rotr`, verified by `META-001`; unary `~` has no metamethod and
-  z8lua-style names such as `__band`/`__bnot`/`__bor`/`__bxor` are not
-  consulted per `META-002`, since bitwise operations only consult
-  `__and`/`__or`/`__xor`) with annotated function signatures: operator allowed with result type =
+  z8lua-style names `__band`/`__bor`/`__bxor`/`__bnot` are not consulted per
+  `META-002`, since bitwise operations only consult `__and`/`__or`/`__xor`)
+  with annotated function signatures: operator allowed with result type =
   metamethod return; `__call` allows calling table values with call
   signatures; known metatable lacking required metamethod →
   `operator-type-mismatch`; unknown metatable → permissive (`any` result, no
@@ -434,7 +434,8 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   standalone unit only when opted in (Phase 2 rules); if it is both included
   and opted-in, cart contexts win and no standalone diagnostics are emitted.
 - Recompute when any parent cart, meta file, config, or the `.lua` buffer
-  changes; cache per-unit type results keyed by content hashes.
+  changes; unit snapshots record content hashes for future per-unit cache
+  keying.
 - Cart `.p8` document diagnostics remain cart-context diagnostics (cart inline
   + meta + catalog); included `.lua` diagnostics also surface on the cart's
   own diagnostic set? **Rule:** duplicate diagnostics are not copied onto the
@@ -461,7 +462,8 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
 - **Completion:** type-aware member completion:
   - receiver resolved via Phase 4 type inference for variables/expressions
     (annotations + inference + class fields/methods + metatable `__index`
-    fields + string methods + table indexers? indexer fields not named);
+    fields + string methods; indexer entries are not offered as named
+    completion items);
   - member candidates: class declared fields/methods (and inherited/parent
     fields), open inferred table known fields, string methods for string
     receivers, dynamic/open/any receivers yield no member suggestions
@@ -494,13 +496,12 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   generic inference/constraints, operator typing, narrowing, metas,
   `@cast`/`@enum`/`@deprecated` semantics, cycle/recursion guards, error-type
   cascade suppression.
-- **Fixtures:** `testdata/types/<slug>/` (carts/includes/meta files) with
-  golden diagnostics (`diagnostics.golden.json` extended to include
-  context-related expectations where applicable), hover/completion/signature
-  snapshots, definition locations; `testdata/meta/<slug>/` workspace-folder
-  fixtures with `.picolsp.json` activating `metaFiles`; conflict/merge cases;
-  numeric literal annotation cases; PICO-8 metatable/string-method probes
-  (`META-*`/`API-*` in `quirks.md`).
+- **Fixtures:** `testdata/types/<slug>/` standalone `main.lua` fixtures with
+  `diagnostics.golden.json`; `testdata/meta/<slug>/` workspace-folder fixtures
+  with `.picolsp.json` activating `metaFiles`; hover/completion/signature/
+  definition and shared-`.lua`/conflict behavior covered by inline
+  `internal/analysis`/`internal/workspace` regression tests; PICO-8
+  metatable/string-method probes (`META-*`/`API-*` in `quirks.md`).
 - **False-positive regression corpus:** run type checker over all valid
   committed fixtures/oracle carts and assert expected zero or explicitly
   allowlisted diagnostics per fixture (`meta.json` expectations); include
@@ -558,7 +559,8 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   diagnostic codes accepted by `diagnostics.severities`); `internal/lsp`
   (existing handlers become type-aware; meta diagnostics targets; config
   severity/deprecation/directive behavior); `cmd/picolsp` (type diagnostics in
-  `check`, local `.picolsp.json` metaFiles loading/config overrides).
+  `check`, workspace-root `.picolsp.json` metaFiles/severity loading resolved
+  upward from the checked file and configured meta stub validation).
 - **Open decisions resolved/recorded:**
   - Pinned LuaLS snapshot reused: `lua-language-server` commit
     `1d3993bad0b0e5831096621b87e236711401713f` (2026-12-13; retrieved
@@ -573,7 +575,7 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
     `__bor`/`__bxor` are not consulted by the bitwise metamethod table) plus no
     unary-bnot metamethod; backed by
     `testdata/probes/{meta-metamethods,meta-bitwise-unsupported,
-    meta-bnot-unsupported}/`.
+    meta-bor-unsupported,meta-bxor-unsupported,meta-bnot-unsupported}/`.
   - Diagnostic spellings/default severities/message templates (§4.5),
     overload best-candidate ordering, generic unification/constraint
     behavior, structural assignability/variance, and class method-field

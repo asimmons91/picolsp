@@ -251,9 +251,8 @@ Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
   `__mod`, `__pow`, `__unm`, `__concat`, `__len`, `__eq`, `__lt`, `__le`,
   `__call`, `__newindex`, `__and`, `__or`, `__xor`, `__shl`, `__shr`,
   `__lshr`, `__rotl`, `__rotr` (verified by `META-001`); unary `~` has no
-  metamethod and the z8lua-style absent names `__band`/`__bnot` are not
-  consulted (`META-002`; bitwise operations use `__and`/`__or`/`__xor`, so
-  `__bor`/`__bxor` are likewise never consulted). Operators on a known
+  metamethod and the z8lua-style absent names `__band`/`__bor`/`__bxor`/
+  `__bnot` are not consulted (`META-002`). Operators on a known
   metatable lacking the required metamethod emit `operator-type-mismatch`;
   unknown metatable is permissive.
   Dynamic key writes, `rawset`, and unknown metatable/`__index`/operator
@@ -289,8 +288,9 @@ Codes are stable lowercase kebab-case; default severities:
   `Return value expected number, got string`.
 - `relatedInformation` links type diagnostics to the declaration/annotation
   establishing the expectation; identical diagnostics dedupe; error types and
-  `any`/`unknown` suppress cascades; diagnostics inside Phase 1 error-node
-  regions are not reported; units with syntax errors skip type diagnostics.
+  `any`/`unknown` suppress cascades; units with Phase 1 syntax errors skip
+  type diagnostics (so nothing inside error-node regions is reported;
+  suppressed nested-include directive spans are not syntax errors).
 - Every code is configurable through `diagnostics.severities` (unknown
   codes/values warn and are ignored as in Phase 2) and suppressible with
   `---@diagnostic` per §3.3.
@@ -301,10 +301,10 @@ Codes are stable lowercase kebab-case; default severities:
   (Phase 2 POSIX glob semantics; explicit opt-in, no auto-discovery; invalid
   globs warn and are ignored). Meta files never count toward cart token/
   character budgets and are never merged into assembled cart code.
-- Each workspace folder loads and caches its own meta set and injects it into
-  all carts and configured standalone `.lua` units in that folder; included
-  `.lua` inherits the cart's meta context. Open-buffer overlays apply to meta
-  files; snapshot rebuilds recompute meta environments and diagnostics.
+- Each workspace folder loads its own meta set and injects it into all carts
+  and configured standalone `.lua` units in that folder; included `.lua`
+  inherits the cart's meta context. Open-buffer overlays apply to meta files;
+  snapshot rebuilds recompute meta environments and diagnostics.
 - Configured meta files are treated as meta stubs even without an explicit
   `@meta` marker. Stub bodies are not checked; meta files are parsed for
   classes/aliases/enums/fields, function signatures, and annotated global
@@ -354,7 +354,8 @@ Codes are stable lowercase kebab-case; default severities:
   `---@diagnostic` applies within the origin file; budget diagnostics remain
   cart-document-only.
 - Recompute when any parent cart, meta file, config, or buffer changes; type
-  results are per-snapshot keyed by content hashes.
+  results are per-snapshot and unit content hashes are recorded for cache
+  keying.
 
 ## 7. Type-aware tooling
 
@@ -391,11 +392,11 @@ Codes are stable lowercase kebab-case; default severities:
   meta class field accesses); built-in catalog types return null (manual link
   in hover); dynamic/unknown targets return null.
 - Inlay hints/formatting/semantic tokens remain Phase 6; `picolsp check`
-  gains Phase 4 diagnostics/severities (and loads workspace-folder-local
-  `.picolsp.json` metaFiles when present next to the checked file; configured
-  meta files checked directly are validated as meta stubs, with meta
-  diagnostics but without stub body checks) while preserving its output
-  schema.
+  gains Phase 4 diagnostics/severities and resolves the outermost ancestor
+  `.picolsp.json` from the checked file's directory as the workspace root
+  (nested configs are ignored); configured meta files checked directly are
+  validated as meta stubs, with meta diagnostics but without stub body checks,
+  while preserving its output schema.
 
 ## 8. Examples
 
@@ -443,8 +444,8 @@ local joined = value .. "!"
   strings have no metatable/methods (`API-001`), so `s.foo` yields nil/unknown
   without `unknown-field`.
 - Metamethod names follow `META-001`/`META-002` (bitwise `__and/__or/__xor`,
-  shifts/rotations `__shl/__shr/__lshr/__rotl/__rotr`, no `__band`/`__bnot`
-  or unary bnot metamethod; `META-002` directly probes `&`/`~`).
+  shifts/rotations `__shl/__shr/__lshr/__rotl/__rotr`; no
+  `__band`/`__bor`/`__bxor`/`__bnot` or unary bnot metamethod).
 - Literal numeric types normalize value across decimal/hex/binary/fractional
   forms; unrepresentable/out-of-range values are not diagnosed.
 - `@class` table definitions may be empty without requiring declared fields
@@ -460,7 +461,8 @@ local joined = value .. "!"
 - **Probes (`quirks.md`):** `NUM-001`..`NUM-004` (numeric literal forms),
   `API-001`..`API-005` (no string methods, optional forms, returns, globals),
   `META-001`..`META-002` backed by `testdata/probes/{meta-metamethods,
-  meta-bitwise-unsupported,meta-bnot-unsupported}/`.
+  meta-bitwise-unsupported,meta-bor-unsupported,meta-bxor-unsupported,
+  meta-bnot-unsupported}/`.
 - **Phase 4 fixtures:** `testdata/types/{classes-generics,metatables,
   annotations-directives,varargs-returns}/` with `diagnostics.golden.json`;
   workspace-folder meta fixtures `testdata/meta/{user-stubs,conflict}/` with

@@ -41,6 +41,9 @@ func (u *Unit) originLabel(uri string, span source.Span, flat bool) string {
 	if u == nil {
 		return ""
 	}
+	if span.Start == 0 && span.End == 0 {
+		return ""
+	}
 	if flat || uri == "" {
 		if u.Assembled == nil || u.Assembled.Map == nil {
 			return ""
@@ -619,6 +622,44 @@ func (idx *SymbolIndex) userSignatureHelpAtToken(tokens []lexer.Token, tokIdx in
 		}
 	}
 	return res
+}
+
+func (idx *SymbolIndex) receiverHasExplicitAny(tokens []lexer.Token, triggerPos int) bool {
+	if idx == nil || idx.Unit == nil || idx.Unit.Tree == nil {
+		return false
+	}
+	lastIdx := prevSigTokenIdx(tokens, triggerPos)
+	if lastIdx < 0 {
+		return false
+	}
+	baseIdx, _, keys, ok := parseChainEndingAt(tokens, lastIdx)
+	if !ok || baseIdx < 0 || baseIdx >= len(tokens) {
+		return false
+	}
+	baseTok := tokens[baseIdx]
+	if baseTok.Kind != lexer.TokenIdentifier {
+		return false
+	}
+	scope := idx.scopeAtOffset(baseTok.Span.Start)
+	var bind *Binding
+	if scope != nil {
+		bind = idx.resolveLocalAt(scope, baseTok.Text, baseTok.Span.Start)
+	}
+	if bind == nil {
+		bind = idx.Globals[baseTok.Text]
+	}
+	if bind != nil {
+		annot := strings.TrimSpace(bind.TypeAnnotation)
+		if annot != "" && (strings.Contains(annot, "any") || strings.Contains(annot, "unknown")) {
+			return true
+		}
+	}
+	if len(keys) == 0 && idx.Unit.TypeEnv != nil {
+		if gd := idx.Unit.TypeEnv.LookupUserGlobal(baseTok.Text); gd != nil && gd.Type != nil && gd.Type.IsAnyLike() {
+			return true
+		}
+	}
+	return false
 }
 
 func (idx *SymbolIndex) typedReceiverTypeBefore(tokens []lexer.Token, receiverEnd int) *types.Type {

@@ -285,15 +285,6 @@ func (s *Server) registerConfigWatcher(ctx context.Context) {
 	}
 	wasRegistered := s.watcherRegistered
 	s.mu.Unlock()
-	if wasRegistered {
-		// Replace the previous watcher set when config/folder changes alter the
-		// configured meta-file globs.
-		_ = client.UnregisterCapability(ctx, &protocol.UnregistrationParams{
-			Unregisterations: []protocol.Unregistration{{
-				ID: "picolsp-watch-config", Method: "workspace/didChangeWatchedFiles",
-			}},
-		})
-	}
 	watchers := make([]protocol.FileSystemWatcher, 0, len(patterns))
 	for _, pat := range patterns {
 		watchers = append(watchers, protocol.FileSystemWatcher{GlobPattern: protocol.Pattern(pat)})
@@ -302,6 +293,20 @@ func (s *Server) registerConfigWatcher(ctx context.Context) {
 	raw, err := protocol.Marshal(opts)
 	if err != nil {
 		return
+	}
+	if wasRegistered {
+		// Replace the previous watcher set when config/folder changes alter the
+		// configured meta-file globs.
+		if err := client.UnregisterCapability(ctx, &protocol.UnregistrationParams{
+			Unregisterations: []protocol.Unregistration{{
+				ID: "picolsp-watch-config", Method: "workspace/didChangeWatchedFiles",
+			}},
+		}); err == nil {
+			s.mu.Lock()
+			s.watcherRegistered = false
+			s.watcherKey = ""
+			s.mu.Unlock()
+		}
 	}
 	if err := client.RegisterCapability(ctx, &protocol.RegistrationParams{
 		Registrations: []protocol.Registration{{

@@ -1,5 +1,7 @@
 package types
 
+import "github.com/asimmons91/picolsp/internal/source"
+
 // envCloneState deep-copies an Env while preserving internal type identity and
 // cycles. It is used to isolate inline cart declarations and checker mutations
 // from the shared workspace-folder meta environment.
@@ -304,8 +306,8 @@ func (ec *envCloneState) cloneSignature(sig *Signature) *Signature {
 		cp.Params = append(cp.Params, np)
 	}
 	cp.Returns = ec.cloneTypes(sig.Returns)
-	cp.ParamSpans = append(cp.ParamSpans, sig.ParamSpans...)
-	cp.ReturnSpans = append(cp.ReturnSpans, sig.ReturnSpans...)
+	cp.ParamSpans = append([]source.Span(nil), sig.ParamSpans...)
+	cp.ReturnSpans = append([]source.Span(nil), sig.ReturnSpans...)
 	cp.Overloads = nil
 	for _, ov := range sig.Overloads {
 		cp.Overloads = append(cp.Overloads, ec.cloneSignature(ov))

@@ -112,7 +112,7 @@ func lookupMember(t *Type, name string, allowIndexer bool, seen map[*Type]bool) 
 		if f, ok := shapeField(t.Shape, name); ok {
 			return memberFromField(f, name), LookupFound
 		}
-		if t.Shape.Indexer != nil && allowIndexer {
+		if t.Shape.Indexer != nil && allowIndexer && indexerAcceptsNamedKey(t.Shape.Indexer) {
 			return Member{Name: name, Type: t.Shape.Indexer.Value, Optional: true}, LookupFound
 		}
 		if mem, st := lookupMetaIndex(t, name, seen); st != LookupMissing {
@@ -127,7 +127,7 @@ func lookupMember(t *Type, name string, allowIndexer bool, seen map[*Type]bool) 
 			if f, ok := classField(t.Class, name, map[*ClassDef]bool{}); ok {
 				return memberFromField(classFieldWithSubs(t, f), name), LookupFound
 			}
-			if idx := indexerOf(t); idx != nil && allowIndexer {
+			if idx := indexerOf(t); idx != nil && allowIndexer && indexerAcceptsNamedKey(idx) {
 				return Member{Name: name, Type: idx.Value, Optional: true}, LookupFound
 			}
 		}
@@ -302,10 +302,7 @@ func lookupIndex(t *Type, key *Type, keyName string, static bool, seen map[*Type
 		}
 		return Member{}, LookupUnknown, Any()
 	}
-	if t.Kind == KindString {
-		if key != nil && !key.IsAnyLike() && !Assignable(key, Number()) {
-			return Member{Name: keyName, Type: String()}, LookupFound, String()
-		}
+	if t.Kind == KindString || (t.Kind == KindLiteral && t.LitKind == LitString) {
 		return Member{Name: keyName, Type: String()}, LookupFound, String()
 	}
 	if t.Kind == KindTable && t.Shape == nil {
@@ -314,7 +311,7 @@ func lookupIndex(t *Type, key *Type, keyName string, static bool, seen map[*Type
 	if t.Kind != KindTable && t.Kind != KindClass {
 		return Member{}, LookupNotIndexable, Error()
 	}
-	if static && keyName != "" {
+	if static {
 		if mem, st := lookupMember(t, keyName, true, map[*Type]bool{}); st == LookupFound {
 			return mem, LookupFound, mem.Type
 		} else if st == LookupUnknown {
@@ -332,7 +329,7 @@ func lookupIndex(t *Type, key *Type, keyName string, static bool, seen map[*Type
 		return Member{Name: keyName, Type: idx.Value}, LookupFound, idx.Value
 	}
 	if t.Kind == KindClass {
-		if static && keyName != "" {
+		if static {
 			return Member{Name: keyName, Type: Any()}, LookupMissing, Any()
 		}
 		return Member{Name: keyName, Type: Any()}, LookupUnknown, Any()
@@ -341,7 +338,7 @@ func lookupIndex(t *Type, key *Type, keyName string, static bool, seen map[*Type
 		if t.Shape.Open {
 			return Member{Name: keyName, Type: Any()}, LookupUnknown, Any()
 		}
-		if static && keyName != "" {
+		if static {
 			return Member{Name: keyName, Type: Any()}, LookupMissing, Any()
 		}
 		return Member{Name: keyName, Type: Any()}, LookupUnknown, Any()
@@ -352,20 +349,29 @@ func lookupIndex(t *Type, key *Type, keyName string, static bool, seen map[*Type
 // EnumerateMembers returns named members available on t for completion.
 // known is false when t is any/unknown/dynamic or a primitive with no members.
 func EnumerateMembers(t *Type, env *Env) (members []Member, known bool) {
+	return enumerateMembersSeen(t, env, map[*Type]bool{})
+}
+
+func enumerateMembersSeen(t *Type, env *Env, visited map[*Type]bool) (members []Member, known bool) {
 	if t == nil {
 		return nil, false
 	}
 	if t.IsAnyLike() || t.Dynamic {
 		return nil, false
 	}
+	if visited[t] {
+		return nil, true
+	}
+	visited[t] = true
+	defer delete(visited, t)
 	if t.Kind == KindAlias || t.Kind == KindEnum || t.Kind == KindTypeParam {
-		return EnumerateMembers(expandType(t, map[*Type]bool{}), env)
+		return enumerateMembersSeen(expandType(t, map[*Type]bool{}), env, visited)
 	}
 	if t.Kind == KindUnion {
 		byName := map[string]*Member{}
 		anyKnown := false
 		for _, m := range t.Members {
-			ms, k := EnumerateMembers(m, env)
+			ms, k := enumerateMembersSeen(m, env, visited)
 			if !k {
 				continue
 			}
@@ -396,16 +402,15 @@ func EnumerateMembers(t *Type, env *Env) (members []Member, known bool) {
 			}
 		}
 		for _, mem := range byName {
-			if mem.Deprecated {
-				members = append(members, *mem)
-			} else {
-				members = append(members, *mem)
-			}
+			members = append(members, *mem)
 		}
 		return members, true
 	}
 	switch t.Kind {
-	case KindString:
+	case KindString, KindLiteral:
+		if t.Kind == KindLiteral && t.LitKind != LitString {
+			return nil, false
+		}
 		// No string methods in PICO-8 0.2.7 (API-001). Future catalogs may
 		// supply them; known receiver with zero members.
 		return nil, true
@@ -413,12 +418,12 @@ func EnumerateMembers(t *Type, env *Env) (members []Member, known bool) {
 		if t.Shape == nil {
 			return nil, false
 		}
-		seen := map[string]bool{}
-		collectShapeMembers(t.Shape, &members, seen)
-		if mems, _ := metaIndexMembers(t, env); len(mems) > 0 {
+		fieldsSeen := map[string]bool{}
+		collectShapeMembers(t.Shape, &members, fieldsSeen)
+		if mems, _ := metaIndexMembers(t, env, visited); len(mems) > 0 {
 			for _, m := range mems {
-				if !seen[m.Name] {
-					seen[m.Name] = true
+				if !fieldsSeen[m.Name] {
+					fieldsSeen[m.Name] = true
 					members = append(members, m)
 				}
 			}
@@ -428,14 +433,14 @@ func EnumerateMembers(t *Type, env *Env) (members []Member, known bool) {
 		if t.Class != nil {
 			collectClassMembersForType(t, &members, map[string]bool{}, map[*ClassDef]bool{})
 		}
-		seen := map[string]bool{}
+		fieldsSeen := map[string]bool{}
 		for _, m := range members {
-			seen[m.Name] = true
+			fieldsSeen[m.Name] = true
 		}
-		if mems, _ := metaIndexMembers(t, env); len(mems) > 0 {
+		if mems, _ := metaIndexMembers(t, env, visited); len(mems) > 0 {
 			for _, m := range mems {
-				if !seen[m.Name] {
-					seen[m.Name] = true
+				if !fieldsSeen[m.Name] {
+					fieldsSeen[m.Name] = true
 					members = append(members, m)
 				}
 			}
@@ -445,6 +450,16 @@ func EnumerateMembers(t *Type, env *Env) (members []Member, known bool) {
 		return nil, false
 	}
 	return nil, false
+}
+
+func indexerAcceptsNamedKey(idx *Indexer) bool {
+	if idx == nil {
+		return false
+	}
+	if idx.Key == nil || idx.Key.IsAnyLike() || idx.Key.Dynamic {
+		return true
+	}
+	return Assignable(String(), idx.Key)
 }
 
 func collectShapeMembers(s *Shape, out *[]Member, seen map[string]bool) {
@@ -517,7 +532,7 @@ func collectClassMembers(cd *ClassDef, out *[]Member, seen map[string]bool, seen
 	}
 }
 
-func metaIndexMembers(t *Type, env *Env) ([]Member, bool) {
+func metaIndexMembers(t *Type, env *Env, visited map[*Type]bool) ([]Member, bool) {
 	if t == nil || t.Meta == nil {
 		return nil, false
 	}
@@ -531,7 +546,10 @@ func metaIndexMembers(t *Type, env *Env) ([]Member, bool) {
 	if idxMem.Type.Kind == KindFunction {
 		return nil, false
 	}
-	return EnumerateMembers(idxMem.Type, env)
+	if visited[idxMem.Type] {
+		return nil, true
+	}
+	return enumerateMembersSeen(idxMem.Type, env, visited)
 }
 
 func orderedFieldNames(fields map[string]*Field, order []string) []string {

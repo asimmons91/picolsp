@@ -109,22 +109,23 @@ type Param struct {
 
 // Signature is one callable signature.
 type Signature struct {
-	Params          []Param
-	Returns         []*Type
-	Overloads       []*Signature
-	VarargReturns   bool
-	TypeParams      []*TypeParam
-	Doc             string
-	Deprecated      bool
-	DeprecatedText  string
-	Origin          source.Span
-	OriginURI       string
-	Builtin         bool
-	CatalogEntry    string
-	ReturnAnnotated bool
-	ReturnsPending  bool
-	ParamSpans      []source.Span
-	ReturnSpans     []source.Span
+	Params           []Param
+	Returns          []*Type
+	Overloads        []*Signature
+	VarargReturns    bool
+	FixedReturnCount int
+	TypeParams       []*TypeParam
+	Doc              string
+	Deprecated       bool
+	DeprecatedText   string
+	Origin           source.Span
+	OriginURI        string
+	Builtin          bool
+	CatalogEntry     string
+	ReturnAnnotated  bool
+	ReturnsPending   bool
+	ParamSpans       []source.Span
+	ReturnSpans      []source.Span
 }
 
 // FunctionType holds one or more overload signatures.
@@ -695,6 +696,23 @@ func formatType(t *Type, seen map[*Type]bool) string {
 
 // TypeKey returns a stable structural equality key for merging declarations.
 func TypeKey(t *Type) string {
+	if t == nil {
+		return "any"
+	}
+	if t.Kind == KindFunction && t.Func != nil && len(t.Func.Sigs) > 0 {
+		sigs := t.Func.Sigs
+		if len(sigs) == 1 && len(sigs[0].Overloads) > 0 {
+			sigs = sigWithOverloads(sigs[0])
+		}
+		if len(sigs) > 1 {
+			parts := make([]string, 0, len(sigs))
+			for _, sig := range sigs {
+				single := &Type{Kind: KindFunction, Func: &FunctionType{Sigs: []*Signature{sig}}}
+				parts = append(parts, single.String())
+			}
+			return strings.Join(parts, " | ")
+		}
+	}
 	return t.String()
 }
 

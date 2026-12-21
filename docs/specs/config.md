@@ -136,6 +136,8 @@ LSP settings section `picolsp` (editor settings layer overrides file keys):
   keys fall back per key.
 - A nested workspace folder's root config owns files under it; the parent
   folder's excludes do not hide child-owned files.
+- The standalone CLI resolves the outermost ancestor `.picolsp.json` from a
+  checked file's directory as the project root; nested configs are ignored.
 - Config changes trigger full snapshot rebuild, reanalysis, diagnostics and
   code-lens refresh; Phase 2 watches `**/.picolsp.json`, and Phase 4 adds the
   active `metaFiles` globs (re-registering watchers when config or folders

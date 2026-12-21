@@ -783,7 +783,7 @@ powering type-aware completion/hover/signature help and user meta definitions.
   statement attaches to it per pinned LuaLS rules (locals/globals, function
   declarations, fields/table entries, `@type` before assignments); non-doc
   `--` comments or blank lines break attachment as specified. `@param`
-  annotations match by name or position; `@return` positions are ordered;
+  annotations match by parameter name (including `...`); `@return` positions are ordered;
   `@class` blocks merge additively. Standalone `---@diagnostic` comments
   (`disable`, `enable`, `disable-next-line`, `disable-line`, `all`,
   comma-separated codes) apply by file/region/line scope from their location

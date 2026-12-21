@@ -33,12 +33,38 @@ type cliConfigContext struct {
 	metaSrcs  []types.MetaSource
 }
 
+func findCLIConfigRoot(absFile string) string {
+	fileDir := filepath.Dir(absFile)
+	dir := fileDir
+	found := ""
+	for {
+		cfgPath := filepath.Join(dir, config.DefaultPath)
+		if _, err := os.Stat(cfgPath); err == nil {
+			// Keep the outermost ancestor config as the workspace root so a
+			// nested .picolsp.json is not treated as an independent project.
+			found = dir
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	if found == "" {
+		return fileDir
+	}
+	return found
+}
+
 func newCLIConfigContext(absFile string) *cliConfigContext {
 	ctx := &cliConfigContext{cfg: config.Default()}
 	if absFile == "" {
 		return ctx
 	}
-	dir := filepath.Dir(absFile)
+	dir := findCLIConfigRoot(absFile)
 	ctx.root = dir
 	cfgPath := filepath.Join(dir, config.DefaultPath)
 	layer, err := config.LoadFile(cfgPath)
@@ -87,6 +113,18 @@ func (c *cliConfigContext) buildMeta() (*types.Env, []types.Diagnostic) {
 	return types.BuildEnvironment(catalog.Default(), c.metaSrcs)
 }
 
+type cliResolver struct {
+	assembly.OSResolver
+	metaPaths map[string]bool
+}
+
+func (r cliResolver) IsMetaPath(path string) bool {
+	if len(r.metaPaths) == 0 {
+		return false
+	}
+	return r.metaPaths[canonicalCLIPath(path)]
+}
+
 func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
 	abs := canonicalCLIPath(path)
 	uri := source.FileURI(abs)
@@ -97,13 +135,21 @@ func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliCo
 	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
 	cfg := config.Default()
 	var metaEnv *types.Env
+	var resolver assembly.Resolver = assembly.OSResolver{}
 	if ctx != nil {
 		cfg = ctx.cfg
 		if env, _ := ctx.buildMeta(); env != nil {
 			metaEnv = env
 		}
+		if len(ctx.metaPaths) > 0 {
+			metaSet := make(map[string]bool, len(ctx.metaPaths))
+			for _, p := range ctx.metaPaths {
+				metaSet[canonicalCLIPath(p)] = true
+			}
+			resolver = cliResolver{metaPaths: metaSet}
+		}
 	}
-	unit := analysis.AnalyzeWithOptions(root, assembly.OSResolver{}, cfg, analysis.Options{MetaEnv: metaEnv})
+	unit := analysis.AnalyzeWithOptions(root, resolver, cfg, analysis.Options{MetaEnv: metaEnv})
 	return unit, uri
 }
 

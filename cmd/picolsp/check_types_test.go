@@ -76,18 +76,21 @@ function describe(p) end
 	_ = os.Remove(cart)
 }
 
-func TestReviewCLIConfigOnlyReadFromSameDirectory(t *testing.T) {
+func TestReviewCLIConfigUsesOutermostWorkspaceRoot(t *testing.T) {
 	root := t.TempDir()
 	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"diagnostics":{"severities":{"assign-type-mismatch":"off"}}}`)
+	// A nested config would leave assign-type-mismatch at its error default;
+	// the outermost workspace-root config must win and disable it.
+	writeCLIFile(t, filepath.Join(root, "sub", ".picolsp.json"), `{}`)
 	cart := filepath.Join(root, "sub", "main.p8")
 	writeCLIFile(t, cart, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nlocal x = 1\nx = \"bad\"\n")
 	var stdout, stderr bytes.Buffer
 	code := runIO([]string{"check", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
-	if code == 0 {
-		t.Fatalf("ancestor .picolsp.json was applied: code=0 stdout=%s stderr=%s", stdout.String(), stderr.String())
+	if code != 0 {
+		t.Fatalf("workspace-root config not applied: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "assign-type-mismatch") {
-		t.Fatalf("assign-type-mismatch missing from subdir cart: %s", stdout.String())
+	if strings.Contains(stdout.String(), "assign-type-mismatch") {
+		t.Fatalf("root config severity override missing: %s", stdout.String())
 	}
 }
 
@@ -185,5 +188,67 @@ func TestReviewCLISymlinkRootAndMetaFile(t *testing.T) {
 	out = run(cart2)
 	if !strings.Contains(out, "unknown-field") || strings.Contains(out, "malformed-annotation") {
 		t.Fatalf("symlink meta class not loaded (want unknown-field only): %s", out)
+	}
+}
+
+func TestReviewCLIRootMetaFileCheckedAsStubAndMetaInclude(t *testing.T) {
+	root := t.TempDir()
+	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["meta/*.lua","*.meta.lua"]}`)
+	stub := filepath.Join(root, "meta", "a.lua")
+	writeCLIFile(t, stub, "---@meta\n---@return string\nfunction f()\nend\n")
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"check", "--json", stub}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("nested configured meta file checked as Lua body: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stdout.String(), "return-type-mismatch") {
+		t.Fatalf("meta stub body diagnostic emitted: %s", stdout.String())
+	}
+	// Standalone Lua uses the root config meta environment.
+	solo := filepath.Join(root, "solo.lua")
+	writeCLIFile(t, solo, "---@type Player\nlocal p = {hp = 1}\nlocal bad = p.nope\n")
+	writeCLIFile(t, filepath.Join(root, "game.meta.lua"), "---@meta\n---@class Player\n---@field hp number\n")
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"check", "--json", solo}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "unknown-field") {
+		t.Fatalf("standalone CLI meta context failed: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	// Meta files can never be included into cart code.
+	cart := filepath.Join(root, "main.p8")
+	writeCLIFile(t, cart, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include game.meta.lua\nlocal x = 1\n")
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"check", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 || !strings.Contains(stdout.String(), "include-unsupported") {
+		t.Fatalf("CLI meta include not rejected: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stdout.String(), "game.meta.lua\",\"kind\":\"file") {
+		t.Fatalf("meta file included in CLI breakdown: %s", stdout.String())
+	}
+}
+
+func TestReviewCLIBrokenMetaAndTokensConfigWarning(t *testing.T) {
+	root := t.TempDir()
+	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	meta := filepath.Join(root, "broken.meta.lua")
+	writeCLIFile(t, meta, "---@meta\nfunction f(\n")
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"check", "--json", meta}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 || !strings.Contains(stdout.String(), "syntax-error") {
+		t.Fatalf("broken meta syntax error missing: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	// Invalid config warning emitted once for cart tokens command.
+	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), "{invalid")
+	cart := filepath.Join(root, "main.p8")
+	writeCLIFile(t, cart, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na = 1\n")
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"tokens", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("tokens invalid config failed: %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	if strings.Count(stderr.String(), "picolsp:") != 1 {
+		t.Fatalf("tokens config warning count = %d stderr=%q", strings.Count(stderr.String(), "picolsp:"), stderr.String())
 	}
 }

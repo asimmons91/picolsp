@@ -76,11 +76,17 @@ func (s *SuppressionIndex) Suppressed(code string, offset int) bool {
 				if allCount > 0 {
 					allCount--
 				}
+				codeCounts = map[string]int{}
 				codeEnabledOverride = map[string]bool{}
 			} else {
 				for _, c := range d.Dir.Codes {
 					if codeCounts[c] > 0 {
 						codeCounts[c]--
+						if codeCounts[c] == 0 && allCount > 0 {
+							codeEnabledOverride[c] = true
+						} else if codeCounts[c] == 0 {
+							delete(codeEnabledOverride, c)
+						}
 					} else if allCount > 0 {
 						codeEnabledOverride[c] = true
 					}

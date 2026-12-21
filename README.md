@@ -63,11 +63,11 @@ log file.
 breakdown, include/structural diagnostics) and flat `.lua`/text files or `-`
 stdin (Phase 1 flat counting); `.p8.png`/`.p8.rom` are rejected with a clear
 error. `picolsp check` reports cart/include/syntax/budget/type diagnostics for
-carts and standalone `.lua`/flat files (loading a same-directory
-`.picolsp.json` for `metaFiles`/severity overrides, validating configured
-meta stubs directly as meta files without body checks, and reporting the
-unsupported-format warning for binary cart paths), exiting non-zero on
-error-severity diagnostics
+carts and standalone `.lua`/flat files (resolving the outermost ancestor
+`.picolsp.json` from the checked file's directory as the workspace root for
+`metaFiles`/severity overrides, validating configured meta stubs directly as
+meta files without body checks, and reporting the unsupported-format warning
+for binary cart paths), exiting non-zero on error-severity diagnostics
 or I/O/usage errors. For a quick editor dogfood setup, point an LSP client at `picolsp`
 (stdio) with workspace root containing `.p8` carts and optional
 `.picolsp.json` configuration.

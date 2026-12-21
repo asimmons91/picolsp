@@ -317,19 +317,27 @@ func expectedFieldType(expected *Type, name string) *Type {
 		exp = expandType(exp, map[*Type]bool{})
 	}
 	if exp.Kind == KindUnion {
+		var ms []*Type
 		for _, m := range exp.Members {
 			if m.Kind == KindNil {
 				continue
 			}
 			if ft := expectedFieldType(m, name); ft != nil {
-				return ft
+				ms = append(ms, ft)
 			}
 		}
-		return nil
+		if len(ms) == 0 {
+			return nil
+		}
+		return Union(ms...)
 	}
 	if exp.Kind == KindTable || exp.Kind == KindClass {
 		if f := directFieldOf(exp, name); f != nil {
-			return f.Type
+			ft := f.Type
+			if f.Optional {
+				ft = Optional(ft)
+			}
+			return ft
 		}
 		if idx := indexerOf(exp); idx != nil {
 			return idx.Value
@@ -347,14 +355,19 @@ func expectedArrayElem(expected *Type) *Type {
 		exp = expandType(exp, map[*Type]bool{})
 	}
 	if exp.Kind == KindUnion {
+		var ms []*Type
 		for _, m := range exp.Members {
 			if m.Kind == KindNil {
 				continue
 			}
 			if et := expectedArrayElem(m); et != nil {
-				return et
+				ms = append(ms, et)
 			}
 		}
+		if len(ms) == 0 {
+			return nil
+		}
+		return Union(ms...)
 	}
 	if exp.Kind == KindTable {
 		if exp.Shape != nil && exp.Shape.Array {
@@ -380,12 +393,16 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 		var keyName string
 		var keySpan source.Span
 		var valueNode *parser.Node
+		staticKey := false
+		dynamicKey := false
+		arrayKey := false
 		if len(field.Parts) >= 3 && field.Parts[0].Token >= 0 && field.Parts[1].Token >= 0 {
 			t0 := c.tree.Tokens[field.Parts[0].Token]
 			t1 := c.tree.Tokens[field.Parts[1].Token]
 			if t0.Kind == lexer.TokenIdentifier && t1.Kind == lexer.TokenOperator && t1.Text == "=" {
 				keyName = t0.Text
 				keySpan = t0.Span
+				staticKey = true
 				for _, part := range field.Parts[2:] {
 					if part.Node != nil {
 						valueNode = part.Node
@@ -394,7 +411,7 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 				}
 			}
 		}
-		if keyName == "" && len(field.Parts) >= 5 {
+		if !staticKey && len(field.Parts) >= 5 {
 			var keyNode *parser.Node
 			for _, part := range field.Parts {
 				if part.Node != nil {
@@ -407,29 +424,35 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 				}
 			}
 			if keyNode != nil {
+				decodedStringKey := false
 				if keyNode.Kind == parser.NodeStringExpr || keyNode.Kind == parser.NodeLongStringExpr {
 					toks := keyNode.Tokens()
 					if len(toks) > 0 {
 						if s, ok := DecodeStringLiteral(c.tree.Tokens[toks[0]].Text); ok {
 							keyName = s
+							staticKey = true
+							decodedStringKey = true
 							tok := c.tree.Tokens[toks[0]]
 							keySpan = source.Span{Start: tok.Span.Start + 1, End: tok.Span.End - 1}
 						}
 					}
 				}
-				if keyName == "" {
-					// Dynamic or numeric key.
+				if !decodedStringKey {
 					c.inferExpr(keyNode, lexScope, nil)
-					dynamic = true
+					onlyArray = false
 					if keyNode.Kind == parser.NodeNumberExpr {
-						// Numeric constant table key still contributes to array-like values.
-						onlyArray = false
+						// Numeric constant table keys remain array-like.
+						arrayKey = true
+					} else {
+						dynamic = true
+						dynamicKey = true
 					}
 				}
 			}
 		}
-		if keyName == "" && valueNode == nil {
+		if !staticKey && !dynamicKey && !arrayKey && valueNode == nil {
 			// Array-style value field.
+			arrayKey = true
 			for _, part := range field.Parts {
 				if part.Node != nil {
 					valueNode = part.Node
@@ -441,9 +464,9 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 			continue
 		}
 		var fieldExpected *Type
-		if keyName != "" {
+		if staticKey {
 			fieldExpected = expectedFieldType(expected, keyName)
-		} else {
+		} else if arrayKey {
 			fieldExpected = expectedArrayElem(expected)
 		}
 		if fieldDoc != nil && fieldDoc.HasType {
@@ -479,7 +502,7 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 		} else {
 			stored = Widen(stored)
 		}
-		if keyName != "" {
+		if staticKey {
 			onlyArray = false
 			optional := fieldDoc != nil && fieldDoc.HasType && fieldDoc.Deprecated
 			_ = optional
@@ -497,17 +520,18 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 			if keySpan.Start != keySpan.End {
 				c.setTokenInfo(keySpan.Start, &TokenInfo{Type: stored, Kind: "field", Name: keyName, Env: c.env})
 			}
-		} else {
+		} else if arrayKey {
 			arrayTypes = append(arrayTypes, stored)
 		}
 	}
 	if dynamic {
 		shape.Open = true
 		shape.Indexer = &Indexer{Key: Any(), Value: Any()}
+		shape.Array = false
 	}
-	if len(arrayTypes) > 0 {
+	if len(arrayTypes) > 0 && !dynamic {
 		elem := Union(arrayTypes...)
-		if onlyArray && len(shape.Fields) == 0 && !dynamic {
+		if onlyArray && len(shape.Fields) == 0 {
 			shape.Array = true
 			shape.Elem = elem
 		} else {
@@ -734,8 +758,13 @@ func (c *checker) evalUnaryExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 			return Error()
 		}
 		if isTableLike(ot) {
+			if isMetatableUnknown(ot) {
+				return Any()
+			}
 			if mem, st := c.metaField(ot, "__len"); st == LookupFound && mem.Type != nil && mem.Type.Kind == KindFunction {
 				return firstSigReturn(mem.Type)
+			} else if st == LookupUnknown {
+				return Any()
 			}
 		}
 		return Number()
@@ -770,6 +799,7 @@ func (c *checker) evalBinaryExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 }
 
 func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type {
+	permissive := isPermissiveOpOperand(lt) || isPermissiveOpOperand(rt)
 	switch op {
 	case "and":
 		if lt.ContainsAnyLike() || rt.ContainsAnyLike() {
@@ -833,7 +863,7 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 			for _, t := range []*Type{lt, rt} {
 				if isTableLike(t) {
 					if isMetatableUnknown(t) {
-						return String()
+						return Any()
 					}
 					if c.hasMetaField(t, meta) {
 						return c.metamethodReturn(t, meta)
@@ -848,7 +878,7 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 					continue
 				}
 				if isMetatableUnknown(t) {
-					return String()
+					return Any()
 				}
 				if c.hasMetaField(t, meta) {
 					return c.metamethodReturn(t, meta)
@@ -857,6 +887,9 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 			c.addDiag("operator-type-mismatch",
 				fmt.Sprintf("Operator '..' cannot be applied to %s and %s", lt.String(), rt.String()), span)
 			return Error()
+		}
+		if permissive {
+			return String()
 		}
 		if !isStringOrNumber(lt) || !isStringOrNumber(rt) {
 			c.addDiag("operator-type-mismatch",
@@ -871,13 +904,16 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 			for _, t := range []*Type{lt, rt} {
 				if isTableLike(t) {
 					if isMetatableUnknown(t) {
-						return Number()
+						return Any()
 					}
 					if c.hasMetaField(t, meta) {
 						return c.metamethodReturn(t, meta)
 					}
 				}
 			}
+			return Number()
+		}
+		if permissive {
 			return Number()
 		}
 		if isNonNumberConcrete(lt) || isNonNumberConcrete(rt) {
@@ -901,13 +937,16 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 			for _, t := range []*Type{lt, rt} {
 				if isTableLike(t) {
 					if isMetatableUnknown(t) {
-						return Number()
+						return Any()
 					}
 					if c.hasMetaField(t, meta) {
 						return c.metamethodReturn(t, meta)
 					}
 				}
 			}
+			return Number()
+		}
+		if permissive {
 			return Number()
 		}
 		if isNonNumberConcrete(lt) || isNonNumberConcrete(rt) {
@@ -945,6 +984,11 @@ func isNonNumberConcrete(t *Type) bool {
 		return false
 	}
 	return exp.Kind != KindNumber
+}
+
+func isPermissiveOpOperand(t *Type) bool {
+	exp := expandForOp(t)
+	return exp.ContainsAnyLike() || exp.Dynamic
 }
 
 func expandForOp(t *Type) *Type {
@@ -1079,6 +1123,8 @@ func isNonLengthOperand(t *Type) bool {
 	switch exp.Kind {
 	case KindString, KindTable, KindClass:
 		return false
+	case KindLiteral:
+		return exp.LitKind != LitString
 	default:
 		return true
 	}
@@ -1157,7 +1203,8 @@ func (c *checker) evalCallExpr(expr *parser.Node, lexScope *scopeNode) callOutco
 	}
 	base := ch[0]
 	calleeType := c.inferExpr(base, lexScope, nil)
-	argSlots := c.evalArgs(ch[1:], lexScope)
+	argExpressions := ch[1:]
+	argSlots := c.evalArgs(argExpressions, lexScope, c.expectedArgTypes(calleeType, 0, len(argExpressions)))
 	builtinName := ""
 	if base.Kind == parser.NodeNameExpr {
 		idx := FirstTokenIdx(c.tree, base)
@@ -1222,8 +1269,8 @@ func (c *checker) evalMethodCallExpr(expr *parser.Node, lexScope *scopeNode) cal
 		c.res.ReceiverTypes[colonPos] = baseType
 	}
 	argExpressions := ch[1:]
-	argSlots := c.evalArgs(argExpressions, lexScope)
 	if methodTokIdx < 0 {
+		argSlots := c.evalArgs(argExpressions, lexScope, nil)
 		return callOutcome{types: []*Type{Any()}, slots: argSlots}
 	}
 	mtok := c.tree.Tokens[methodTokIdx]
@@ -1259,6 +1306,7 @@ func (c *checker) evalMethodCallExpr(expr *parser.Node, lexScope *scopeNode) cal
 		c.addDiag("not-indexable", "Cannot index value of type "+baseType.String(), mtok.Span)
 		calleeType = Error()
 	}
+	argSlots := c.evalArgs(argExpressions, lexScope, c.expectedArgTypes(calleeType, 1, len(argExpressions)))
 	receiverSlot := valueSlot{typ: baseType, node: baseNode, span: mtok.Span, isReceiver: true}
 	allArgs := append([]valueSlot{receiverSlot}, argSlots...)
 	out := c.resolveAndCheckCall(calleeType, allArgs, true, mtok.Span, mtok.Text, lexScope)
@@ -1282,7 +1330,7 @@ func (c *checker) evalMethodCallExpr(expr *parser.Node, lexScope *scopeNode) cal
 	return out
 }
 
-func (c *checker) evalArgs(nodes []*parser.Node, lexScope *scopeNode) []valueSlot {
+func (c *checker) evalArgs(nodes []*parser.Node, lexScope *scopeNode, expected []*Type) []valueSlot {
 	var out []valueSlot
 	for i, n := range nodes {
 		if i == len(nodes)-1 && n != nil &&
@@ -1297,8 +1345,53 @@ func (c *checker) evalArgs(nodes []*parser.Node, lexScope *scopeNode) []valueSlo
 			out = append(out, slots...)
 			continue
 		}
-		typ := c.inferExpr(n, lexScope, nil)
+		var exp *Type
+		if i < len(expected) {
+			exp = expected[i]
+		}
+		typ := c.inferExpr(n, lexScope, exp)
 		out = append(out, valueSlot{typ: typ, node: n, span: nodeSpan(n)})
+	}
+	return out
+}
+
+func (c *checker) expectedArgTypes(calleeType *Type, baseOffset, count int) []*Type {
+	if count == 0 || calleeType == nil {
+		return nil
+	}
+	t := expandForOp(calleeType)
+	if t.IsAnyLike() || t.Dynamic || t.Kind == KindUnion {
+		return nil
+	}
+	sigs := []*Signature(nil)
+	offset := baseOffset
+	switch t.Kind {
+	case KindFunction:
+		if t.Func != nil {
+			sigs = t.Func.Sigs
+		}
+	case KindTable, KindClass:
+		if t.Meta != nil && !t.Meta.IsAnyLike() && !t.Meta.Dynamic {
+			if mem, st := LookupMember(t.Meta, "__call"); st == LookupFound && mem.Type != nil && mem.Type.Kind == KindFunction && mem.Type.Func != nil {
+				sigs = mem.Type.Func.Sigs
+				offset++
+			}
+		}
+	}
+	if len(sigs) == 0 {
+		return nil
+	}
+	out := make([]*Type, count)
+	for i := 0; i < count; i++ {
+		var ts []*Type
+		for _, sig := range sigs {
+			if pt, ok := paramTypeAt(sig, i+offset); ok && pt != nil && !pt.IsAnyLike() {
+				ts = append(ts, pt)
+			}
+		}
+		if len(ts) > 0 {
+			out[i] = Union(ts...)
+		}
 	}
 	return out
 }
@@ -1698,12 +1791,18 @@ func unifyTypeParams(param, arg *Type, bindings map[string]*Type, boundArg map[s
 			if idx := indexerOf(argExp); idx != nil {
 				unifyTypeParams(param.Shape.Indexer.Value, idx.Value, bindings, boundArg, argIdx, seen)
 			} else if argExp.Kind == KindTable && argExp.Shape != nil {
-				for _, f := range argExp.Shape.Fields {
-					unifyTypeParams(param.Shape.Indexer.Value, f.Type, bindings, boundArg, argIdx, seen)
+				for _, name := range orderedFieldNames(argExp.Shape.Fields, argExp.Shape.FieldOrder) {
+					if f := argExp.Shape.Fields[name]; f != nil {
+						unifyTypeParams(param.Shape.Indexer.Value, f.Type, bindings, boundArg, argIdx, seen)
+					}
 				}
 			}
 		}
-		for name, pf := range param.Shape.Fields {
+		for _, name := range orderedFieldNames(param.Shape.Fields, param.Shape.FieldOrder) {
+			pf := param.Shape.Fields[name]
+			if pf == nil {
+				continue
+			}
 			if field := directFieldOf(argExp, name); field != nil {
 				pft := pf.Type
 				if pf.Optional {

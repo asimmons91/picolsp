@@ -433,11 +433,17 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 	typeParams := map[string]*TypeParam{}
 	var unresolved []string
 	if doc != nil {
-		for _, gp := range doc.Generics {
+		for gi, gp := range doc.Generics {
 			tp := &TypeParam{Name: gp.Name}
 			if gp.Constraint != nil {
 				ct, u := resolveTypeExprDiag(gp.Constraint, env, typeParams)
-				unresolved = append(unresolved, u...)
+				span := doc.Span
+				if gi < len(doc.GenericSpans) {
+					span = doc.GenericSpans[gi]
+				}
+				for _, name := range u {
+					report("malformed-annotation", "Unresolved type name '"+name+"' in annotation", span)
+				}
 				tp.Constraint = ct
 			}
 			typeParams[gp.Name] = tp
@@ -450,13 +456,21 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 	var varargAnn *luacats.ParamAnnotation
 	var varargSpan source.Span
 	validNames := map[string]bool{}
+	hasVararg := false
 	for _, p := range params {
 		validNames[p.Name] = true
+		if p.Vararg {
+			hasVararg = true
+		}
 	}
 	if doc != nil {
 		for _, ps := range doc.Params {
 			ann := ps.Ann
 			if ann.Name == "..." || ann.Vararg {
+				if !hasVararg {
+					report("malformed-annotation", "Malformed @param annotation: unknown vararg parameter '...'", ps.Span)
+					continue
+				}
 				if varargAnn != nil {
 					report("malformed-annotation", "Malformed @param annotation: duplicate vararg parameter annotation", ps.Span)
 					continue
@@ -477,7 +491,9 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 			paramSpans[ann.Name] = ps.Span
 		}
 		if doc.Vararg != nil {
-			if varargAnn != nil {
+			if !hasVararg {
+				report("malformed-annotation", "Malformed @vararg annotation: function has no vararg parameter", doc.Span)
+			} else if varargAnn != nil {
 				report("malformed-annotation", "Malformed @vararg annotation: vararg already annotated", doc.Span)
 			} else {
 				varargAnn = doc.Vararg
@@ -516,6 +532,7 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 		sig.ParamSpans = append(sig.ParamSpans, paramSpans[p.Name])
 	}
 	if doc != nil {
+		variadicIdx := -1
 		for _, rs := range doc.Returns {
 			rt := Any()
 			if rs.Ann.Type != nil {
@@ -525,18 +542,38 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 					report("malformed-annotation", "Unresolved type name '"+name+"' in @return annotation", rs.Span)
 				}
 			}
+			if rs.Ann.Variadic && variadicIdx < 0 {
+				variadicIdx = len(sig.Returns)
+			}
 			sig.Returns = append(sig.Returns, rt)
 			if rs.Ann.Variadic {
 				sig.VarargReturns = true
 			}
 			sig.ReturnSpans = append(sig.ReturnSpans, rs.Span)
 		}
+		if variadicIdx >= 0 {
+			sig.FixedReturnCount = variadicIdx
+		}
 		sig.ReturnAnnotated = len(doc.Returns) > 0
-		for _, ov := range doc.Overloads {
-			osig := funcTypeToSignature(ov, env, typeParams, &unresolved)
+		for oi, ov := range doc.Overloads {
+			var ovUnresolved []string
+			osig := funcTypeToSignature(ov, env, typeParams, &ovUnresolved)
 			if osig != nil {
 				osig.Origin = origin
 				osig.OriginURI = originURI
+				osig.TypeParams = append([]*TypeParam(nil), sig.TypeParams...)
+				span := doc.Span
+				if oi < len(doc.OverloadSpans) {
+					span = doc.OverloadSpans[oi]
+				}
+				seenOV := map[string]bool{}
+				for _, name := range ovUnresolved {
+					if seenOV[name] {
+						continue
+					}
+					seenOV[name] = true
+					report("malformed-annotation", "Unresolved type name '"+name+"' in annotation", span)
+				}
 				sig.Overloads = append(sig.Overloads, osig)
 			}
 		}
@@ -626,7 +663,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 				decls = append(decls, metaTypeDecl{
 					kind: "class", name: c.Name, class: c, span: classTagSpan(info, c.Name),
 					uri: ms.URI, doc: info.Doc, info: info, fields: fields,
-					generics: append(mergeClassGenerics(c.Generics, nil), info.Generics...),
+					generics: mergeClassGenerics(c, info.Generics),
 				})
 			}
 			for _, a := range info.Aliases {
@@ -706,6 +743,9 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 						Span:    d.span, URI: d.uri,
 						Related: []Related{{URI: cd.OriginURI, Span: cd.Origin, Message: "Previous class declaration"}},
 					})
+					// Later declaration wins on conflict.
+					cd.ParentName = d.class.Parent
+					cd.Parent = parent
 				}
 			}
 			for _, fs := range d.fields {
@@ -719,6 +759,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 						diags = append(diags, Diagnostic{
 							Code:    "type-declaration-conflict",
 							Message: "Conflicting indexer type on class '" + d.name + "'", Span: fs.Span, URI: d.uri,
+							Related: []Related{{URI: cd.OriginURI, Span: cd.Origin, Message: "Previous class declaration"}},
 						})
 					}
 					cd.Indexer = &Indexer{Key: key, Value: val}
@@ -806,6 +847,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 							Code:    "type-declaration-conflict",
 							Message: "Conflicting value for enum '" + d.name + "' member '" + fs.Ann.Name + "'",
 							Span:    fs.Span, URI: d.uri,
+							Related: []Related{{URI: ed.OriginURI, Span: ed.Origin, Message: "Previous enum declaration"}},
 						})
 						ed.Values[fs.Ann.Name] = ft
 					}
@@ -905,16 +947,37 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 						Method: isMethod, Doc: docSummary(docInfo),
 						Deprecated: sig.Deprecated, DeprecatedText: sig.DeprecatedText,
 					}
+					mergeMemberField := func(existing *Field, ownerKind string) {
+						if existing == nil {
+							return
+						}
+						if TypeKey(existing.Type) != TypeKey(field.Type) || existing.Method != field.Method {
+							rel := []Related{}
+							if existing.OriginURI != "" || existing.Origin.Start != existing.Origin.End {
+								rel = append(rel, Related{URI: existing.OriginURI, Span: existing.Origin, Message: "Previous declaration"})
+							}
+							diags = append(diags, Diagnostic{
+								Code:    "type-declaration-conflict",
+								Message: "Conflicting declaration of member '" + fieldName + "' on " + ownerKind + " '" + baseName + "': " + existing.Type.String() + " vs " + field.Type.String(),
+								Span:    nameSpan, URI: c.ms.URI, Related: rel,
+							})
+							*existing = *field
+							return
+						}
+						if existing.Doc == "" {
+							existing.Doc = field.Doc
+						}
+					}
 					if ownerClass != nil {
 						if existing := ownerClass.Fields[fieldName]; existing != nil {
-							*existing = *field
+							mergeMemberField(existing, "class")
 						} else {
 							ownerClass.Fields[fieldName] = field
 							ownerClass.FieldOrder = append(ownerClass.FieldOrder, fieldName)
 						}
 					} else if ownerTable != nil {
 						if existing := ownerTable.Shape.Fields[fieldName]; existing != nil {
-							*existing = *field
+							mergeMemberField(existing, "table")
 						} else {
 							ownerTable.Shape.Fields[fieldName] = field
 							ownerTable.Shape.FieldOrder = append(ownerTable.Shape.FieldOrder, fieldName)
@@ -1137,7 +1200,10 @@ func classTagSpan(info *DocInfo, name string) source.Span {
 		return source.Span{}
 	}
 	for _, tag := range info.Doc.Tags {
-		if tag.Name == "class" {
+		if tag.Name != "class" {
+			continue
+		}
+		if ann, err := luacats.ParseClassTag(tag); err == nil && (name == "" || ann.Name == name) {
 			return tagSpan(tag)
 		}
 	}
@@ -1148,7 +1214,10 @@ func aliasTagSpan(info *DocInfo, name string) source.Span {
 		return source.Span{}
 	}
 	for _, tag := range info.Doc.Tags {
-		if tag.Name == "alias" {
+		if tag.Name != "alias" {
+			continue
+		}
+		if ann, err := luacats.ParseAliasTag(tag); err == nil && (name == "" || ann.Name == name) {
 			return tagSpan(tag)
 		}
 	}
@@ -1159,7 +1228,10 @@ func enumTagSpan(info *DocInfo, name string) source.Span {
 		return source.Span{}
 	}
 	for _, tag := range info.Doc.Tags {
-		if tag.Name == "enum" {
+		if tag.Name != "enum" {
+			continue
+		}
+		if ann, err := luacats.ParseEnumTag(tag); err == nil && (name == "" || ann.Name == name) {
 			return tagSpan(tag)
 		}
 	}

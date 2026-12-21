@@ -182,9 +182,10 @@ type FieldAnnotation struct {
 
 // ClassAnnotation is a parsed @class tag.
 type ClassAnnotation struct {
-	Name     string
-	Parent   string
-	Generics []string
+	Name        string
+	Parent      string
+	Generics    []string
+	GenericDefs []GenericParam
 }
 
 // AliasAnnotation is a parsed @alias tag.
@@ -276,6 +277,10 @@ func ParseFieldTag(tag DocTag) (FieldAnnotation, error) {
 		close := -1
 		depth := 0
 		for i := 0; i < len(args); i++ {
+			if args[i] == '"' || args[i] == '\'' {
+				i = skipQuotedLiteral(args, i) - 1
+				continue
+			}
 			switch args[i] {
 			case '[':
 				depth++
@@ -336,11 +341,16 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 	}
 	j := i
 	var generics []string
+	var genericDefs []GenericParam
 	if j < len(s) && s[j] == '<' {
 		depth := 0
 		genStart := j + 1
 		closed := false
 		for ; j < len(s); j++ {
+			if s[j] == '"' || s[j] == '\'' {
+				j = skipQuotedLiteral(s, j) - 1
+				continue
+			}
 			switch s[j] {
 			case '<':
 				depth++
@@ -356,21 +366,25 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 						if gp == "" {
 							return ClassAnnotation{}, fmt.Errorf("@class %s: empty generic parameter", name)
 						}
+						gpName := gp
+						var constraint *TypeExpr
 						if colon := topLevelColon(gp); colon >= 0 {
-							gpName := strings.TrimSpace(gp[:colon])
-							constraint := strings.TrimSpace(gp[colon+1:])
-							if gpName == "" || constraint == "" {
+							gpName = strings.TrimSpace(gp[:colon])
+							ctext := strings.TrimSpace(gp[colon+1:])
+							if gpName == "" || ctext == "" {
 								return ClassAnnotation{}, fmt.Errorf("@class %s: malformed generic constraint", name)
 							}
-							if _, err := ParseType(constraint); err != nil {
+							typ, err := ParseType(ctext)
+							if err != nil {
 								return ClassAnnotation{}, fmt.Errorf("@class %s generic %s: %w", name, gpName, err)
 							}
-							gp = gpName
+							constraint = typ
 						}
-						if gp == "" {
-							return ClassAnnotation{}, fmt.Errorf("@class %s: missing generic parameter name", name)
+						if !isGenericParamName(gpName) {
+							return ClassAnnotation{}, fmt.Errorf("@class %s: invalid generic parameter name %q", name, gpName)
 						}
-						generics = append(generics, gp)
+						generics = append(generics, gpName)
+						genericDefs = append(genericDefs, GenericParam{Name: gpName, Constraint: constraint, ConstraintText: constraintText(constraint)})
 					}
 					j++
 					closed = true
@@ -408,7 +422,7 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 	if j < len(s) {
 		return ClassAnnotation{}, fmt.Errorf("@class %s: unexpected trailing text %q", name, s[j:])
 	}
-	return ClassAnnotation{Name: name, Parent: parent, Generics: generics}, nil
+	return ClassAnnotation{Name: name, Parent: parent, Generics: generics, GenericDefs: genericDefs}, nil
 }
 
 func splitTopLevelCommas(s string) []string {
@@ -416,6 +430,10 @@ func splitTopLevelCommas(s string) []string {
 	depth := 0
 	start := 0
 	for i := 0; i < len(s); i++ {
+		if s[i] == '"' || s[i] == '\'' {
+			i = skipQuotedLiteral(s, i) - 1
+			continue
+		}
 		switch s[i] {
 		case '<', '{', '(', '[':
 			depth++
@@ -437,6 +455,10 @@ func splitTopLevelCommas(s string) []string {
 func topLevelColon(s string) int {
 	depth := 0
 	for i := 0; i < len(s); i++ {
+		if s[i] == '"' || s[i] == '\'' {
+			i = skipQuotedLiteral(s, i) - 1
+			continue
+		}
 		switch s[i] {
 		case '<', '{', '(', '[':
 			depth++
@@ -453,7 +475,48 @@ func topLevelColon(s string) int {
 	return -1
 }
 
-// ParseAliasTag parses `Name Type`.
+func skipQuotedLiteral(s string, i int) int {
+	if i < 0 || i >= len(s) || (s[i] != '"' && s[i] != '\'') {
+		return i
+	}
+	quote := s[i]
+	i++
+	for i < len(s) {
+		if s[i] == '\\' {
+			i += 2
+			continue
+		}
+		if s[i] == quote {
+			return i + 1
+		}
+		i++
+	}
+	return len(s)
+}
+
+func isGenericParamName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		if i == 0 {
+			if !isTypeIdentStart(name[i]) {
+				return false
+			}
+		} else if !isTypeIdentContinue(name[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func constraintText(t *TypeExpr) string {
+	if t == nil {
+		return ""
+	}
+	return t.Raw
+}
+
 func ParseAliasTag(tag DocTag) (AliasAnnotation, error) {
 	args := strings.TrimSpace(tag.Args)
 	if args == "" {
@@ -531,6 +594,10 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 		colon := -1
 		d := 0
 		for i := 0; i < len(part); i++ {
+			if part[i] == '"' || part[i] == '\'' {
+				i = skipQuotedLiteral(part, i) - 1
+				continue
+			}
 			switch part[i] {
 			case '{', '(', '<', '[':
 				d++
@@ -542,9 +609,6 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 				if d == 0 && colon < 0 {
 					colon = i
 				}
-			}
-			if colon >= 0 && d == 0 && part[i] == ':' && i != colon {
-				// handled below
 			}
 		}
 		if colon >= 0 {
@@ -565,10 +629,17 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 		if gp.Name == "" {
 			return fmt.Errorf("@generic: missing type parameter name")
 		}
+		if !isGenericParamName(gp.Name) {
+			return fmt.Errorf("@generic: invalid type parameter name %q", gp.Name)
+		}
 		out = append(out, gp)
 		return nil
 	}
 	for i := 0; i < len(s); i++ {
+		if s[i] == '"' || s[i] == '\'' {
+			i = skipQuotedLiteral(s, i) - 1
+			continue
+		}
 		switch s[i] {
 		case '{', '(', '<', '[':
 			depth++

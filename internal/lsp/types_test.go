@@ -243,3 +243,72 @@ func TestLSPTypeSeverityOverridesDeprecatedAndDirectiveSuppression(t *testing.T)
 		t.Fatalf("exit = %d", code)
 	}
 }
+
+func TestRound2LSPMetaDiskEventRefreshAndDiagnosticClearing(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	metaPath := filepath.Join(root, "game.meta.lua")
+	metaURI := source.FileURI(metaPath)
+	writeTestFile(t, metaPath, "---@meta\n---@class Player\n---@field hp number\n")
+	cartPath := filepath.Join(root, "main.p8")
+	cartURI := source.FileURI(cartPath)
+	writeTestFile(t, cartPath, testCart("---@type Player\nlocal p = {hp = 1}\nlocal bad = p.nope\n"))
+	s := startSession(t)
+	defer s.close()
+	s.initialize(root, nil, false, false, false)
+	initial := s.waitDiagWhere(cartURI, "initial", func(p *protocol.PublishDiagnosticsParams) bool {
+		for _, d := range p.Diagnostics {
+			if d.Code == protocol.String("unknown-field") {
+				return true
+			}
+		}
+		return false
+	})
+	if len(initial.Diagnostics) == 0 {
+		t.Fatal("initial unknown-field missing")
+	}
+	// Modify the meta file on disk and notify watched files.
+	writeTestFile(t, metaPath, "---@meta\n---@class Player\n---@field hp number\n---@field nope? string\n")
+	if err := s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{
+		Changes: []protocol.FileEvent{{URI: uri.File(metaPath), Type: protocol.FileChangeTypeChanged}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	refreshed := s.waitDiagWhere(cartURI, "refreshed without unknown-field", func(p *protocol.PublishDiagnosticsParams) bool {
+		for _, d := range p.Diagnostics {
+			if d.Code == protocol.String("unknown-field") {
+				return false
+			}
+		}
+		return true
+	})
+	if len(refreshed.Diagnostics) != 0 {
+		t.Fatalf("refreshed cart diagnostics = %+v", refreshed.Diagnostics)
+	}
+	// Introduce malformed meta annotation and verify publication, then clear it.
+	writeTestFile(t, metaPath, "---@meta\n---@param x\nfunction f(x) end\n")
+	_ = s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{
+		Changes: []protocol.FileEvent{{URI: uri.File(metaPath), Type: protocol.FileChangeTypeChanged}},
+	})
+	bad := s.waitDiagWhere(metaURI, "malformed meta", func(p *protocol.PublishDiagnosticsParams) bool {
+		for _, d := range p.Diagnostics {
+			if d.Code == protocol.String("malformed-annotation") {
+				return true
+			}
+		}
+		return false
+	})
+	if len(bad.Diagnostics) != 1 {
+		t.Fatalf("malformed meta diagnostics = %+v", bad.Diagnostics)
+	}
+	writeTestFile(t, metaPath, "---@meta\n---@class Player\n---@field hp number\n---@field nope? string\n")
+	_ = s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{
+		Changes: []protocol.FileEvent{{URI: uri.File(metaPath), Type: protocol.FileChangeTypeChanged}},
+	})
+	cleared := s.waitDiagWhere(metaURI, "cleared meta", func(p *protocol.PublishDiagnosticsParams) bool {
+		return len(p.Diagnostics) == 0
+	})
+	if len(cleared.Diagnostics) != 0 {
+		t.Fatalf("meta diagnostics not cleared: %+v", cleared.Diagnostics)
+	}
+}
