@@ -830,6 +830,17 @@ f(1)
 	if got := paramHintLabels(ambu, amburi); len(got) != 0 {
 		t.Fatalf("concrete ambiguous overload hints = %v, want none", got)
 	}
+	varargTypedCode := `---@overload fun(x: number, ...: string)
+---@overload fun(y: number, ...: number)
+---@param a number
+---@vararg number
+local function f(a, ...) end
+f(1, "x")
+`
+	vu, vuri = analyzeLua(t, varargTypedCode)
+	if got := paramHintLabels(vu, vuri); !reflect.DeepEqual(got, []string{"x:"}) {
+		t.Fatalf("typed vararg overload hints = %v, want [x:]", got)
+	}
 
 	// Directives in unselected tabs of an included .p8 are not classified.
 	dir := t.TempDir()

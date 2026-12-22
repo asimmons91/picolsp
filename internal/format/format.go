@@ -462,6 +462,234 @@ func buildLoaderLineView(cv *CodeView) *loaderLineView {
 	return view
 }
 
+func candidateCodeView(cv *CodeView, outputs map[int]string) *CodeView {
+	if cv == nil {
+		return &CodeView{Text: []byte{}}
+	}
+	raw := make([]byte, 0, len(cv.Text))
+	lines := make([]CodeLine, 0, len(cv.Lines))
+	pos := 0
+	for _, cl := range cv.Lines {
+		if cl.Start > pos {
+			raw = append(raw, cv.Text[pos:cl.Start]...)
+		}
+		start := len(raw)
+		if out, ok := outputs[cl.OriginLine]; ok {
+			raw = append(raw, out...)
+		} else {
+			raw = append(raw, cv.Text[cl.Start:cl.ContentEnd]...)
+		}
+		contentEnd := len(raw)
+		if cl.End > cl.ContentEnd {
+			raw = append(raw, cv.Text[cl.ContentEnd:cl.End]...)
+		}
+		lines = append(lines, CodeLine{
+			Index: cl.Index, OriginLine: cl.OriginLine,
+			Start: start, ContentEnd: contentEnd, End: len(raw),
+		})
+		pos = cl.End
+	}
+	if pos < len(cv.Text) {
+		raw = append(raw, cv.Text[pos:]...)
+	}
+	c := &CodeView{Text: raw, Lines: lines, LineByOrigin: map[int]int{}}
+	for i, ln := range lines {
+		c.LineByOrigin[ln.OriginLine] = i
+	}
+	return c
+}
+
+func candidateDirectiveData(cand *CodeView) (map[int]bool, map[int]int) {
+	dirs := map[int]bool{}
+	kwRel := map[int]int{}
+	if cand == nil || len(cand.Lines) == 0 {
+		return dirs, kwRel
+	}
+	normData, origins := assembly.NormalizeRootCode(cand.Text)
+	if bytes.HasPrefix(normData, []byte{0xEF, 0xBB, 0xBF}) {
+		normData[0], normData[1], normData[2] = ' ', ' ', ' '
+	}
+	findLine := func(rawOff int) int {
+		i := sort.Search(len(cand.Lines), func(i int) bool { return cand.Lines[i].End > rawOff })
+		if i >= len(cand.Lines) {
+			i = len(cand.Lines) - 1
+		}
+		if i >= 0 && rawOff >= cand.Lines[i].Start && rawOff <= cand.Lines[i].ContentEnd {
+			return i
+		}
+		if i > 0 && rawOff >= cand.Lines[i-1].Start && rawOff <= cand.Lines[i-1].ContentEnd {
+			return i - 1
+		}
+		return -1
+	}
+	for _, site := range assembly.NestedDirectiveSites(normData) {
+		lead := 0
+		for site.LineStart+lead < site.ContentEnd &&
+			(normData[site.LineStart+lead] == ' ' || normData[site.LineStart+lead] == '\t') {
+			lead++
+		}
+		kwNorm := site.LineStart + lead
+		if kwNorm < 0 || kwNorm >= len(origins) || origins[kwNorm] < 0 {
+			continue
+		}
+		rawKw := origins[kwNorm]
+		ci := findLine(rawKw)
+		if ci < 0 {
+			continue
+		}
+		originLine := cand.Lines[ci].OriginLine
+		dirs[originLine] = true
+		if _, exists := kwRel[originLine]; !exists {
+			kwRel[originLine] = rawKw - cand.Lines[ci].Start
+		}
+	}
+	return dirs, kwRel
+}
+
+func sameIntSet(a, b map[int]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func pickRevertOutput(outputs map[int]string, current, original map[int]bool) int {
+	best := -1
+	for line := range current {
+		if !original[line] {
+			if _, ok := outputs[line]; ok && line > best {
+				best = line
+			}
+		}
+	}
+	if best >= 0 {
+		return best
+	}
+	var diff []int
+	for line := range current {
+		if !original[line] {
+			diff = append(diff, line)
+		}
+	}
+	for line := range original {
+		if !current[line] {
+			diff = append(diff, line)
+		}
+	}
+	sort.Ints(diff)
+	for _, line := range diff {
+		best = -1
+		for outLine := range outputs {
+			if outLine <= line && outLine > best {
+				best = outLine
+			}
+		}
+		if best >= 0 {
+			return best
+		}
+	}
+	best = -1
+	for outLine := range outputs {
+		if outLine > best {
+			best = outLine
+		}
+	}
+	return best
+}
+
+// stabilizeFormatOutputs re-evaluates loader-normalized directives and cart
+// markers after all line edits, adjusting spacing or dropping an edit when an
+// earlier whitespace-only line edit changed bare-CR byte consumption.
+func stabilizeFormatOutputs(layout *Layout, cv *CodeView, origView *loaderLineView, outputs map[int]string) {
+	if layout == nil || cv == nil || len(outputs) == 0 {
+		return
+	}
+	origMarkers := map[int]bool{}
+	if origView != nil {
+		for k, ref := range origView.refs {
+			if origView.origMarkers[k] && ref.ci >= 0 && ref.ci < len(cv.Lines) {
+				origMarkers[cv.Lines[ref.ci].OriginLine] = true
+			}
+		}
+	}
+	origDirs := map[int]bool{}
+	for line := range cv.DirectiveLineSet {
+		origDirs[line] = true
+	}
+	for _, dl := range cv.Directives {
+		origDirs[dl.LineIndex] = true
+	}
+	maxIter := len(outputs)*2 + 8
+	for iter := 0; iter < maxIter && len(outputs) > 0; iter++ {
+		cand := candidateCodeView(cv, outputs)
+		changed := false
+		if layout.IsCart {
+			candView := buildLoaderLineView(cand)
+			candMarkers := map[int]bool{}
+			for k, ref := range candView.refs {
+				if candView.origMarkers[k] && ref.ci >= 0 && ref.ci < len(cand.Lines) {
+					candMarkers[cand.Lines[ref.ci].OriginLine] = true
+				}
+			}
+			if !sameIntSet(candMarkers, origMarkers) {
+				if revert := pickRevertOutput(outputs, candMarkers, origMarkers); revert >= 0 {
+					delete(outputs, revert)
+					changed = true
+				}
+			}
+		}
+		if changed {
+			continue
+		}
+		candDirs, kwRel := candidateDirectiveData(cand)
+		if !sameIntSet(candDirs, origDirs) {
+			var diff []int
+			for line := range candDirs {
+				if !origDirs[line] {
+					diff = append(diff, line)
+				}
+			}
+			for line := range origDirs {
+				if !candDirs[line] {
+					diff = append(diff, line)
+				}
+			}
+			sort.Ints(diff)
+			for _, line := range diff {
+				if !candDirs[line] || origDirs[line] {
+					continue
+				}
+				out, ok := outputs[line]
+				if !ok {
+					continue
+				}
+				rel, ok := kwRel[line]
+				if !ok || rel < 0 || rel >= len(out) || out[rel] != '#' ||
+					!strings.HasPrefix(out[rel:], "#include") {
+					continue
+				}
+				outputs[line] = out[:rel+1] + " " + out[rel+1:]
+				changed = true
+				break
+			}
+			if !changed {
+				if revert := pickRevertOutput(outputs, candDirs, origDirs); revert >= 0 {
+					delete(outputs, revert)
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			return
+		}
+	}
+}
+
 func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 	cv := layout.Code
 	if cv == nil || len(cv.Lines) == 0 {
@@ -665,6 +893,7 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 			}
 		}
 	}
+	stabilizeFormatOutputs(layout, cv, loaderView, outputs)
 	return outputs, nil
 }
 

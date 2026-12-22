@@ -299,9 +299,13 @@ func (u *Unit) paramHintApplicable(sig *types.Signature, argTypes []*types.Type,
 			}
 		}
 	}
-	for i := 0; i < argc && i < len(params); i++ {
-		p := params[i]
-		if p.Vararg {
+	for i := 0; i < argc; i++ {
+		var p types.Param
+		if i < len(params) {
+			p = params[i]
+		} else if len(params) > 0 && params[len(params)-1].Vararg {
+			p = params[len(params)-1]
+		} else {
 			continue
 		}
 		at := argTypes[i]

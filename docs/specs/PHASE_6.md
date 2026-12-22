@@ -438,8 +438,9 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
     line-leading unary `#` and `include` when collapsing them would create a
     recognized `#include` directive, and skips indentation changes that would
     turn a code line into a cart section delimiter or loader-recognized `-->8`
-    marker under NUL truncation/bare-CR normalization; unterminated token text
-    (including trailing spaces) is preserved. Quick fixes treat multi-line
+    marker under NUL truncation/bare-CR normalization, rechecking normalized
+    directives/tabs after edits; unterminated token text (including trailing
+    spaces) is preserved. Quick fixes treat multi-line
     token lines, directives, markers, and non-code lines as immutable;
     hypothetical budget projections reassemble from snapshot bytes only (no
     disk fallback) with platform case-folded snapshot lookup; colon inlay

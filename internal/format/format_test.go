@@ -448,6 +448,44 @@ func TestFormatDirectiveBOMUnterminatedAndCartSafety(t *testing.T) {
 		!strings.Contains(got, "\r  -->8\r") {
 		t.Fatalf("consecutive bare-CR marker safeguard failed: %q", got)
 	}
+
+	bomCart := "\xEF\xBB\xBFpico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include lib.lua\nlocal x=1\n__gfx__\n00\n"
+	res, err = FormatDocument([]byte(bomCart), true, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("BOM cart format: %v", err)
+	}
+	got = applyEdits(bomCart, res.Edits)
+	wantBOMCart := "\xEF\xBB\xBFpico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include lib.lua\nlocal x = 1\n__gfx__\n00\n"
+	if got != wantBOMCart {
+		t.Fatalf("BOM cart formatted = %q, want %q", got, wantBOMCart)
+	}
+	if !NewLayout([]byte(got), true).Code.DirectiveLineSet[3] {
+		t.Fatalf("BOM cart directive line not recognized")
+	}
+
+	staleDirective := "local x = y +\r \r# include + 1\n"
+	res, err = FormatDocument([]byte(staleDirective), false, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("stale loader directive format: %v", err)
+	}
+	got = applyEdits(staleDirective, res.Edits)
+	if got != "local x = y +\r\r# include + 1\n" {
+		t.Fatalf("stale loader directive safeguard = %q", got)
+	}
+	if len(NewLayout([]byte(got), false).Code.Directives) != 0 {
+		t.Fatalf("stale loader formatting created a directive: %q", got)
+	}
+
+	staleCart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na\r \r  -->8\rb\nc\n"
+	res, err = FormatDocument([]byte(staleCart), true, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("stale loader cart format: %v", err)
+	}
+	got = applyEdits(staleCart, res.Edits)
+	if len(NewLayout([]byte(got), true).Cart.Tabs) != 1 ||
+		!strings.Contains(got, "\r  -->8\r") {
+		t.Fatalf("stale loader marker safeguard failed: %q", got)
+	}
 }
 
 func TestFormatLongTokensAreByteUntouched(t *testing.T) {

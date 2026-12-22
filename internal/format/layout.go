@@ -224,12 +224,10 @@ func (l *Layout) discoverDirectives() {
 		return
 	}
 	normData, origins := assembly.NormalizeRootCode(cv.Text)
-	if len(l.BOM) > 0 {
-		for i, rawOff := range origins {
-			if rawOff >= 0 && rawOff < len(l.BOM) {
-				normData[i] = ' '
-			}
-		}
+	if bytes.HasPrefix(normData, []byte{0xEF, 0xBB, 0xBF}) {
+		// Ignore a BOM at the start of the root code stream; a cart header BOM
+		// is outside root code and must not blank the first code bytes.
+		normData[0], normData[1], normData[2] = ' ', ' ', ' '
 	}
 	originAt := func(rawOff int) (int, bool) {
 		return l.OriginForCodeOffset(rawOff)
