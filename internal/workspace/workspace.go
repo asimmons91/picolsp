@@ -738,7 +738,7 @@ func discoverMetaPaths(folder FolderState, overlays map[string]Document) []strin
 	seen := map[string]bool{}
 	var paths []string
 	addIfMatch := func(p, relSlash string) {
-		if isBinaryCartPath(p) {
+		if isBinaryCartPath(p) || strings.HasSuffix(strings.ToLower(p), ".p8") {
 			return
 		}
 		if config.MatchAny(folder.Config.Workspace.Exclude, relSlash) {
@@ -1059,6 +1059,9 @@ func aggregateParentDiagnostics(parents []*analysis.Unit, uri string) []analysis
 	groups := map[string]*parentDiagGroup{}
 	order := []string{}
 	messagesBySpan := map[string]map[string]bool{}
+	maxSeverityBySpan := map[string]source.Severity{}
+	severitySetBySpan := map[string]map[source.Severity]bool{}
+	contextsBySpan := map[string]map[string]*analysis.Unit{}
 	for _, p := range parents {
 		if p == nil {
 			continue
@@ -1087,19 +1090,31 @@ func aggregateParentDiagnostics(parents []*analysis.Unit, uri string) []analysis
 				messagesBySpan[spanKey] = map[string]bool{}
 			}
 			messagesBySpan[spanKey][d.Message] = true
+			if severitySetBySpan[spanKey] == nil {
+				severitySetBySpan[spanKey] = map[source.Severity]bool{}
+			}
+			severitySetBySpan[spanKey][d.Severity] = true
+			if workspaceSeverityRank(d.Severity) > workspaceSeverityRank(maxSeverityBySpan[spanKey]) {
+				maxSeverityBySpan[spanKey] = d.Severity
+			}
+			if contextsBySpan[spanKey] == nil {
+				contextsBySpan[spanKey] = map[string]*analysis.Unit{}
+			}
+			contextsBySpan[spanKey][p.RootURI] = p
 		}
 	}
 	var out []analysis.Diagnostic
 	for _, key := range order {
 		g := groups[key]
 		d := g.diag
-		d.Severity = g.severity
 		spanKey := d.Code + "\x00" + itoa(d.Span.Start) + "\x00" + itoa(d.Span.End)
+		d.Severity = maxSeverityBySpan[spanKey]
+		contexts := contextsBySpan[spanKey]
 		contextDependent := false
-		if d.Code != "syntax-error" && len(g.contexts) < totalContexts {
+		if d.Code != "syntax-error" && len(contexts) < totalContexts {
 			contextDependent = true
 		}
-		if len(g.severitySet) > 1 {
+		if len(severitySetBySpan[spanKey]) > 1 {
 			contextDependent = true
 		}
 		if len(messagesBySpan[spanKey]) > 1 {
@@ -1109,13 +1124,13 @@ func aggregateParentDiagnostics(parents []*analysis.Unit, uri string) []analysis
 			contextDependent = true
 		}
 		if contextDependent {
-			contextURIs := make([]string, 0, len(g.contexts))
-			for cu := range g.contexts {
+			contextURIs := make([]string, 0, len(contexts))
+			for cu := range contexts {
 				contextURIs = append(contextURIs, cu)
 			}
 			sort.Strings(contextURIs)
 			for _, cu := range contextURIs {
-				p := g.contexts[cu]
+				p := contexts[cu]
 				msg := "Checked in '" + p.Name + "'"
 				d.Related = append(d.Related, analysis.RelatedInformation{
 					URI: cu, Span: p.AnchorSpan, Message: msg,

@@ -1782,6 +1782,12 @@ func (c *checker) captureBranchStates(bs *branchSnapshot) map[*VarSymbol]varStat
 func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, overrides map[*VarSymbol]*Type, base *branchSnapshot) map[*VarSymbol]varState {
 	savedEnv := c.env
 	ec := savedEnv.cloneState()
+	savedStmtSigs := c.stmtSignatures
+	branchStmtSigs := make(map[*parser.Node]*Signature, len(savedStmtSigs))
+	for node, sg := range savedStmtSigs {
+		branchStmtSigs[node] = ec.cloneSignature(sg)
+	}
+	c.stmtSignatures = branchStmtSigs
 	c.env = ec.env
 	c.restoreBranchState(base)
 	for sym, st := range base.states {
@@ -1789,6 +1795,8 @@ func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, over
 		cloned.typ = ec.cloneType(st.typ)
 		cloned.cast = ec.cloneType(st.cast)
 		cloned.narrowedBase = ec.cloneType(st.narrowedBase)
+		cloned.signature = ec.cloneSignature(st.signature)
+		cloned.signatures = ec.cloneSignatures(st.signatures)
 		applyVarState(sym, cloned)
 	}
 	for sym, t := range overrides {
@@ -1803,6 +1811,11 @@ func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, over
 		sym.CastType = nil
 		sym.NarrowedBase = baseType
 	}
+	savedFunc := c.curFunc
+	returnListLen := 0
+	if savedFunc != nil {
+		returnListLen = len(savedFunc.returnLists)
+	}
 	child := &scopeNode{parent: parent, span: block.Span}
 	c.walkBlock(block, child)
 	rawFinal := c.captureBranchStates(base)
@@ -1812,8 +1825,27 @@ func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, over
 		st.typ = mapper.remapType(st.typ)
 		st.cast = mapper.remapType(st.cast)
 		st.narrowedBase = mapper.remapType(st.narrowedBase)
+		st.signature = mapper.remapSignature(st.signature)
+		st.signatures = mapper.remapSignatures(st.signatures)
 		final[sym] = st
 	}
+	if savedFunc != nil {
+		for i := returnListLen; i < len(savedFunc.returnLists); i++ {
+			for j, t := range savedFunc.returnLists[i] {
+				savedFunc.returnLists[i][j] = mapper.remapType(t)
+			}
+		}
+	}
+	for node, bsig := range branchStmtSigs {
+		orig := savedStmtSigs[node]
+		if orig == nil {
+			continue
+		}
+		if mapped := mapper.remapSignature(bsig); mapped != nil && mapped != orig {
+			*orig = *mapped
+		}
+	}
+	c.stmtSignatures = savedStmtSigs
 	c.env = savedEnv
 	c.restoreBranchState(base)
 	return final
@@ -1885,6 +1917,10 @@ func (c *checker) mergeBranchStates(base *branchSnapshot, finals []map[*VarSymbo
 			merged = first
 		}
 		merged.typ = mergeBranchTypes(types, baseState.typ)
+		if merged.typ != nil && merged.typ.Kind == KindFunction && merged.typ.Func != nil && len(merged.typ.Func.Sigs) > 0 {
+			merged.signature = merged.typ.Func.Sigs[0]
+			merged.signatures = merged.typ.Func.Sigs
+		}
 		if baseState.uninitialized {
 			assigned := false
 			for _, st := range states {
@@ -2261,7 +2297,9 @@ func (c *checker) walkNumericFor(stmt *parser.Node, lexScope *scopeNode) {
 			c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
 		}
 	}
-	c.walkBlock(body, loopScope)
+	if body != nil {
+		c.walkBranch(body, loopScope, nil)
+	}
 }
 
 func (c *checker) walkGenericFor(stmt *parser.Node, lexScope *scopeNode) {
@@ -2310,7 +2348,9 @@ func (c *checker) walkGenericFor(stmt *parser.Node, lexScope *scopeNode) {
 		c.recordBinding(sym)
 		c.setTokenInfo(tok.Span.Start, c.tokenInfoForSymbol(sym, nil))
 	}
-	c.walkBlock(body, loopScope)
+	if body != nil {
+		c.walkBranch(body, loopScope, nil)
+	}
 }
 
 func (c *checker) walkRepeat(stmt *parser.Node, lexScope *scopeNode) {

@@ -251,6 +251,17 @@ func (ec *envCloneState) cloneType(t *Type) *Type {
 	return cp
 }
 
+func (ec *envCloneState) cloneSignatures(in []*Signature) []*Signature {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]*Signature, len(in))
+	for i, sig := range in {
+		out[i] = ec.cloneSignature(sig)
+	}
+	return out
+}
+
 func (ec *envCloneState) cloneTypes(in []*Type) []*Type {
 	if len(in) == 0 {
 		return nil

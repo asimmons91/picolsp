@@ -280,7 +280,7 @@ func discoverCLIMetaPaths(root string, cfg config.Config) []string {
 		} else if !d.Type().IsRegular() {
 			return nil
 		}
-		if isBinCartPath(p) {
+		if isBinCartPath(p) || isTextCartPath(p) {
 			return nil
 		}
 		if config.MatchAny(cfg.Workspace.Exclude, relSlash) {

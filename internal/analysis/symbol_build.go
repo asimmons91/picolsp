@@ -507,6 +507,10 @@ func fieldTagsForTypeTag(doc *luacats.DocBlock, target luacats.DocTag) []luacats
 	if doc == nil {
 		return nil
 	}
+	if target.Name != "class" && target.Name != "enum" {
+		// @field attaches to @class/@enum blocks only, never aliases.
+		return nil
+	}
 	targetIdx := -1
 	for i := range doc.Tags {
 		if doc.Tags[i].Offset == target.Offset && doc.Tags[i].Name == target.Name {
@@ -520,21 +524,22 @@ func fieldTagsForTypeTag(doc *luacats.DocBlock, target luacats.DocTag) []luacats
 	prevType := -1
 	for i := 0; i < targetIdx; i++ {
 		switch doc.Tags[i].Name {
-		case "class", "alias", "enum":
+		case "class", "enum":
 			prevType = i
 		}
 	}
 	start := targetIdx + 1
 	if prevType < 0 {
-		// Fields preceding the first type declaration in the block belong to
-		// it (LuaCATS tags are order-independent).
+		// Fields preceding the first class/enum declaration in the block
+		// belong to it (LuaCATS tags are order-independent). Aliases never
+		// consume fields.
 		start = 0
 	}
 	var out []luacats.DocTag
 	for i := start; i < len(doc.Tags); i++ {
 		if i > targetIdx {
 			switch doc.Tags[i].Name {
-			case "class", "alias", "enum":
+			case "class", "enum":
 				return out
 			}
 		}

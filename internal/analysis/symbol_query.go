@@ -623,6 +623,11 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 	// tables and string receivers.
 	receiver, isString, ok := idx.resolveReceiverBefore(tokens, triggerPos)
 	if !ok {
+		if idx.receiverHasMetaGlobalBase(tokens, triggerPos) {
+			if items, found := idx.typedOpenMemberFallback(typedReceiver, prefix, replaceURI, replaceSpan); found {
+				return items
+			}
+		}
 		return nil
 	}
 	if isString {
@@ -646,6 +651,11 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 		return items
 	}
 	if receiver == nil {
+		if idx.receiverHasMetaGlobalBase(tokens, triggerPos) {
+			if items, found := idx.typedOpenMemberFallback(typedReceiver, prefix, replaceURI, replaceSpan); found {
+				return items
+			}
+		}
 		return nil
 	}
 	mset := receiver.memberSetAt(triggerPos)
@@ -678,6 +688,60 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 		items = append(items, item)
 	}
 	return items
+}
+
+func (idx *SymbolIndex) receiverHasMetaGlobalBase(tokens []lexer.Token, triggerPos int) bool {
+	if idx == nil || idx.Unit == nil || idx.Unit.TypeEnv == nil {
+		return false
+	}
+	i := len(tokens) - 1
+	for i >= 0 && tokens[i].Span.End > triggerPos {
+		i--
+	}
+	skipBack := func(j int) int {
+		for j >= 0 && tokens[j].Kind.IsTrivia() {
+			j--
+		}
+		return j
+	}
+	i = skipBack(i)
+	if i >= 0 && tokens[i].Kind == lexer.TokenOperator && (tokens[i].Text == "." || tokens[i].Text == ":") {
+		i = skipBack(i - 1)
+	}
+	for i >= 0 {
+		tok := tokens[i]
+		if tok.Kind != lexer.TokenIdentifier {
+			return false
+		}
+		if gd := idx.Unit.TypeEnv.LookupGlobal(tok.Text); gd != nil && gd.Layer == types.LayerMeta {
+			return true
+		}
+		j := skipBack(i - 1)
+		if j >= 0 && tokens[j].Kind == lexer.TokenOperator && (tokens[j].Text == "." || tokens[j].Text == ":") {
+			i = skipBack(j - 1)
+			continue
+		}
+		return false
+	}
+	return false
+}
+
+func (idx *SymbolIndex) typedOpenMemberFallback(receiver *types.Type, prefix, replaceURI string, replaceSpan source.Span) ([]CompletionItem, bool) {
+	if idx == nil || idx.Unit == nil || receiver == nil || receiver.IsAnyLike() || receiver.Dynamic {
+		return nil, false
+	}
+	members, known := types.EnumerateMembers(receiver, idx.Unit.TypeEnv)
+	if !known || len(members) == 0 {
+		return nil, false
+	}
+	var items []CompletionItem
+	for _, mem := range members {
+		if !strings.HasPrefix(mem.Name, prefix) {
+			continue
+		}
+		items = append(items, idx.Unit.typedMemberCompletionItem(mem, prefix, replaceURI, replaceSpan, 2))
+	}
+	return items, true
 }
 
 // resolveReceiverBefore parses the static receiver expression immediately
@@ -1003,6 +1067,12 @@ func (idx *SymbolIndex) hoverAt(flatOffset int) *HoverResult {
 		return result
 	}
 	if ref != nil && ref.Binding != nil {
+		if info != nil && info.TypedReceiver && info.Kind == "field" && !info.Builtin {
+			if md := idx.Unit.typeInfoHoverMarkdown(info, idx.docBlockMarkdown); md != "" {
+				result.Markdown = md
+				return result
+			}
+		}
 		result.Markdown = idx.userHoverMarkdownAt(ref.Binding, ref.FlatSpan.Start)
 		if info != nil {
 			result.Markdown = idx.appendResolvedTypeHover(result.Markdown, info)
@@ -1830,6 +1900,13 @@ func (u *Unit) DefinitionsAt(uri string, offset int) []SourceLocation {
 		if info != nil && info.DeclURI != "" {
 			out = append(out, SourceLocation{URI: info.DeclURI, Span: info.DeclSpan})
 			continue
+		}
+		if info != nil && info.TypedReceiver && info.Kind == "field" &&
+			(info.DeclSpan.Start != info.DeclSpan.End) && u.Assembled != nil && u.Assembled.Map != nil {
+			if declURI, declSpan, ok := u.Assembled.Map.MapSpan(info.DeclSpan); ok && declURI != "" {
+				out = append(out, SourceLocation{URI: declURI, Span: declSpan})
+				continue
+			}
 		}
 		if ref := u.Symbols.refAt(flatOff); ref != nil {
 			if ref.Binding != nil {

@@ -140,17 +140,20 @@ end
 	}
 	res = checkCode(t, `---@class Foo
 ---@field x number
-function caller1() local a = make(); a.late() end
+function caller1() local a = make(); a.late(); a.nope() end
 function make()
   ---@type Foo
   local f = {x = 1}
   return f
 end
-function caller2() local a = make(); a.late() end
+function caller2() local a = make(); a.late(); a.nope() end
 function Foo.late() end
 `)
-	if got := countDiag(res, "unknown-field", "late"); got != 2 {
+	if got := countDiag(res, "unknown-field", "nope"); got != 2 {
 		t.Fatalf("prepass class identity leak unknown-field count = %d, want 2: %+v", got, res.Diagnostics)
+	}
+	if got := countDiag(res, "unknown-field", "late"); got != 0 {
+		t.Fatalf("forward dot method not predeclared: %+v", res.Diagnostics)
 	}
 	res = checkCode(t, `function a() return b() end
 function b() return c() end

@@ -481,6 +481,10 @@ func splitGenericParamParts(s string) [][2]int {
 		start, end := ranges[i][0], ranges[i][1]
 		if genericPartConstraintStartsFunction(s[start:end]) {
 			for i+1 < len(ranges) {
+				nextPart := s[ranges[i+1][0]:ranges[i+1][1]]
+				if looksLikeBareGenericParam(nextPart) {
+					break
+				}
 				candEnd := ranges[i+1][1]
 				if genericPartFunctionConstraintParses(s[start:candEnd]) {
 					end = candEnd
@@ -493,6 +497,26 @@ func splitGenericParamParts(s string) [][2]int {
 		out = append(out, [2]int{start, end})
 	}
 	return out
+}
+
+func looksLikeBareGenericParam(part string) bool {
+	t := strings.TrimSpace(part)
+	if t == "" || topLevelColon(t) >= 0 || !isGenericParamName(t) {
+		return false
+	}
+	// A short all-uppercase identifier (T, U, K, V, T1) after a function
+	// constraint's return list is a new generic parameter rather than a
+	// return type continuation. Longer PascalCase names remain return types.
+	if len(t) > 2 {
+		return false
+	}
+	for i := 0; i < len(t); i++ {
+		c := t[i]
+		if c >= 'a' && c <= 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 func genericPartConstraintStartsFunction(part string) bool {

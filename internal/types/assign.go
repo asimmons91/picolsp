@@ -303,6 +303,11 @@ func assignStruct(src, dst *Type, seen *assignSeen) bool {
 			if df.Optional || fieldIsMethod(df) {
 				continue
 			}
+			if dst.Kind == KindClass && df.Type != nil && expandForOp(df.Type).Kind == KindFunction {
+				// Class function fields may be attached after table
+				// construction (dot-syntax or later assignments).
+				continue
+			}
 			return false
 		}
 		srcType := sf.Type

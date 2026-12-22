@@ -359,9 +359,19 @@ func (c *checker) resetTransient() {
 	}
 }
 
+func signatureMayNeedReturnInference(sig *Signature) bool {
+	if sig == nil {
+		return false
+	}
+	// Partial annotations (fewer returns than returned positions) still need
+	// body inference for the remaining positions, so the prepass covers all
+	// fixed-return signatures as well as fully unannotated ones.
+	return !sig.ReturnAnnotated || !sig.VarargReturns
+}
+
 func (c *checker) hasUnannotatedGlobalFunction() bool {
 	for _, sym := range c.globals {
-		if sym.IsFunction && sym.Signature != nil && !sym.Signature.ReturnAnnotated {
+		if sym.IsFunction && signatureMayNeedReturnInference(sym.Signature) {
 			return true
 		}
 	}
@@ -687,6 +697,7 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 						"Conflicting value for enum '"+d.name+"' member '"+fs.Ann.Name+"'", fs.Span, rel...)
 					ed.Values[fs.Ann.Name] = ft
 					ed.ValueOrigins[fs.Ann.Name] = fs.Span
+					ed.ValueOriginURIs[fs.Ann.Name] = ""
 				}
 				if fs.Ann.Description != "" {
 					ed.ValueDocs[fs.Ann.Name] = fs.Ann.Description
@@ -695,6 +706,7 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 			}
 			ed.Values[fs.Ann.Name] = ft
 			ed.ValueOrigins[fs.Ann.Name] = fs.Span
+			ed.ValueOriginURIs[fs.Ann.Name] = ""
 			if fs.Ann.Description != "" {
 				ed.ValueDocs[fs.Ann.Name] = fs.Ann.Description
 			}
@@ -757,7 +769,7 @@ func (c *checker) precollectParams(paramsNode *parser.Node, locals map[string]bo
 }
 
 func (c *checker) predeclareFunctionChain(docInfo *DocInfo, stmt *parser.Node, names []string, paramsNode *parser.Node, lastSep string, baseIsLocal bool) {
-	if len(names) < 2 || baseIsLocal || lastSep != ":" {
+	if len(names) < 2 || baseIsLocal {
 		return
 	}
 	var ownerType *Type
@@ -797,6 +809,9 @@ func (c *checker) predeclareFunctionChain(docInfo *DocInfo, stmt *parser.Node, n
 		return
 	}
 	sig := BuildSignature(docInfo, fnParamsFromNode(c.tree, paramsNode), c.env, stmt.Span, "", func(code, msg string, span source.Span) {})
+	if !sig.ReturnAnnotated {
+		sig.ReturnsPending = true
+	}
 	isMethod := lastSep == ":"
 	if isMethod {
 		prependImplicitSelf(sig, ownerType)
@@ -890,7 +905,7 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 		c.precollectBlock(body, child)
 	case parser.NodeAssignStmt:
 		targets, rhs := assignParts(c.tree, stmt)
-		for _, t := range targets {
+		for ti, t := range targets {
 			if t != nil && t.Kind == parser.NodeNameExpr {
 				idx := FirstTokenIdx(c.tree, t)
 				if idx >= 0 {
@@ -902,6 +917,12 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 							sym.FullSpan = stmt.Span
 							sym.BindingStart = tok.Span.Start
 						}
+						var rhsNode *parser.Node
+						if ti < len(rhs) {
+							rhsNode = rhs[ti]
+						} else if len(rhs) > 0 {
+							rhsNode = rhs[len(rhs)-1]
+						}
 						if docInfo != nil {
 							if sym.Doc == nil {
 								sym.Doc = docInfo
@@ -911,11 +932,26 @@ func (c *checker) precollectStmt(stmt *parser.Node, locals map[string]bool) {
 								sym.DeprecatedText = docInfo.DeprecatedText
 							}
 							if docInfo.HasType || len(docInfo.Classes) > 0 || len(docInfo.Enums) > 0 {
-								typ := c.declTypeForDoc(sym, docInfo, rhs, 0, false)
+								typ := c.declTypeForDoc(sym, docInfo, rhs, ti, false)
 								if typ != nil {
 									sym.Type = typ
 									sym.ExplicitType = true
 								}
+							} else if rhsNode != nil && rhsNode.Kind == parser.NodeFunctionExpr &&
+								(len(docInfo.Params) > 0 || len(docInfo.Returns) > 0 || docInfo.Vararg != nil || len(docInfo.Overloads) > 0 || len(docInfo.Generics) > 0) {
+								sig := BuildSignature(docInfo, fnParamsFromNode(c.tree, functionExprParamsNode(rhsNode)), c.env, rhsNode.Span, "", func(code, msg string, span source.Span) {})
+								if docInfo.Deprecated {
+									sig.Deprecated = true
+									sig.DeprecatedText = docInfo.DeprecatedText
+								}
+								if !sig.ReturnAnnotated {
+									sig.ReturnsPending = true
+								}
+								sym.Signature = sig
+								sym.Signatures = sigWithOverloads(sig)
+								sym.Type = &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sym.Signatures}}
+								sym.IsFunction = true
+								sym.Kind = "function"
 							}
 						}
 						if sym.Kind == "" {
@@ -1165,6 +1201,7 @@ func (c *checker) enumTableType(ed *EnumDef, rhs []*parser.Node, rhsIndex int, s
 					if sp, ok := origins[k]; ok {
 						ed.ValueOrigins[k] = sp
 					}
+					ed.ValueOriginURIs[k] = ""
 				}
 				if !ed.UnderlyingExplicit {
 					var ms []*Type
@@ -1221,6 +1258,12 @@ func (c *checker) tokenInfoForSymbol(sym *VarSymbol, typ *Type) *TokenInfo {
 		Signature: sym.Signature, Signatures: sym.Signatures,
 		Deprecated: sym.Deprecated, DeprecatedText: sym.DeprecatedText,
 		DeclSpan: sym.NameSpan, DeclURI: sym.URI, Env: c.env,
+	}
+	if typ != nil && typ.Kind == KindFunction && typ.Func != nil && len(typ.Func.Sigs) > 0 {
+		// Casts/narrowing can replace a function-valued symbol's effective
+		// type; keep hover/signature help metadata aligned with that type.
+		info.Signature = typ.Func.Sigs[0]
+		info.Signatures = typ.Func.Sigs
 	}
 	if sym.Doc != nil {
 		info.Doc = sym.Doc.Doc

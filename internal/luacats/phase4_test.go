@@ -186,3 +186,21 @@ func TestRound4GenericConstraintFunctionReturnLists(t *testing.T) {
 		t.Fatalf("class generic function constraint parsing = %+v", cls.GenericDefs)
 	}
 }
+
+func TestReviewRound5BareGenericAfterFunctionConstraint(t *testing.T) {
+	gps, err := ParseGenericTag(DocTag{Name: "generic", Args: `T: fun(): number, U`})
+	if err != nil {
+		t.Fatalf("generic function + bare param parse: %v", err)
+	}
+	if len(gps) != 2 || gps[0].Name != "T" || gps[0].Constraint == nil || len(gps[0].Constraint.Returns) != 1 || gps[1].Name != "U" {
+		t.Fatalf("bare generic after function constraint = %+v", gps)
+	}
+	cls, err := ParseClassTag(DocTag{Name: "class", Args: `Box<T: fun(): number, U>`})
+	if err != nil || len(cls.GenericDefs) != 2 || cls.GenericDefs[1].Name != "U" {
+		t.Fatalf("class bare generic after function constraint = %+v err=%v", cls.GenericDefs, err)
+	}
+	typ, err := ParseType(`[[x]]`)
+	if err != nil || typ.Kind != TypeLiteral || typ.Literal != `[[x]]` {
+		t.Fatalf("long-string type literal = %+v err=%v", typ, err)
+	}
+}

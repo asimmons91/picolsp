@@ -251,6 +251,10 @@ func (c *checker) evalNameToken(tokIdx int, lexScope *scopeNode, emitUndefined b
 			typ = cast
 			if info != nil {
 				info.Type = cast
+				if cast.Kind == KindFunction && cast.Func != nil && len(cast.Func.Sigs) > 0 {
+					info.Signature = cast.Func.Sigs[0]
+					info.Signatures = cast.Func.Sigs
+				}
 			}
 		}
 		c.setTokenInfo(tok.Span.Start, info)
@@ -725,6 +729,9 @@ func (c *checker) evalUnaryExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 	case "not":
 		return Boolean()
 	case "-", "~":
+		if isPermissiveOpOperand(ot) {
+			return Number()
+		}
 		if op == "-" && ot != nil && ot.Kind == KindLiteral && ot.LitKind == LitNumber {
 			raw := "-" + ot.LitRaw
 			if norm, ok := ParseNumberNormalized(raw); ok {
@@ -753,12 +760,15 @@ func (c *checker) evalUnaryExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 		}
 		return Number()
 	case "#":
+		if isPermissiveOpOperand(ot) {
+			return Number()
+		}
 		if isNonLengthOperand(ot) {
 			if isTableLike(ot) {
 				if isMetatableUnknown(ot) {
 					return Any()
 				}
-				if mem, st := c.metaField(ot, "__len"); st == LookupFound && mem.Type != nil && mem.Type.Kind == KindFunction {
+				if mem, st := c.metaField(ot, "__len"); st == LookupFound && isFunctionMemberType(mem.Type) {
 					return firstSigReturn(mem.Type)
 				}
 				return Number()
@@ -770,7 +780,7 @@ func (c *checker) evalUnaryExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 			if isMetatableUnknown(ot) {
 				return Any()
 			}
-			if mem, st := c.metaField(ot, "__len"); st == LookupFound && mem.Type != nil && mem.Type.Kind == KindFunction {
+			if mem, st := c.metaField(ot, "__len"); st == LookupFound && isFunctionMemberType(mem.Type) {
 				return firstSigReturn(mem.Type)
 			} else if st == LookupUnknown {
 				return Any()
@@ -778,6 +788,9 @@ func (c *checker) evalUnaryExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 		}
 		return Number()
 	case "@", "%", "$":
+		if isPermissiveOpOperand(ot) {
+			return Number()
+		}
 		if isNonNumberConcrete(ot) {
 			c.addDiag("operator-type-mismatch", "Operator '"+op+"' requires a number operand, got "+ot.String(), expr.Span)
 			return Error()
@@ -880,6 +893,9 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 			}
 			return String()
 		}
+		if permissive {
+			return String()
+		}
 		if isTableLike(lt) || isTableLike(rt) {
 			for _, t := range []*Type{lt, rt} {
 				if !isTableLike(t) {
@@ -895,9 +911,6 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 			c.addDiag("operator-type-mismatch",
 				fmt.Sprintf("Operator '..' cannot be applied to %s and %s", lt.String(), rt.String()), span)
 			return Error()
-		}
-		if permissive {
-			return String()
 		}
 		if !isStringOrNumber(lt) || !isStringOrNumber(rt) {
 			c.addDiag("operator-type-mismatch",
@@ -996,7 +1009,17 @@ func isNonNumberConcrete(t *Type) bool {
 
 func isPermissiveOpOperand(t *Type) bool {
 	exp := expandForOp(t)
-	return exp.ContainsAnyLike() || exp.Dynamic
+	if exp.ContainsAnyLike() || exp.Dynamic {
+		return true
+	}
+	if exp.Kind == KindUnion {
+		for _, m := range exp.Members {
+			if isPermissiveOpOperand(m) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func expandForOp(t *Type) *Type {
@@ -1034,6 +1057,19 @@ func isMetatableUnknown(t *Type) bool {
 		return false
 	}
 	return exp.Meta.IsAnyLike() || exp.Meta.Dynamic
+}
+
+func expandedFunctionMember(t *Type) *FunctionType {
+	exp := expandForOp(t)
+	if exp != nil && exp.Kind == KindFunction {
+		return exp.Func
+	}
+	return nil
+}
+
+func isFunctionMemberType(t *Type) bool {
+	ft := expandedFunctionMember(t)
+	return ft != nil && len(ft.Sigs) > 0
 }
 
 func (c *checker) metaField(t *Type, name string) (Member, LookupStatus) {
@@ -1104,19 +1140,15 @@ func (c *checker) metamethodReturn(t *Type, metaName string) *Type {
 		return Any()
 	}
 	mem, st := c.metaField(exp, metaName)
-	if st == LookupFound && mem.Type != nil && mem.Type.Kind == KindFunction && mem.Type.Func != nil && len(mem.Type.Func.Sigs) > 0 {
-		sig := mem.Type.Func.Sigs[0]
-		if len(sig.Returns) > 0 {
-			return sig.Returns[0]
-		}
-		return Nil()
+	if st == LookupFound && isFunctionMemberType(mem.Type) {
+		return firstSigReturn(mem.Type)
 	}
 	return Any()
 }
 
 func firstSigReturn(ft *Type) *Type {
-	if ft != nil && ft.Kind == KindFunction && ft.Func != nil && len(ft.Func.Sigs) > 0 {
-		sig := ft.Func.Sigs[0]
+	if f := expandedFunctionMember(ft); f != nil && len(f.Sigs) > 0 {
+		sig := f.Sigs[0]
 		if len(sig.Returns) > 0 {
 			return sig.Returns[0]
 		}
@@ -1254,6 +1286,9 @@ func (c *checker) evalCallExpr(expr *parser.Node, lexScope *scopeNode) callOutco
 	for i, t := range out.types {
 		slots[i] = valueSlot{typ: t, node: expr, span: expr.Span}
 	}
+	if out.unknownTail && len(slots) > 0 {
+		slots[len(slots)-1].unknownTail = true
+	}
 	out.slots = slots
 	return out
 }
@@ -1341,6 +1376,9 @@ func (c *checker) evalMethodCallExpr(expr *parser.Node, lexScope *scopeNode) cal
 			resultSlots = append(resultSlots, valueSlot{typ: t, node: expr, span: expr.Span})
 		}
 	}
+	if out.unknownTail && len(resultSlots) > 0 {
+		resultSlots[len(resultSlots)-1].unknownTail = true
+	}
 	out.slots = resultSlots
 	return out
 }
@@ -1384,8 +1422,8 @@ func (c *checker) expectedArgTypes(calleeType *Type, baseOffset, count int) []*T
 		}
 	case KindTable, KindClass:
 		if t.Meta != nil && !t.Meta.IsAnyLike() && !t.Meta.Dynamic {
-			if mem, st := LookupMember(t.Meta, "__call"); st == LookupFound && mem.Type != nil && mem.Type.Kind == KindFunction && mem.Type.Func != nil {
-				sigs = mem.Type.Func.Sigs
+			if mem, st := LookupMember(t.Meta, "__call"); st == LookupFound && isFunctionMemberType(mem.Type) {
+				sigs = expandedFunctionMember(mem.Type).Sigs
 				offset++
 			}
 		}
@@ -1433,8 +1471,8 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 			return callOutcome{types: []*Type{Any()}}
 		}
 		mem, st := LookupMember(calleeType.Meta, "__call")
-		if st == LookupFound && mem.Type != nil && mem.Type.Kind == KindFunction && mem.Type.Func != nil {
-			sigs = mem.Type.Func.Sigs
+		if st == LookupFound && isFunctionMemberType(mem.Type) {
+			sigs = expandedFunctionMember(mem.Type).Sigs
 			// __call receives the table as its first argument.
 			args = append([]valueSlot{{typ: calleeType, node: nil, span: calleeSpan, isReceiver: true}}, args...)
 			colon = true
@@ -1481,17 +1519,13 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 	}
 	// Choose best candidate for diagnostics.
 	best := 0
-	bestTotal := int(^uint(0) >> 1)
 	bestMismatch := int(^uint(0) >> 1)
 	bestArity := int(^uint(0) >> 1)
 	for i, sig := range instSigs {
 		mm, ae := signatureScore(sig, args)
 		mm += len(violationsBySig[i])
-		total := mm + ae
-		if total < bestTotal ||
-			(total == bestTotal && (ae < bestArity || (ae == bestArity && mm < bestMismatch))) {
+		if mm < bestMismatch || (mm == bestMismatch && ae < bestArity) {
 			best = i
-			bestTotal = total
 			bestMismatch = mm
 			bestArity = ae
 		}
@@ -1756,6 +1790,15 @@ func unifyTypeParams(param, arg *Type, bindings, rawBindings map[string]*Type, b
 		if bound.Kind == KindNil || bound.IsAnyLike() {
 			return
 		}
+		if param.TypeParam != nil && param.TypeParam.Constraint != nil {
+			cons := substituteType(param.TypeParam.Constraint, bindings, map[*Type]bool{})
+			if !Assignable(arg, cons) {
+				// The argument does not satisfy this type parameter's
+				// constraint; leave it unbound so a union arm or call-site
+				// mismatch path can handle it.
+				return
+			}
+		}
 		if _, exists := bindings[param.Name]; !exists {
 			bindings[param.Name] = bound
 			rawBindings[param.Name] = arg
@@ -1785,7 +1828,8 @@ func unifyTypeParams(param, arg *Type, bindings, rawBindings map[string]*Type, b
 				trialArg[k] = v
 			}
 			unifyTypeParams(m, arg, trial, trialRaw, trialArg, argIdx, seen)
-			if Assignable(arg, m) || len(trial) > len(bindings) {
+			pattern := substituteType(m, trial, map[*Type]bool{})
+			if Assignable(arg, pattern) {
 				for k, v := range trial {
 					bindings[k] = v
 				}
@@ -2033,7 +2077,11 @@ func (c *checker) isCallableType(t *Type) bool {
 		if st != LookupFound || mem.Type == nil {
 			return false
 		}
-		return mem.Type.IsAnyLike() || mem.Type.Kind == KindFunction
+		if mem.Type.IsAnyLike() {
+			return true
+		}
+		exp := expandForOp(mem.Type)
+		return exp.Kind == KindFunction
 	}
 	return false
 }
@@ -2180,15 +2228,25 @@ func (c *checker) applyRawset(base *parser.Node, args []valueSlot, out callOutco
 	if target == nil || target.IsAnyLike() {
 		target = Table()
 	}
+	resultType := target.CloneValueType()
 	if len(args) > 0 && args[0].node != nil && args[0].node.Kind == parser.NodeNameExpr {
 		if idx := FirstTokenIdx(c.tree, args[0].node); idx >= 0 {
 			tok := c.tree.Tokens[idx]
 			if sym := c.scopeLookupNode(args[0].node, tok.Span.Start, lexScope); sym != nil {
 				c.markDynamic(sym, target)
+				if sym.Type != nil {
+					resultType = sym.Type
+				}
+			} else {
+				markShapeDynamic(resultType)
 			}
+		} else {
+			markShapeDynamic(resultType)
 		}
+	} else {
+		markShapeDynamic(resultType)
 	}
-	return callOutcome{types: []*Type{target.CloneValueType()}, unknownTail: out.unknownTail, sig: out.sig}
+	return callOutcome{types: []*Type{resultType}, unknownTail: out.unknownTail, sig: out.sig}
 }
 
 var _ = strings.TrimSpace

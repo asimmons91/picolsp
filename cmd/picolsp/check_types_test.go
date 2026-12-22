@@ -371,3 +371,36 @@ func TestRound4CLISymlinkMetaIdentity(t *testing.T) {
 		t.Fatalf("resolved target of symlink-configured meta checked as ordinary Lua: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
 	}
 }
+
+func TestReviewRound5CLISymlinkMetaDiagnosticRemap(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "real")
+	realPath := filepath.Join(realDir, "real.lua")
+	writeCLIFile(t, realPath, "---@meta\n---@param x\nfunction f(x) end\n")
+	alias := filepath.Join(root, "alias.lua")
+	if err := os.Symlink(realPath, alias); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["alias.lua"]}`)
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"check", "--json", realPath}, strings.NewReader(""), &stdout, &stderr)
+	var out struct {
+		Files []struct {
+			Diagnostics []struct {
+				Code string `json:"code"`
+			} `json:"diagnostics"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stdout.String())
+	}
+	found := false
+	for _, d := range out.Files[0].Diagnostics {
+		if d.Code == "malformed-annotation" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("symlink-meta malformed diagnostic dropped (exit=%d): %s stderr=%s", code, stdout.String(), stderr.String())
+	}
+}

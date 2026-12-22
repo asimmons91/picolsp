@@ -707,26 +707,165 @@ func formatType(t *Type, seen map[*Type]bool) string {
 	return "any"
 }
 
-// TypeKey returns a stable structural equality key for merging declarations.
+// TypeKey returns a stable structural equality key for declaration merging.
+// Function parameter names and table-shape field order are ignored.
 func TypeKey(t *Type) string {
+	return typeKeySeen(t, map[*Type]bool{}, map[*Signature]bool{})
+}
+
+func signatureKeySeen(sig *Signature, seen map[*Type]bool, sigSeen map[*Signature]bool) string {
+	if sig == nil {
+		return "nil"
+	}
+	if sigSeen[sig] {
+		return "rec"
+	}
+	sigSeen[sig] = true
+	defer delete(sigSeen, sig)
+	var b strings.Builder
+	b.WriteString("fun(")
+	for i, p := range sig.Params {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		if p.Optional {
+			b.WriteByte('?')
+		}
+		if p.Vararg {
+			b.WriteString("...")
+		}
+		if p.ImplicitSelf {
+			b.WriteString("self:")
+		}
+		b.WriteString(typeKeySeen(p.Type, seen, sigSeen))
+	}
+	b.WriteString(")->(")
+	for i, r := range sig.Returns {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(typeKeySeen(r, seen, sigSeen))
+	}
+	b.WriteByte(')')
+	if sig.VarargReturns {
+		b.WriteString("vararg:")
+		b.WriteString(strconv.Itoa(sig.FixedReturnCount))
+	}
+	return b.String()
+}
+
+func typeKeySeen(t *Type, seen map[*Type]bool, sigSeen map[*Signature]bool) string {
 	if t == nil {
 		return "any"
 	}
-	if t.Kind == KindFunction && t.Func != nil && len(t.Func.Sigs) > 0 {
-		sigs := t.Func.Sigs
-		if len(sigs) == 1 && len(sigs[0].Overloads) > 0 {
-			sigs = sigWithOverloads(sigs[0])
-		}
-		if len(sigs) > 1 {
-			parts := make([]string, 0, len(sigs))
-			for _, sig := range sigs {
-				single := &Type{Kind: KindFunction, Func: &FunctionType{Sigs: []*Signature{sig}}}
-				parts = append(parts, single.String())
-			}
-			return strings.Join(parts, " | ")
-		}
+	if seen[t] {
+		return "rec:" + strconv.Itoa(int(t.Kind)) + ":" + t.Name
 	}
-	return t.displayKey()
+	seen[t] = true
+	defer delete(seen, t)
+	switch t.Kind {
+	case KindFunction:
+		if t.Func == nil || len(t.Func.Sigs) == 0 {
+			return "fun"
+		}
+		keys := make([]string, 0, len(t.Func.Sigs))
+		for _, sig := range t.Func.Sigs {
+			keys = append(keys, signatureKeySeen(sig, seen, sigSeen))
+		}
+		sort.Strings(keys)
+		return "function[" + strings.Join(keys, ";") + "]"
+	case KindTable:
+		if t.Shape == nil {
+			return "table"
+		}
+		if t.Shape.Array && t.Shape.Elem != nil {
+			key := "array(" + typeKeySeen(t.Shape.Elem, seen, sigSeen) + ")"
+			if t.Shape.Open {
+				key += "|open"
+			}
+			if t.Meta != nil {
+				key += "|meta:" + typeKeySeen(t.Meta, seen, sigSeen)
+			}
+			return key
+		}
+		names := make([]string, 0, len(t.Shape.Fields))
+		for name := range t.Shape.Fields {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		var b strings.Builder
+		b.WriteString("table{")
+		for _, name := range names {
+			f := t.Shape.Fields[name]
+			if f == nil {
+				continue
+			}
+			if f.Optional {
+				b.WriteByte('?')
+			}
+			b.WriteString(name)
+			b.WriteByte(':')
+			b.WriteString(typeKeySeen(f.Type, seen, sigSeen))
+			b.WriteByte(';')
+		}
+		if t.Shape.Indexer != nil {
+			b.WriteString("[")
+			b.WriteString(typeKeySeen(t.Shape.Indexer.Key, seen, sigSeen))
+			b.WriteString("]:")
+			b.WriteString(typeKeySeen(t.Shape.Indexer.Value, seen, sigSeen))
+		}
+		if t.Shape.Class != nil {
+			b.WriteString("|class:")
+			b.WriteString(t.Shape.Class.Name)
+		}
+		if t.Shape.Open {
+			b.WriteString("|open")
+		}
+		b.WriteByte('}')
+		if t.Meta != nil {
+			b.WriteString("|meta:")
+			b.WriteString(typeKeySeen(t.Meta, seen, sigSeen))
+		}
+		return b.String()
+	case KindUnion:
+		keys := make([]string, 0, len(t.Members))
+		for _, m := range t.Members {
+			keys = append(keys, typeKeySeen(m, seen, sigSeen))
+		}
+		sort.Strings(keys)
+		return "union(" + strings.Join(keys, "|") + ")"
+	case KindLiteral:
+		return "lit:" + strconv.Itoa(int(t.LitKind)) + ":" + t.LitValue
+	case KindClass, KindAlias, KindEnum, KindTypeParam:
+		name := t.Name
+		if name == "" {
+			switch {
+			case t.Class != nil:
+				name = t.Class.Name
+			case t.Alias != nil:
+				name = t.Alias.Name
+			case t.Enum != nil:
+				name = t.Enum.Name
+			}
+		}
+		key := strconv.Itoa(int(t.Kind)) + ":" + name
+		if len(t.TypeArgs) > 0 {
+			key += "<"
+			for i, a := range t.TypeArgs {
+				if i > 0 {
+					key += ","
+				}
+				key += typeKeySeen(a, seen, sigSeen)
+			}
+			key += ">"
+		}
+		if t.Meta != nil {
+			key += "|meta:" + typeKeySeen(t.Meta, seen, sigSeen)
+		}
+		return key
+	default:
+		return strconv.Itoa(int(t.Kind))
+	}
 }
 
 // SignatureDisplay formats a signature with an optional function name.

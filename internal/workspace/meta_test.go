@@ -658,3 +658,23 @@ func TestRound4HiddenMetaFileOverlayLoaded(t *testing.T) {
 		t.Fatalf("hidden-file meta overlay class missing: %+v", snap.Folders)
 	}
 }
+
+func TestReviewRound5HiddenDirectoryMetaOverlayExcluded(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua"]}`)
+	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1\n"))
+	hiddenDirMeta := filepath.Join(root, ".hidden", "stub.meta.lua")
+	hiddenDirURI := source.FileURI(hiddenDirMeta)
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	m.DidOpen(hiddenDirURI, []byte("---@meta\n---@class HiddenDir\n"), 1, "lua")
+	snap := m.Snapshot()
+	if snap.MetaFiles[hiddenDirURI] {
+		t.Fatalf("hidden-directory overlay meta discovered: %+v", snap.MetaFiles)
+	}
+	for _, f := range snap.Folders {
+		if f.TypeEnv != nil && f.TypeEnv.Classes["HiddenDir"] != nil {
+			t.Fatalf("hidden-directory overlay meta leaked into env: %+v", f.TypeEnv.Classes)
+		}
+	}
+}

@@ -200,8 +200,9 @@ func lookupMetaIndex(t *Type, name string, seen map[*Type]bool) (Member, LookupS
 	if indexType.IsAnyLike() {
 		return Member{Name: name, Type: Any()}, LookupUnknown
 	}
-	if indexType.Kind == KindFunction && indexType.Func != nil && len(indexType.Func.Sigs) > 0 {
-		sig := indexType.Func.Sigs[0]
+	expIndex := expandForOp(indexType)
+	if expIndex.Kind == KindFunction && expIndex.Func != nil && len(expIndex.Func.Sigs) > 0 {
+		sig := expIndex.Func.Sigs[0]
 		if !sig.ReturnAnnotated {
 			return Member{Name: name, Type: Any()}, LookupUnknown
 		}
@@ -386,6 +387,7 @@ func enumerateMembersSeen(t *Type, env *Env, visited map[*Type]bool) (members []
 	}
 	if t.Kind == KindUnion {
 		byName := map[string]*Member{}
+		var names []string
 		anyKnown := false
 		for _, m := range t.Members {
 			ms, k := enumerateMembersSeen(m, env, visited)
@@ -399,6 +401,7 @@ func enumerateMembersSeen(t *Type, env *Env, visited map[*Type]bool) (members []
 				} else {
 					cp := mem
 					byName[mem.Name] = &cp
+					names = append(names, mem.Name)
 				}
 			}
 		}
@@ -406,7 +409,8 @@ func enumerateMembersSeen(t *Type, env *Env, visited map[*Type]bool) (members []
 			return nil, false
 		}
 		// Fields missing on some arm are nilable.
-		for _, mem := range byName {
+		for _, name := range names {
+			mem := byName[name]
 			presentAll := true
 			for _, m := range t.Members {
 				if _, st := LookupMember(m, mem.Name); st != LookupFound {
@@ -418,8 +422,8 @@ func enumerateMembersSeen(t *Type, env *Env, visited map[*Type]bool) (members []
 				mem.Type = Optional(mem.Type)
 			}
 		}
-		for _, mem := range byName {
-			members = append(members, *mem)
+		for _, name := range names {
+			members = append(members, *byName[name])
 		}
 		return members, true
 	}
@@ -479,6 +483,16 @@ func indexerAcceptsNamedKey(idx *Indexer) bool {
 	return Assignable(String(), idx.Key)
 }
 
+func setCollectedMember(out *[]Member, m Member) {
+	for i := range *out {
+		if (*out)[i].Name == m.Name {
+			(*out)[i] = m
+			return
+		}
+	}
+	*out = append(*out, m)
+}
+
 func collectShapeMembers(s *Shape, out *[]Member, seen map[string]bool) {
 	if s == nil {
 		return
@@ -487,12 +501,9 @@ func collectShapeMembers(s *Shape, out *[]Member, seen map[string]bool) {
 		collectClassMembers(s.Class, out, seen, map[*ClassDef]bool{})
 	}
 	for _, name := range orderedFieldNames(s.Fields, s.FieldOrder) {
-		if seen[name] {
-			continue
-		}
 		seen[name] = true
 		if f := s.Fields[name]; f != nil {
-			*out = append(*out, memberFromField(f, name))
+			setCollectedMember(out, memberFromField(f, name))
 		}
 	}
 }
@@ -507,18 +518,15 @@ func collectClassMembersForType(t *Type, out *[]Member, seen map[string]bool, se
 		collectClassMembersForType(&Type{Kind: KindClass, Name: cd.Parent.Name, Class: cd.Parent}, out, seen, seenClass)
 	}
 	for _, name := range orderedFieldNames(cd.Fields, cd.FieldOrder) {
-		if seen[name] {
-			continue
-		}
 		seen[name] = true
 		if f := cd.Fields[name]; f != nil {
 			fs := classFieldWithSubs(t, f)
 			if fs.Method {
 				m := memberFromField(fs, name)
 				m.Method = true
-				*out = append(*out, m)
+				setCollectedMember(out, m)
 			} else {
-				*out = append(*out, memberFromField(fs, name))
+				setCollectedMember(out, memberFromField(fs, name))
 			}
 		}
 	}
@@ -533,17 +541,14 @@ func collectClassMembers(cd *ClassDef, out *[]Member, seen map[string]bool, seen
 		collectClassMembers(cd.Parent, out, seen, seenClass)
 	}
 	for _, name := range orderedFieldNames(cd.Fields, cd.FieldOrder) {
-		if seen[name] {
-			continue
-		}
 		seen[name] = true
 		if f := cd.Fields[name]; f != nil {
 			if f.Method {
 				m := memberFromField(f, name)
 				m.Method = true
-				*out = append(*out, m)
+				setCollectedMember(out, m)
 			} else {
-				*out = append(*out, memberFromField(f, name))
+				setCollectedMember(out, memberFromField(f, name))
 			}
 		}
 	}
@@ -560,13 +565,14 @@ func metaIndexMembers(t *Type, env *Env, visited map[*Type]bool) ([]Member, bool
 	if st != LookupFound || idxMem.Type == nil {
 		return nil, false
 	}
-	if idxMem.Type.Kind == KindFunction {
+	expIdx := expandForOp(idxMem.Type)
+	if expIdx.Kind == KindFunction {
 		return nil, false
 	}
-	if visited[idxMem.Type] {
+	if visited[expIdx] {
 		return nil, true
 	}
-	return enumerateMembersSeen(idxMem.Type, env, visited)
+	return enumerateMembersSeen(expIdx, env, visited)
 }
 
 func orderedFieldNames(fields map[string]*Field, order []string) []string {

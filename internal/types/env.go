@@ -916,6 +916,46 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 		}
 	}
 
+	// Predeclare table namespace globals referenced by dotted function
+	// declarations so meta file order does not drop methods (e.g. a file with
+	// `function API.f()` sorted before a file with `API = {}`).
+	namespacePlaceholders := map[string]bool{}
+	for _, c := range ctxts {
+		tree := c.tree
+		if tree.Root == nil {
+			continue
+		}
+		var block *parser.Node
+		for _, ch := range tree.Root.Children() {
+			if ch.Kind == parser.NodeBlock {
+				block = ch
+				break
+			}
+		}
+		if block == nil {
+			continue
+		}
+		for _, stmt := range block.Children() {
+			if stmt.Kind != parser.NodeFunctionStmt {
+				continue
+			}
+			names, _, _ := functionStmtHeaderWithSep(tree, stmt)
+			if len(names) < 2 {
+				continue
+			}
+			base := names[0]
+			if base == "" || env.Classes[base] != nil || env.Globals[base] != nil {
+				continue
+			}
+			nameSpan := stmtNameSpan(tree, stmt)
+			env.Globals[base] = &GlobalDef{
+				Name: base, Kind: "variable", Type: NewShape(true),
+				Origin: nameSpan, OriginURI: c.ms.URI, Layer: LayerMeta,
+			}
+			namespacePlaceholders[base] = true
+		}
+	}
+
 	// Meta globals/functions.
 	for _, c := range ctxts {
 		tree := c.tree
@@ -947,6 +987,11 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 					sig := BuildSignature(docInfo, fnParams, env, stmt.Span, c.ms.URI, func(code, msg string, span source.Span) {
 						malformed(c.ms.URI, msg, span)
 					})
+					if !sig.ReturnAnnotated {
+						// Meta stub bodies are not checked/inferred; keep
+						// unannotated return values permissive rather than nil.
+						sig.ReturnsPending = true
+					}
 					sig.Deprecated = docInfo != nil && docInfo.Deprecated
 					if docInfo != nil && docInfo.Deprecated {
 						sig.DeprecatedText = docInfo.DeprecatedText
@@ -1080,6 +1125,9 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 				sig := BuildSignature(docInfo, fnParams, env, stmt.Span, c.ms.URI, func(code, msg string, span source.Span) {
 					malformed(c.ms.URI, msg, span)
 				})
+				if !sig.ReturnAnnotated {
+					sig.ReturnsPending = true
+				}
 				sig.Deprecated = docInfo != nil && docInfo.Deprecated
 				if docInfo != nil && docInfo.Deprecated {
 					sig.DeprecatedText = docInfo.DeprecatedText
@@ -1189,6 +1237,9 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 							fnSig = BuildSignature(docInfo, fnParamsFromNode(tree, paramsNode), env, rhs[i].Span, c.ms.URI, func(code, msg string, span source.Span) {
 								malformed(c.ms.URI, msg, span)
 							})
+							if !fnSig.ReturnAnnotated {
+								fnSig.ReturnsPending = true
+							}
 							fnSig.Deprecated = docInfo != nil && docInfo.Deprecated
 							if docInfo != nil && docInfo.Deprecated {
 								fnSig.DeprecatedText = docInfo.DeprecatedText
@@ -1224,6 +1275,16 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 						gd.DeprecatedText = docInfo.DeprecatedText
 					}
 					if existing := env.Globals[nameInfo.name]; existing != nil && existing.Layer == LayerMeta {
+						if namespacePlaceholders[nameInfo.name] && mergeMetaNamespaceTable(existing.Type, gd.Type) {
+							delete(namespacePlaceholders, nameInfo.name)
+							existing.Origin = gd.Origin
+							existing.OriginURI = gd.OriginURI
+							if existing.Doc == nil && gd.Doc != nil {
+								existing.Doc = gd.Doc
+								existing.DocInfo = gd.DocInfo
+							}
+							continue
+						}
 						if TypeKey(existing.Type) != TypeKey(gd.Type) {
 							diags = append(diags, Diagnostic{
 								Code:    "type-declaration-conflict",
@@ -1493,6 +1554,31 @@ func plainDeclTargets(tree *parser.Tree, stmt *parser.Node) ([]plainName, []*par
 		}
 	}
 	return names, rhs
+}
+
+func mergeMetaNamespaceTable(dst, src *Type) bool {
+	if dst == nil || src == nil {
+		return false
+	}
+	dt := expandForOp(dst)
+	st := expandForOp(src)
+	if dt.Kind != KindTable || dt.Shape == nil || st.Kind != KindTable || st.Shape == nil {
+		return false
+	}
+	if dt.Shape.Fields == nil {
+		dt.Shape.Fields = map[string]*Field{}
+	}
+	for _, name := range orderedFieldNames(st.Shape.Fields, st.Shape.FieldOrder) {
+		if _, exists := dt.Shape.Fields[name]; exists {
+			continue
+		}
+		if f := st.Shape.Fields[name]; f != nil {
+			cp := *f
+			dt.Shape.Fields[name] = &cp
+			dt.Shape.FieldOrder = append(dt.Shape.FieldOrder, name)
+		}
+	}
+	return true
 }
 
 func enumTableShape(ed *EnumDef) *Type {

@@ -280,6 +280,23 @@ func lexType(src string) ([]typeTok, error) {
 			toks = append(toks, typeTok{kind: tokString, text: src[start:i], start: start, end: i})
 			continue
 		}
+		if c == '[' {
+			// Long-bracket string literal: [[...]], [=[...]=], etc.
+			j := i + 1
+			for j < len(src) && src[j] == '=' {
+				j++
+			}
+			if j < len(src) && src[j] == '[' {
+				close := "]" + strings.Repeat("=", j-(i+1)) + "]"
+				contentStart := j + 1
+				if rel := strings.Index(src[contentStart:], close); rel >= 0 {
+					end := contentStart + rel + len(close)
+					toks = append(toks, typeTok{kind: tokString, text: src[start:end], start: start, end: end})
+					i = end
+					continue
+				}
+			}
+		}
 		if c == '-' && i+1 < len(src) &&
 			(isTypeDigit(src[i+1]) || (src[i+1] == '.' && i+2 < len(src) && isTypeDigit(src[i+2]))) {
 			i++

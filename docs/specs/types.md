@@ -55,7 +55,7 @@ TypeList    := Type (',' Type)*
 ParamList   := Param (',' Param)*
 Param       := Name '?'? ':' Type | '...' (':' Type)?
 ReturnList  := Type (',' Type)*
-TableShape  := '{' (Field (',' | ';')?)* '}'
+TableShape  := '{' (Field ((',' | ';') Field)* (',' | ';')?)? '}'
 Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
 ```
 
@@ -73,17 +73,17 @@ Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
 
 | Tag | Attachment / syntax | Semantics |
 |---|---|---|
-| `@class Name[: Parent]` / `@class Name<T>` | comment block; declaration/extension anywhere | Declares/extends a closed structural class; repeated declarations merge additively; parent fields inherited. |
-| `@field name? Type` / `@field [Key] Type` | class block (visibility words tolerated/ignored) | Required/optional named field or indexer on the class/enum declaration in the same block. Identity conflicts on same field emit `type-declaration-conflict`; later declarations win on conflict. |
+| `@class Name[<T[: Constraint], ...>][: Parent]` | comment block; declaration/extension anywhere | Declares/extends a closed structural class; repeated declarations merge additively (generic parameter lists merge by name); parent fields inherited. |
+| `@field name? Type` / `@field [Key][:] Value` | class/enum doc block (visibility words tolerated/ignored) | Required/optional named field or indexer attached to the class/enum in the same block regardless of tag order (fields may precede the class/enum tag). Identity conflicts on same field emit `type-declaration-conflict`; later declarations win on conflict. |
 | `@type Type` | before variable/global declaration, assignment, or table field | Explicit type overriding inference; same type applied to each declared name (positional variants unsupported). |
 | `@alias Name Type` | comment block | Named alias expanded for assignability, displayed by name; conflicting redefinitions emit `type-declaration-conflict`. |
-| `@enum Name [Type]` | before table constructor/assignment with constant keys | Enum type = literal union of constant values; enum table/keys usable; members typed as literals; conflicting redefinitions emit `type-declaration-conflict`. |
-| `@param name? Type` / `@param [...]` | function comment block | Parameter type; name `...` annotates vararg; `name?`/`[name]` marks optional. |
+| `@enum Name [Type]` | before table constructor/assignment with constant keys | Enum type = explicit value type when `[Type]` is given, otherwise literal union of constant values; enum table/keys usable; members typed as literals; conflicting redefinitions emit `type-declaration-conflict`. |
+| `@param name? Type` / `@param [name] Type` | function comment block | Parameter type; name `...` annotates vararg; `name?`/`[name]` marks optional. |
 | `@vararg Type` | function comment block | Vararg element type for `...`. |
-| `@return Type` | function comment block, repeated | Positional return types; fewer annotations than returned positions infers the rest; explicit annotations override inference. Leading `...` marks variadic returns. |
+| `@return Type` / `@return ... Type` | function comment block, repeated | Positional return types; fewer annotations than returned positions infers the rest; explicit annotations override inference. Leading `...` marks a variadic return slot. |
 | `@overload fun(params): returns` | function comment block | Additional call signature tried alongside primary in declaration order. |
-| `@generic T[: Constraint]` (comma-separated) | function/class/alias block | Type parameters with optional upper-bound constraint; inferred at call/instantiation. |
-| `@cast name Type` | standalone directive line | From that point to end of the variable's scope, treats `name` as `Type` for checking/display. Incompatible concrete types emit `cast-type-mismatch`; unknown names emit `malformed-annotation`. |
+| `@generic T[: Constraint][, U[: Constraint] ...]` | function/class/alias block | Type parameters with optional upper-bound constraints (including multi-return function-type constraints); inferred at call/instantiation. |
+| `@cast name Type` | standalone directive line before a statement or at block end | From that point to end of the variable's scope (including trailing block-end directives), treats `name` as `Type` for checking/display. Incompatible concrete types emit `cast-type-mismatch`; unknown names emit `malformed-annotation`. |
 | `@deprecated [message]` | any declaration block | Marks symbol deprecated for hover/completion; `deprecated` use-site diagnostic exists but defaults Off. |
 | `@meta` | meta file marker | Marks meta stub documentation; ignored in normal cart/inline files. |
 | `@diagnostic ...` | standalone directive line | `disable`, `enable`, `disable-next-line`, `disable-line` with comma-separated codes or `all`; see §3.3. |

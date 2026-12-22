@@ -13,7 +13,7 @@ func (c *checker) runIsolatedInferencePrepass() {
 	savedStmtSigs := c.stmtSignatures
 	var names []string
 	for name, sym := range savedGlobals {
-		if sym != nil && sym.IsFunction && sym.Signature != nil && !sym.Signature.ReturnAnnotated {
+		if sym != nil && sym.IsFunction && signatureMayNeedReturnInference(sym.Signature) {
 			names = append(names, name)
 		}
 	}
@@ -182,6 +182,8 @@ type prepassRemap struct {
 	aliases    map[*AliasDef]*AliasDef
 	enums      map[*EnumDef]*EnumDef
 	typeParams map[*TypeParam]*TypeParam
+	typeOrig   map[*Type]*Type
+	sigOrig    map[*Signature]*Signature
 }
 
 func newPrepassRemap(ec *envCloneState) *prepassRemap {
@@ -190,6 +192,8 @@ func newPrepassRemap(ec *envCloneState) *prepassRemap {
 		aliases:    make(map[*AliasDef]*AliasDef, len(ec.aliases)),
 		enums:      make(map[*EnumDef]*EnumDef, len(ec.enums)),
 		typeParams: make(map[*TypeParam]*TypeParam, len(ec.typeParams)),
+		typeOrig:   make(map[*Type]*Type, len(ec.types)),
+		sigOrig:    make(map[*Signature]*Signature, len(ec.sigs)),
 	}
 	for orig, clone := range ec.classes {
 		r.classes[clone] = orig
@@ -203,7 +207,51 @@ func newPrepassRemap(ec *envCloneState) *prepassRemap {
 	for orig, clone := range ec.typeParams {
 		r.typeParams[clone] = orig
 	}
+	for orig, clone := range ec.types {
+		r.typeOrig[clone] = orig
+	}
+	for orig, clone := range ec.sigs {
+		r.sigOrig[clone] = orig
+	}
 	return r
+}
+
+func sameSignatureClone(a, b *Signature) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.VarargReturns != b.VarargReturns || a.FixedReturnCount != b.FixedReturnCount ||
+		len(a.Params) != len(b.Params) || len(a.Returns) != len(b.Returns) ||
+		len(a.Overloads) != len(b.Overloads) || len(a.TypeParams) != len(b.TypeParams) {
+		return false
+	}
+	for i := range a.Params {
+		ap, bp := a.Params[i], b.Params[i]
+		if ap.Optional != bp.Optional || ap.Vararg != bp.Vararg || ap.ImplicitSelf != bp.ImplicitSelf ||
+			TypeKey(ap.Type) != TypeKey(bp.Type) {
+			return false
+		}
+	}
+	for i := range a.Returns {
+		if TypeKey(a.Returns[i]) != TypeKey(b.Returns[i]) {
+			return false
+		}
+	}
+	for i := range a.Overloads {
+		if !sameSignatureClone(a.Overloads[i], b.Overloads[i]) {
+			return false
+		}
+	}
+	for i := range a.TypeParams {
+		atp, btp := a.TypeParams[i], b.TypeParams[i]
+		if atp.Name != btp.Name || TypeKey(atp.Constraint) != TypeKey(btp.Constraint) {
+			return false
+		}
+	}
+	return true
 }
 
 type prepassRemapState struct {
@@ -225,6 +273,12 @@ func newPrepassRemapState(rev *prepassRemap, savedEnv *Env) *prepassRemapState {
 func (s *prepassRemapState) remapType(t *Type) *Type {
 	if t == nil {
 		return nil
+	}
+	if orig := s.rev.typeOrig[t]; orig != nil && orig.Kind == KindTable && t.Kind == KindTable &&
+		orig.Dynamic == t.Dynamic && orig.Shape != nil && t.Shape != nil &&
+		orig.Shape.Class == nil && t.Shape.Class == nil &&
+		TypeKey(orig) == TypeKey(t) {
+		return orig
 	}
 	if cp, ok := s.types[t]; ok {
 		return cp
@@ -352,6 +406,9 @@ func (s *prepassRemapState) remapSignature(sig *Signature) *Signature {
 	if sig == nil {
 		return nil
 	}
+	if orig := s.rev.sigOrig[sig]; orig != nil && sameSignatureClone(sig, orig) {
+		return orig
+	}
 	if cp, ok := s.sigs[sig]; ok {
 		return cp
 	}
@@ -378,4 +435,15 @@ func (s *prepassRemapState) remapSignature(sig *Signature) *Signature {
 		cp.TypeParams = append(cp.TypeParams, s.remapTypeParam(tp))
 	}
 	return &cp
+}
+
+func (s *prepassRemapState) remapSignatures(sigs []*Signature) []*Signature {
+	if len(sigs) == 0 {
+		return nil
+	}
+	out := make([]*Signature, len(sigs))
+	for i, sig := range sigs {
+		out[i] = s.remapSignature(sig)
+	}
+	return out
 }
