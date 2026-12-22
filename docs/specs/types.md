@@ -395,11 +395,12 @@ Codes are stable lowercase kebab-case; default severities:
   meta class field accesses); built-in catalog types return null (manual link
   in hover); dynamic/unknown targets return null.
 - Inlay hints/formatting/semantic tokens remain Phase 6; `picolsp check`
-  gains Phase 4 diagnostics/severities and resolves the outermost ancestor
-  `.picolsp.json` from the checked file's directory as the workspace root
-  (nested configs are ignored); configured meta files checked directly are
-  validated as meta stubs, with meta diagnostics but without stub body checks,
-  while preserving its output schema.
+  gains Phase 4 diagnostics/severities and walks upward from the checked
+  file's directory to the nearest `.git` boundary (or filesystem root),
+  resolving the outermost `.picolsp.json` in that range as the workspace root
+  (nested configs below it are ignored); configured meta files checked
+  directly are validated as meta stubs, with meta diagnostics but without stub
+  body checks, while preserving its output schema.
 
 ## 8. Examples
 

@@ -165,3 +165,24 @@ func TestRound3TypeNestingDepthGuard(t *testing.T) {
 		t.Fatalf("reasonable nested type rejected: %v", err)
 	}
 }
+
+func TestRound4GenericConstraintFunctionReturnLists(t *testing.T) {
+	gps, err := ParseGenericTag(DocTag{Name: "generic", Args: `T: fun(): number, string`})
+	if err != nil {
+		t.Fatalf("generic function constraint parse: %v", err)
+	}
+	if len(gps) != 1 || gps[0].Name != "T" || gps[0].Constraint == nil || gps[0].Constraint.Kind != TypeFunction || len(gps[0].Constraint.Returns) != 2 {
+		t.Fatalf("generic function constraint parsing = %+v", gps)
+	}
+	gps, err = ParseGenericTag(DocTag{Name: "generic", Args: `T: fun(): number, string, U: boolean`})
+	if err != nil || len(gps) != 2 || gps[0].Name != "T" || len(gps[0].Constraint.Returns) != 2 || gps[1].Name != "U" || gps[1].Constraint == nil {
+		t.Fatalf("mixed generic function + second generic parsing = %+v err=%v", gps, err)
+	}
+	cls, err := ParseClassTag(DocTag{Name: "class", Args: `Box<T: fun(): number, string>`})
+	if err != nil {
+		t.Fatalf("class generic function constraint parse: %v", err)
+	}
+	if len(cls.GenericDefs) != 1 || cls.GenericDefs[0].Constraint == nil || cls.GenericDefs[0].Constraint.Kind != TypeFunction || len(cls.GenericDefs[0].Constraint.Returns) != 2 {
+		t.Fatalf("class generic function constraint parsing = %+v", cls.GenericDefs)
+	}
+}

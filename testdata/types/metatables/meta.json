@@ -18,5 +18,8 @@
     "build": "0.2.7",
     "platform": "linux-amd64"
   },
+  "expected": {
+    "golden": "diagnostics.golden.json"
+  },
   "notes": "Synthetic fixture; metamethod support verified by META-001/META-002 probes in quirks.md."
 }

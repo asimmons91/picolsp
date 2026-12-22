@@ -639,3 +639,22 @@ func TestRound3SharedLuaSeverityAttribution(t *testing.T) {
 	_ = rootCart
 	_ = subCart
 }
+
+func TestRound4HiddenMetaFileOverlayLoaded(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1\n"))
+	hiddenPath := filepath.Join(root, ".hidden.meta.lua")
+	hiddenURI := source.FileURI(hiddenPath)
+	src := "---@meta\n---@class H\n---@field x number\n"
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	m.DidOpen(hiddenURI, []byte(src), 1, "lua")
+	snap := m.Snapshot()
+	if !snap.MetaFiles[hiddenURI] {
+		t.Fatalf("hidden-file meta overlay not discovered: %+v", snap.MetaFiles)
+	}
+	if len(snap.Folders) != 1 || snap.Folders[0].TypeEnv == nil || snap.Folders[0].TypeEnv.Classes["H"] == nil {
+		t.Fatalf("hidden-file meta overlay class missing: %+v", snap.Folders)
+	}
+}

@@ -19,5 +19,8 @@
     "build": "0.2.7",
     "platform": "linux-amd64"
   },
+  "expected": {
+    "golden": "diagnostics.golden.json"
+  },
   "notes": "Synthetic fixture."
 }

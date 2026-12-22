@@ -20,12 +20,16 @@ type DocInfo struct {
 	TypeSpan       source.Span
 	Classes        []luacats.ClassAnnotation
 	ClassFields    [][]FieldSpec
+	ClassSpans     []source.Span
 	Aliases        []luacats.AliasAnnotation
+	AliasSpans     []source.Span
 	Enums          []luacats.EnumAnnotation
 	EnumFields     [][]FieldSpec
+	EnumSpans      []source.Span
 	Fields         []FieldSpec
 	Params         []ParamSpec
 	Vararg         *luacats.ParamAnnotation
+	VarargSpan     source.Span
 	Returns        []ReturnSpec
 	Overloads      []*luacats.TypeExpr
 	OverloadSpans  []source.Span
@@ -108,8 +112,12 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 			Code: "malformed-annotation", Message: "Malformed @" + tag.Name + " annotation: " + err.Error(), Span: tagSpan(tag),
 		})
 	}
-	lastTypeKind := ""
-	lastTypeIdx := -1
+	type declPos struct {
+		kind string
+		idx  int
+	}
+	var typeOrder []declPos
+	var fieldBeforeType []int
 	for _, tag := range doc.Tags {
 		switch tag.Name {
 		case "class":
@@ -120,8 +128,8 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 			}
 			info.Classes = append(info.Classes, ann)
 			info.ClassFields = append(info.ClassFields, nil)
-			lastTypeKind = "class"
-			lastTypeIdx = len(info.Classes) - 1
+			info.ClassSpans = append(info.ClassSpans, tagSpan(tag))
+			typeOrder = append(typeOrder, declPos{kind: "class", idx: len(info.Classes) - 1})
 		case "alias":
 			ann, err := luacats.ParseAliasTag(tag)
 			if err != nil {
@@ -129,8 +137,7 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 				continue
 			}
 			info.Aliases = append(info.Aliases, ann)
-			lastTypeKind = ""
-			lastTypeIdx = -1
+			info.AliasSpans = append(info.AliasSpans, tagSpan(tag))
 		case "enum":
 			ann, err := luacats.ParseEnumTag(tag)
 			if err != nil {
@@ -139,8 +146,8 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 			}
 			info.Enums = append(info.Enums, ann)
 			info.EnumFields = append(info.EnumFields, nil)
-			lastTypeKind = "enum"
-			lastTypeIdx = len(info.Enums) - 1
+			info.EnumSpans = append(info.EnumSpans, tagSpan(tag))
+			typeOrder = append(typeOrder, declPos{kind: "enum", idx: len(info.Enums) - 1})
 		case "field":
 			ann, err := luacats.ParseFieldTag(tag)
 			if err != nil {
@@ -149,16 +156,7 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 			}
 			spec := FieldSpec{Ann: ann, Span: tagSpan(tag), Tag: tag}
 			info.Fields = append(info.Fields, spec)
-			switch lastTypeKind {
-			case "class":
-				if lastTypeIdx >= 0 && lastTypeIdx < len(info.ClassFields) {
-					info.ClassFields[lastTypeIdx] = append(info.ClassFields[lastTypeIdx], spec)
-				}
-			case "enum":
-				if lastTypeIdx >= 0 && lastTypeIdx < len(info.EnumFields) {
-					info.EnumFields[lastTypeIdx] = append(info.EnumFields[lastTypeIdx], spec)
-				}
-			}
+			fieldBeforeType = append(fieldBeforeType, len(typeOrder))
 		case "type":
 			expr, err := luacats.ParseTypeTag(tag)
 			if err != nil {
@@ -198,6 +196,7 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 				continue
 			}
 			info.Vararg = &ann
+			info.VarargSpan = tagSpan(tag)
 		case "overload":
 			expr, err := luacats.ParseOverloadTag(tag)
 			if err != nil {
@@ -250,6 +249,31 @@ func ParseDocInfo(doc *luacats.DocBlock, attached bool) *DocInfo {
 			info.Meta = true
 		default:
 			// Unknown/deferred tags are preserved comments and silently ignored.
+		}
+	}
+	// Attach @field tags order-independently to the class/enum in this block:
+	// fields follow the most recent type declaration, or lead the first one
+	// when they appear before @class/@enum.
+	for fi, spec := range info.Fields {
+		if fi >= len(fieldBeforeType) || len(typeOrder) == 0 {
+			continue
+		}
+		before := fieldBeforeType[fi]
+		target := declPos{}
+		if before > 0 && before <= len(typeOrder) {
+			target = typeOrder[before-1]
+		} else {
+			target = typeOrder[0]
+		}
+		switch target.kind {
+		case "class":
+			if target.idx >= 0 && target.idx < len(info.ClassFields) {
+				info.ClassFields[target.idx] = append(info.ClassFields[target.idx], spec)
+			}
+		case "enum":
+			if target.idx >= 0 && target.idx < len(info.EnumFields) {
+				info.EnumFields[target.idx] = append(info.EnumFields[target.idx], spec)
+			}
 		}
 	}
 	return info

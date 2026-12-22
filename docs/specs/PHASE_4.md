@@ -33,10 +33,11 @@ scope.
 **Pinned reference:** LuaCATS is defined by LuaLS conventions, not a formal
 versioned standard. `docs/specs/types.md` records a pinned LuaLS
 annotation-docs snapshot (tag/commit + retrieval date) and any deliberate
-deviations; this spec's grammar is normative for PicoLSP. Probe results needed
-for typing: numeric literal forms (`NUM-*`), PICO-8 metatable features/
-metamethods (`META-*`, new quirk prefix), string-method typing details and
-API catalog typing needs (`API-*`).
+deviations; this spec's grammar is normative for PicoLSP. Probe results
+applied for typing: numeric literal forms (`NUM-001`..`NUM-004`),
+PICO-8 metatable features/metamethods (`META-001`/`META-002`), and API
+string-method/typing details (`API-001`..`API-005`, including
+`api-print-coercion`) are recorded in [quirks.md](quirks.md).
 
 ## 2. Packages and architecture
 
@@ -72,17 +73,18 @@ TypeList    := Type (',' Type)*
 ParamList   := Param (',' Param)*
 Param       := Name '?'? ':' Type | '...' (':' Type)?
 ReturnList  := Type (',' Type)*
-TableShape  := '{' (Field (',' Field)* ','?)? '}'
+TableShape  := '{' (Field ((',' | ';') Field)* (',' | ';')?)? '}'
 Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
 ```
 
 - Whitespace/newlines inside `---@` tag payloads are insignificant; parsing
   errors produce `malformed-annotation` for that tag only (treated as
   `any`/unknown, other tags still parsed).
-- Numeric literal types reuse the PICO-8 numeric literal parser and PICO-8
-  forms (`[PROBE: NUM-*]`; decimal/hex fractional/binary/negative per dialect
-  spec); value-normalized (`1`, `1.0`, `0x1` identical literal type). No
-  fixed-point range/precision checking.
+- Numeric literal types reuse the PICO-8 numeric literal parser and the
+  verified PICO-8 forms (`NUM-001`..`NUM-004` in [quirks.md](quirks.md);
+  decimal/hex fractional/binary/negative per dialect spec); value-normalized
+  (`1`, `1.0`, `0x1` identical literal type). No fixed-point range/precision
+  checking.
 - `unknown` and `any` both suppress diagnostics on use/assignment; `any` is
   the permissive escape hatch, `unknown` is an opaque unknown value; both
   display as written. `error` is an internal type only.
@@ -95,18 +97,18 @@ Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
 
 | Tag | Attachment / syntax | Semantics |
 |---|---|---|
-| `@class Name[: Parent]` | comment block; declaration/anywhere class extension | Declares/extends a closed structural class. Repeated declarations merge additively; parent fields inherited. Conflicting field types/duplicate incompatible declarations → `type-declaration-conflict` (Warning). |
-| `@field name? Type` / `@field [Key] Value` | within attached class block | Declares optional/required named field or indexer on the nearest preceding `@class` block (or following class declaration? Rule: applies to the `@class` in the same comment block; if none, applies to the following class-type declaration per pinned LuaLS rules). Visibility keywords unsupported/ignored (unknown tag forms → malformed). |
+| `@class Name[<T[: Constraint], ...>][: Parent]` | comment block; declaration/anywhere class extension | Declares/extends a closed structural class. Repeated declarations merge additively (generic parameter lists reuse/merge by name); parent fields inherited. Conflicting field types/duplicate incompatible declarations → `type-declaration-conflict` (Warning). |
+| `@field name? Type` / `@field [Key][:] Value` | within a `@class`/`@enum` doc block | Declares optional/required named field or indexer. Tags are order-independent: fields attach to the class/enum in the same contiguous doc block, whether they appear before or after it. Visibility keywords are tolerated/ignored (unknown tag forms → malformed). |
 | `@type Type` | before variable/global declaration, assignment, or table field | Explicit type for the declared symbol(s)/field; overrides inference. For multiple-name declarations, applies the same type to each declared name (or positional variants unsupported). |
 | `@alias Name Type` | comment block | Named alias expanded to Type; conflicting redefinitions → `type-declaration-conflict`. |
-| `@enum Name` | before a table constructor/assignment with constant keys | Declares enum type whose values are literal union of the enum table's constant values (numbers/strings); enum table/keys usable; members typed as literals. Duplicate/conflict as `type-declaration-conflict`. |
-| `@param name? Type` | function comment block | Parameter type; optional marker per pinned syntax; matched by parameter name (including `...`); unknown/duplicate/extra `@param` names → `malformed-annotation` (no positional fallback). |
+| `@enum Name [Type]` | before a table constructor/assignment with constant keys | Declares enum type whose values are literal union of the enum table's constant values (numbers/strings), or an explicit value type when `[Type]` is given; enum table/keys usable; members typed as literals. Duplicate/conflict as `type-declaration-conflict`. |
+| `@param name? Type` / `@param [name] Type` | function comment block | Parameter type; optional marker per pinned syntax (including bracketed names); matched by parameter name (including `...`); unknown/duplicate/extra `@param` names → `malformed-annotation` (no positional fallback). |
 | `@vararg Type` | function comment block | Type of `...` vararg elements. |
-| `@return Type` | function comment block, repeated | Positional return types in order; fewer annotations → unannotated positions inferred; explicit annotations override inference for all annotated positions. |
+| `@return Type` / `@return ... Type` | function comment block, repeated | Positional return types in order; a leading `...` marks a variadic return slot; fewer annotations → unannotated positions inferred; explicit annotations override inference for all annotated positions. |
 | `@overload fun(params): returns` | function comment block | Additional call signature; tried alongside the primary signature per §4.4. Parameter names/types use `fun` grammar. |
-| `@generic T[: Constraint]` | function/class/alias block | Declares type parameter(s) with optional upper-bound constraint; inferred at call/instantiation (§4.5). |
-| `@cast name Type` | standalone directive line before a statement | From this point to end of the variable's scope, treats `name` (in-scope local/param/global) as `Type` for checking/display. Incompatible with the current concrete type (neither direction assignable) → `cast-type-mismatch` (Warning). Unknown name → `malformed-annotation`. |
-| `@deprecated` | any declaration block | Marks symbol deprecated for hover/completion; optional diagnostic category `deprecated` (Off by default) at use sites. |
+| `@generic T[: Constraint] [, U[: Constraint] ...]` | function/class/alias block | Declares one or more type parameters with optional upper-bound constraints (including multi-return function-type constraints); inferred at call/instantiation (§4.5). |
+| `@cast name Type` | standalone directive line before a statement or at the end of a block | From this point to end of the variable's scope (including trailing directive comments at block end), treats `name` (in-scope local/param/global) as `Type` for checking/display. Incompatible with the current concrete type (neither direction assignable) → `cast-type-mismatch` (Warning). Unknown name → `malformed-annotation`. |
+| `@deprecated [message]` | any declaration block | Marks symbol deprecated for hover/completion; optional message text; optional diagnostic category `deprecated` (Off by default) at use sites. |
 | `@meta` | meta file marker | Marks a configured meta stub file; ignored as documentation in normal cart/inline files. |
 | `@diagnostic ...` | standalone directive line/region | §3.3. |
 
@@ -502,11 +504,12 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   definition and shared-`.lua`/conflict behavior covered by inline
   `internal/analysis`/`internal/workspace` regression tests; PICO-8
   metatable/string-method probes (`META-*`/`API-*` in `quirks.md`).
-- **False-positive regression corpus:** run type checker over all valid
-  committed fixtures/oracle carts and assert expected zero or explicitly
-  allowlisted diagnostics per fixture (`meta.json` expectations); include
-  dynamic table patterns/metatable/eventual-typing corpus to keep balanced
-  behavior honest.
+- **False-positive regression corpus:** run the type checker over the valid
+  committed `testdata/carts/` and `testdata/includes/` fixtures whose
+  `diagnostics.golden.json` expects zero diagnostics, plus dynamic table,
+  metatable, and eventual-typing patterns, to keep balanced behavior honest;
+  fixtures with intentional diagnostics remain covered by their own golden
+  tests.
 - **Diagnostics aggregation tests:** shared `.lua` included by multiple carts
   with agreeing/disagreeing contexts, relatedInformation attribution,
   recomputation on contributor/meta/config change, cart vs `.lua` diagnostic
@@ -560,13 +563,16 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   (existing handlers become type-aware; meta diagnostics targets; config
   severity/deprecation/directive behavior); `cmd/picolsp` (type diagnostics in
   `check`, workspace-root `.picolsp.json` metaFiles/severity loading resolved
-  upward from the checked file and configured meta stub validation).
+  as the outermost ancestor config up to the nearest `.git` boundary from the
+  checked file, and configured meta stub validation).
 - **Open decisions resolved/recorded:**
   - Pinned LuaLS snapshot reused: `lua-language-server` commit
     `1d3993bad0b0e5831096621b87e236711401713f` (2026-12-13; retrieved
     2026-12-20) with deviations/limits recorded in
     [types.md](types.md) §2 (incl. deferred tags, named `@param` matching,
     catalog `print`/`printh` `str: any` coercion to avoid false positives).
+  - Numeric literal probe results recorded: `NUM-001`..`NUM-004` (decimal,
+    hex fractional, binary, negative/complement forms; no exponent literals).
   - Probe results recorded: `META-001` supported metamethods (`__add`..`__pow`,
     `__unm`, `__concat`, `__len`, `__eq`/`__lt`/`__le`, `__call`, `__index`
     table/function, `__newindex`, `__and`/`__or`/`__xor`,

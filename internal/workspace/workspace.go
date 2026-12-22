@@ -800,11 +800,11 @@ func discoverMetaPaths(folder FolderState, overlays map[string]Document) []strin
 		parts := strings.Split(relSlash, "/")
 		skipOverlay := false
 		for i := 0; i < len(parts); i++ {
-			if strings.HasPrefix(parts[i], ".") {
-				skipOverlay = true
-				break
-			}
 			if i < len(parts)-1 {
+				if strings.HasPrefix(parts[i], ".") {
+					skipOverlay = true
+					break
+				}
 				dirRel := strings.Join(parts[:i+1], "/")
 				if config.MatchAny(folder.Config.Workspace.Exclude, dirRel) {
 					skipOverlay = true

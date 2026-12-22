@@ -606,7 +606,8 @@ local bn = unbox(box)
 ---@return T
 local function constrained(x) return x end
 local ok = constrained({a = 1})
-local bad = constrained({a = "str"})
+local badInput = {a = "str"}
+local bad = constrained(badInput)
 `
 	res := checkCode(t, code)
 	if !hasDiag(res, "param-type-mismatch", "expected") {

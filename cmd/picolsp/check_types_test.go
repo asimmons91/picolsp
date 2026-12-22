@@ -328,3 +328,46 @@ func TestRound3CLIMetaDiscoveryFiltersAndSymlinkGuard(t *testing.T) {
 		t.Fatalf("meta body in CLI output: %s", stdout.String())
 	}
 }
+
+func TestRound4CLIConfigEffectiveWarnings(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, ".picolsp.json")
+	writeCLIFile(t, cfgPath, `{"bogus":true}`)
+	cart := filepath.Join(dir, "main.p8")
+	writeCLIFile(t, cart, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na = 1\n")
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"check", "--json", cart}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("valid config warning changed exit: %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stderr.String(), cfgPath) || !strings.Contains(stderr.String(), `unknown configuration key "bogus"`) {
+		t.Fatalf("effective config warning not propagated: %q", stderr.String())
+	}
+}
+
+func TestRound4CLISymlinkMetaIdentity(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "real")
+	writeCLIFile(t, filepath.Join(realDir, "real.lua"), "---@meta\n---@return string\nfunction stub()\nend\n")
+	alias := filepath.Join(root, "alias.lua")
+	if err := os.Symlink(filepath.Join(realDir, "real.lua"), alias); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	cart := filepath.Join(root, "main.p8")
+	writeCLIFile(t, cart, "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na = 1\n")
+	// Configure the real path, check through the symlink alias.
+	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["real/real.lua"]}`)
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"check", "--json", alias}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || strings.Contains(stdout.String(), "return-type-mismatch") {
+		t.Fatalf("symlink alias to configured meta checked as ordinary Lua: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	// Configure the symlink path, check the resolved target.
+	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["alias.lua"]}`)
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"check", "--json", filepath.Join(realDir, "real.lua")}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || strings.Contains(stdout.String(), "return-type-mismatch") {
+		t.Fatalf("resolved target of symlink-configured meta checked as ordinary Lua: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+}

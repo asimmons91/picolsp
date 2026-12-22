@@ -80,11 +80,12 @@ func lookupMember(t *Type, name string, allowIndexer bool, seen map[*Type]bool) 
 			}
 		}
 		if len(found) == 0 {
-			if knownAny || sawMissing {
-				// A missing field on one union arm yields nil at runtime.
-				if sawMissing {
-					return Member{Name: name, Type: Optional(Any())}, LookupUnknown
-				}
+			if sawMissing && !knownAny {
+				// Every closed arm lacks the field: report a missing named
+				// field rather than treating the union as permissive.
+				return Member{Name: name, Type: Optional(Any())}, LookupMissing
+			}
+			if knownAny {
 				return Member{Name: name, Type: Any()}, LookupUnknown
 			}
 			return Member{}, LookupUnknown

@@ -18,5 +18,6 @@
     "build": "0.2.7",
     "platform": "linux-amd64"
   },
+  "expected": {},
   "notes": "Synthetic fixture; exercises meta loading, budgets exclusion, completion/hover/definition/signature data, and cart type checking."
 }

@@ -495,6 +495,10 @@ func (b *builder) processDocBlock(doc *luacats.DocBlock) {
 					}
 				}
 			}
+		case "vararg":
+			if ann, err := luacats.ParseVarargTag(tag); err == nil && ann.Type != nil {
+				b.addDocTypeRefs(tag, ann.Type, 0)
+			}
 		}
 	}
 }
@@ -503,24 +507,42 @@ func fieldTagsForTypeTag(doc *luacats.DocBlock, target luacats.DocTag) []luacats
 	if doc == nil {
 		return nil
 	}
-	start := -1
+	targetIdx := -1
 	for i := range doc.Tags {
 		if doc.Tags[i].Offset == target.Offset && doc.Tags[i].Name == target.Name {
-			start = i
+			targetIdx = i
 			break
 		}
 	}
-	if start < 0 {
+	if targetIdx < 0 {
 		return doc.TagsNamed("field")
 	}
-	var out []luacats.DocTag
-	for i := start + 1; i < len(doc.Tags); i++ {
-		t := doc.Tags[i]
-		switch t.Name {
+	prevType := -1
+	for i := 0; i < targetIdx; i++ {
+		switch doc.Tags[i].Name {
 		case "class", "alias", "enum":
-			return out
-		case "field":
-			out = append(out, t)
+			prevType = i
+		}
+	}
+	start := targetIdx + 1
+	if prevType < 0 {
+		// Fields preceding the first type declaration in the block belong to
+		// it (LuaCATS tags are order-independent).
+		start = 0
+	}
+	var out []luacats.DocTag
+	for i := start; i < len(doc.Tags); i++ {
+		if i > targetIdx {
+			switch doc.Tags[i].Name {
+			case "class", "alias", "enum":
+				return out
+			}
+		}
+		if doc.Tags[i].Name == "field" {
+			if i < targetIdx && prevType >= 0 {
+				continue
+			}
+			out = append(out, doc.Tags[i])
 		}
 	}
 	return out
@@ -685,11 +707,72 @@ func locateFieldRestStart(args string) int {
 			s = s[i:]
 		}
 	}
+	if strings.HasPrefix(strings.TrimLeft(s, " \t"), "[") {
+		// Indexer field: find the matching ']' with quote/bracket awareness,
+		// then skip the optional ':' separator before the value type.
+		i := 0
+		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+		depth := 0
+		close := -1
+		for ; i < len(s); i++ {
+			if s[i] == '"' || s[i] == '\'' {
+				i = skipAnalysisQuoted(s, i) - 1
+				continue
+			}
+			switch s[i] {
+			case '[':
+				depth++
+			case ']':
+				depth--
+				if depth == 0 {
+					close = i
+				}
+			}
+			if close >= 0 {
+				break
+			}
+		}
+		if close < 0 {
+			return offset
+		}
+		j := close + 1
+		for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+			j++
+		}
+		if j < len(s) && s[j] == ':' {
+			j++
+			for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+				j++
+			}
+		}
+		return offset + j
+	}
 	_, _, restStart, ok := locateNameAndRest(s)
 	if !ok {
 		return offset
 	}
 	return offset + restStart
+}
+
+func skipAnalysisQuoted(s string, i int) int {
+	if i < 0 || i >= len(s) || (s[i] != '"' && s[i] != '\'') {
+		return i
+	}
+	quote := s[i]
+	i++
+	for i < len(s) {
+		if s[i] == '\\' {
+			i += 2
+			continue
+		}
+		if s[i] == quote {
+			return i + 1
+		}
+		i++
+	}
+	return len(s)
 }
 
 func locateReturnRestStart(args string) int {
@@ -709,6 +792,10 @@ func locateReturnRestStart(args string) int {
 func locateClassParentOffset(args, parent string) (int, bool) {
 	depth := 0
 	for i := 0; i < len(args); i++ {
+		if args[i] == '"' || args[i] == '\'' {
+			i = skipAnalysisQuoted(args, i) - 1
+			continue
+		}
 		switch args[i] {
 		case '<', '{', '(', '[':
 			depth++

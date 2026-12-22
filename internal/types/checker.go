@@ -216,6 +216,7 @@ type funcCtx struct {
 	returnSpans     []source.Span
 	returnAnnotated bool
 	returnLists     [][]*Type
+	inferredVararg  bool
 	node            *parser.Node
 	inferring       bool
 	doc             *DocInfo
@@ -450,15 +451,23 @@ func (c *checker) mergeInlineTypes() {
 			if ci < len(info.ClassFields) {
 				fields = info.ClassFields[ci]
 			}
+			span := classTagSpan(info, cl.Name)
+			if ci < len(info.ClassSpans) {
+				span = info.ClassSpans[ci]
+			}
 			decls = append(decls, inlineDecl{
 				info: info, kind: "class", name: cl.Name, class: cl,
-				span: classTagSpan(info, cl.Name), fields: fields, generics: info.Generics,
+				span: span, fields: fields, generics: info.Generics,
 			})
 		}
-		for _, al := range info.Aliases {
+		for ai, al := range info.Aliases {
+			span := aliasTagSpan(info, al.Name)
+			if ai < len(info.AliasSpans) {
+				span = info.AliasSpans[ai]
+			}
 			decls = append(decls, inlineDecl{
 				info: info, kind: "alias", name: al.Name, alias: al,
-				span: aliasTagSpan(info, al.Name), generics: info.Generics,
+				span: span, generics: info.Generics,
 			})
 		}
 		for ei, en := range info.Enums {
@@ -466,9 +475,13 @@ func (c *checker) mergeInlineTypes() {
 			if ei < len(info.EnumFields) {
 				fields = info.EnumFields[ei]
 			}
+			span := enumTagSpan(info, en.Name)
+			if ei < len(info.EnumSpans) {
+				span = info.EnumSpans[ei]
+			}
 			decls = append(decls, inlineDecl{
 				info: info, kind: "enum", name: en.Name, enum: en,
-				span: enumTagSpan(info, en.Name), fields: fields,
+				span: span, fields: fields,
 			})
 		}
 	}
@@ -497,7 +510,7 @@ func (c *checker) mergeInlineTypes() {
 			}
 		case "enum":
 			if _, ok := c.env.Enums[d.name]; !ok {
-				ed := &EnumDef{Name: d.name, Values: map[string]*Type{}, Origin: d.span, Layer: LayerInline}
+				ed := &EnumDef{Name: d.name, Values: map[string]*Type{}, ValueOrigins: map[string]source.Span{}, ValueOriginURIs: map[string]string{}, ValueDocs: map[string]string{}, Origin: d.span, Layer: LayerInline}
 				if d.info.Doc != nil {
 					ed.Doc = d.info.Doc.Summary()
 				}
@@ -526,10 +539,7 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 		if cd == nil {
 			return
 		}
-		params := genericParams(mergeClassGenerics(d.class, d.generics), c.env, &unresolved)
-		if len(cd.Generics) == 0 {
-			cd.Generics = params
-		}
+		params := reuseGenericParams(&cd.Generics, genericParams(mergeClassGenerics(d.class, d.generics), c.env, &unresolved))
 		if d.class.Parent != "" {
 			if cd.ParentName == "" {
 				cd.ParentName = d.class.Parent
@@ -603,10 +613,7 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 		if ad == nil {
 			return
 		}
-		params := genericParams(d.generics, c.env, &unresolved)
-		if len(ad.Generics) == 0 {
-			ad.Generics = params
-		}
+		params := reuseGenericParams(&ad.Generics, genericParams(d.generics, c.env, &unresolved))
 		target, u := resolveTypeExprDiag(d.alias.Type, c.env, paramMap(params))
 		unresolved = append(unresolved, u...)
 		if ad.Target == nil {
@@ -640,6 +647,7 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 			unresolved = append(unresolved, u...)
 			if ed.Underlying == nil {
 				ed.Underlying = vt
+				ed.UnderlyingExplicit = true
 				if ed.OriginURI == "" && ed.Origin == (source.Span{}) {
 					ed.Origin = d.span
 					ed.Layer = LayerInline
@@ -649,7 +657,17 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 				c.addDiag("type-declaration-conflict",
 					"Conflicting value type for enum '"+d.name+"': "+ed.Underlying.String()+" vs "+vt.String(), d.span, rel...)
 				ed.Underlying = vt
+				ed.UnderlyingExplicit = true
 			}
+		}
+		if ed.ValueOrigins == nil {
+			ed.ValueOrigins = map[string]source.Span{}
+		}
+		if ed.ValueOriginURIs == nil {
+			ed.ValueOriginURIs = map[string]string{}
+		}
+		if ed.ValueDocs == nil {
+			ed.ValueDocs = map[string]string{}
 		}
 		for _, fs := range d.fields {
 			if fs.Ann.Indexer || fs.Ann.Name == "" {
@@ -668,10 +686,18 @@ func (c *checker) mergeInlineDecl(d inlineDecl) {
 					c.addDiag("type-declaration-conflict",
 						"Conflicting value for enum '"+d.name+"' member '"+fs.Ann.Name+"'", fs.Span, rel...)
 					ed.Values[fs.Ann.Name] = ft
+					ed.ValueOrigins[fs.Ann.Name] = fs.Span
+				}
+				if fs.Ann.Description != "" {
+					ed.ValueDocs[fs.Ann.Name] = fs.Ann.Description
 				}
 				continue
 			}
 			ed.Values[fs.Ann.Name] = ft
+			ed.ValueOrigins[fs.Ann.Name] = fs.Span
+			if fs.Ann.Description != "" {
+				ed.ValueDocs[fs.Ann.Name] = fs.Ann.Description
+			}
 			ed.ValueOrder = append(ed.ValueOrder, fs.Ann.Name)
 		}
 	}
@@ -1118,8 +1144,14 @@ func (c *checker) declTypeForDoc(sym *VarSymbol, doc *DocInfo, rhs []*parser.Nod
 
 func (c *checker) enumTableType(ed *EnumDef, rhs []*parser.Node, rhsIndex int, span source.Span) *Type {
 	if rhsIndex < len(rhs) && rhs[rhsIndex] != nil && rhs[rhsIndex].Kind == parser.NodeTableExpr {
-		values, order := extractTableConstants(c.tree, rhs[rhsIndex])
+		values, order, origins := extractTableConstants(c.tree, rhs[rhsIndex])
 		if len(order) > 0 {
+			if ed.ValueOrigins == nil {
+				ed.ValueOrigins = map[string]source.Span{}
+			}
+			if ed.ValueOriginURIs == nil {
+				ed.ValueOriginURIs = map[string]string{}
+			}
 			if len(ed.Values) > 0 && !enumMapsEqual(ed.Values, values) {
 				c.addDiag("type-declaration-conflict",
 					"Conflicting redefinition of enum '"+ed.Name+"'", span)
@@ -1130,12 +1162,17 @@ func (c *checker) enumTableType(ed *EnumDef, rhs []*parser.Node, rhsIndex int, s
 				for _, k := range order {
 					ed.Values[k] = values[k]
 					ed.ValueOrder = append(ed.ValueOrder, k)
+					if sp, ok := origins[k]; ok {
+						ed.ValueOrigins[k] = sp
+					}
 				}
-				var ms []*Type
-				for _, k := range ed.ValueOrder {
-					ms = append(ms, ed.Values[k])
+				if !ed.UnderlyingExplicit {
+					var ms []*Type
+					for _, k := range ed.ValueOrder {
+						ms = append(ms, ed.Values[k])
+					}
+					ed.Underlying = Union(ms...)
 				}
-				ed.Underlying = Union(ms...)
 			}
 		}
 	}

@@ -45,17 +45,21 @@ func TestTypeFixtures(t *testing.T) {
 		}
 		checked++
 		var meta struct {
-			SchemaVersion int      `json:"schemaVersion"`
-			Name          string   `json:"name"`
-			Description   string   `json:"description"`
-			Tags          []string `json:"tags"`
-			Notes         string   `json:"notes"`
+			SchemaVersion int            `json:"schemaVersion"`
+			Name          string         `json:"name"`
+			Description   string         `json:"description"`
+			Tags          []string       `json:"tags"`
+			Expected      map[string]any `json:"expected"`
+			Notes         string         `json:"notes"`
 		}
 		if err := json.Unmarshal(metaRaw, &meta); err != nil {
 			t.Fatalf("%s: %v", metaRaw, err)
 		}
-		if meta.SchemaVersion != 1 || meta.Name != entry.Name() || meta.Description == "" || len(meta.Tags) == 0 || meta.Notes == "" {
+		if meta.SchemaVersion != 1 || meta.Name != entry.Name() || meta.Description == "" || len(meta.Tags) == 0 || meta.Notes == "" || meta.Expected == nil {
 			t.Errorf("%s: incomplete fixture metadata", metaRaw)
+		}
+		if meta.Expected["golden"] != "diagnostics.golden.json" {
+			t.Errorf("%s: expected.golden = %v, want diagnostics.golden.json", meta.Name, meta.Expected["golden"])
 		}
 		if !typeFixtureSlugRE.MatchString(meta.Name) {
 			t.Errorf("%s: fixture slug is not lowercase kebab-case", meta.Name)

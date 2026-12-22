@@ -179,15 +179,19 @@ type AliasDef struct {
 
 // EnumDef is a named enum table type.
 type EnumDef struct {
-	Name       string
-	Values     map[string]*Type
-	ValueOrder []string
-	Underlying *Type // literal union of enum values
-	Origin     source.Span
-	OriginURI  string
-	Doc        string
-	Deprecated bool
-	Layer      Layer
+	Name               string
+	Values             map[string]*Type
+	ValueOrder         []string
+	ValueOrigins       map[string]source.Span
+	ValueOriginURIs    map[string]string
+	ValueDocs          map[string]string
+	Underlying         *Type // literal union of enum values or explicit @enum Type
+	UnderlyingExplicit bool
+	Origin             source.Span
+	OriginURI          string
+	Doc                string
+	Deprecated         bool
+	Layer              Layer
 }
 
 // Singleton primitive constructors.
@@ -513,6 +517,15 @@ func (t *Type) displayKey() string {
 			}
 			key += "<" + strings.Join(args, ",") + ">"
 		}
+		if t.Meta != nil {
+			key += "|meta:" + t.Meta.displayKey()
+		}
+		return key
+	case KindTable:
+		key := t.String()
+		if t.Meta != nil {
+			key += "|meta:" + t.Meta.displayKey()
+		}
 		return key
 	default:
 		return t.String()
@@ -713,7 +726,7 @@ func TypeKey(t *Type) string {
 			return strings.Join(parts, " | ")
 		}
 	}
-	return t.String()
+	return t.displayKey()
 }
 
 // SignatureDisplay formats a signature with an optional function name.

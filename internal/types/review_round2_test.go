@@ -507,7 +507,7 @@ local keyBad = idx
 	if countDiag(res, "assign-type-mismatch", "variable 'ok'") != 0 || countDiag(res, "assign-type-mismatch", "variable 'arr'") != 0 || countDiag(res, "assign-type-mismatch", "variable 'idx'") != 0 {
 		t.Fatalf("valid indexer/array assignments rejected: %+v", res.Diagnostics)
 	}
-	if !hasDiag(res, "assign-type-mismatch", "variable 'bad'") || !hasDiag(res, "assign-type-mismatch", "variable 'keyBad'") {
+	if !hasDiag(res, "assign-type-mismatch", "field 'b'") || !hasDiag(res, "assign-type-mismatch", "variable 'keyBad'") {
 		t.Fatalf("indexer assignment mismatches missing: %+v", res.Diagnostics)
 	}
 	// Table literal expected field annotation unresolved error and array mismatch.
@@ -520,8 +520,11 @@ local badField = {
   x = 1,
 }
 `)
-	if !hasDiag(res, "assign-type-mismatch", "badArr") || !hasDiag(res, "malformed-annotation", "Missing") {
+	if !hasDiag(res, "assign-type-mismatch", "array element") || !hasDiag(res, "malformed-annotation", "Missing") {
 		t.Fatalf("table literal expected/annotation diagnostics = %+v", res.Diagnostics)
+	}
+	if got := countDiag(res, "assign-type-mismatch", ""); got != 1 {
+		t.Fatalf("table literal contextual mismatch cascaded: %+v", res.Diagnostics)
 	}
 }
 

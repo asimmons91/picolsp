@@ -433,7 +433,11 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 							staticKey = true
 							decodedStringKey = true
 							tok := c.tree.Tokens[toks[0]]
-							keySpan = source.Span{Start: tok.Span.Start + 1, End: tok.Span.End - 1}
+							if openLen, closeLen, ok := StringLiteralContentBounds(tok.Text); ok {
+								keySpan = source.Span{Start: tok.Span.Start + openLen, End: tok.Span.End - closeLen}
+							} else {
+								keySpan = tok.Span
+							}
 						}
 					}
 				}
@@ -480,7 +484,8 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 		c.curExprDoc = fieldDoc
 		valType := c.inferExpr(valueNode, lexScope, fieldExpected)
 		c.curExprDoc = prevDoc
-		if fieldExpected != nil && !fieldExpected.ContainsAnyLike() && DefiniteMismatch(valType, fieldExpected) {
+		fieldMismatch := fieldExpected != nil && !fieldExpected.ContainsAnyLike() && DefiniteMismatch(valType, fieldExpected)
+		if fieldMismatch {
 			label := "field"
 			if keyName != "" {
 				label = "field '" + keyName + "'"
@@ -492,7 +497,11 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 				valueNode.Span, c.diagRelatedForDoc(fieldDoc, "Type annotation")...)
 		}
 		stored := valType
-		if fieldDoc != nil && fieldDoc.HasType {
+		if fieldMismatch {
+			// Bind the reported mismatch to internal error so enclosing array
+			// or table assignment checks do not emit a duplicate cascade.
+			stored = Error()
+		} else if fieldDoc != nil && fieldDoc.HasType {
 			// Explicit annotation keeps its declared type (including literals).
 			if fieldDoc.TypeExpr != nil && !fieldExpected.ContainsAnyLike() {
 				stored = fieldExpected
@@ -834,19 +843,18 @@ func (c *checker) binaryOpType(op string, lt, rt *Type, span source.Span) *Type 
 			if op == "<=" || op == ">=" {
 				metaName = "__le"
 			}
+			if c.isOperatorMetamethodApplicable(lt, metaName, op, span) ||
+				c.isOperatorMetamethodApplicable(rt, metaName, op, span) {
+				return Boolean()
+			}
 			for _, t := range []*Type{lt, rt} {
-				if isTableLike(t) {
-					if isMetatableUnknown(t) {
-						return Boolean()
-					}
-					if !c.hasMetaField(t, metaName) {
-						c.addDiag("operator-type-mismatch",
-							fmt.Sprintf("Operator '%s' cannot be applied to %s and %s", op, lt.String(), rt.String()), span)
-						return Error()
-					}
+				if isTableLike(t) && isMetatableUnknown(t) {
+					return Boolean()
 				}
 			}
-			return Boolean()
+			c.addDiag("operator-type-mismatch",
+				fmt.Sprintf("Operator '%s' cannot be applied to %s and %s", op, lt.String(), rt.String()), span)
+			return Error()
 		}
 		if isNumberOnly(lt) && isNumberOnly(rt) {
 			return Boolean()
@@ -1060,6 +1068,19 @@ func (c *checker) isOperatorMetamethodApplicable(t *Type, metaName, op string, s
 	if exp.IsAnyLike() || exp.Dynamic {
 		return true
 	}
+	if exp.Kind == KindUnion {
+		tableArms := 0
+		for _, m := range exp.Members {
+			if !isTableLike(m) {
+				continue
+			}
+			tableArms++
+			if !c.isOperatorMetamethodApplicable(m, metaName, op, span) {
+				return false
+			}
+		}
+		return tableArms > 0
+	}
 	if exp.Meta == nil {
 		return false
 	}
@@ -1229,9 +1250,6 @@ func (c *checker) evalCallExpr(expr *parser.Node, lexScope *scopeNode) callOutco
 	} else if builtinName == "getmetatable" {
 		out = c.applyGetmetatable(argSlots, out)
 	}
-	if len(out.types) == 0 {
-		out.types = []*Type{Nil()}
-	}
 	slots := make([]valueSlot, len(out.types))
 	for i, t := range out.types {
 		slots[i] = valueSlot{typ: t, node: expr, span: expr.Span}
@@ -1315,9 +1333,6 @@ func (c *checker) evalMethodCallExpr(expr *parser.Node, lexScope *scopeNode) cal
 			c.res.CallResolutions[openStart] = out.sig
 		}
 	}
-	if len(out.types) == 0 {
-		out.types = []*Type{Any()}
-	}
 	var resultSlots []valueSlot
 	if len(out.slots) > 0 {
 		resultSlots = out.slots
@@ -1336,10 +1351,7 @@ func (c *checker) evalArgs(nodes []*parser.Node, lexScope *scopeNode, expected [
 		if i == len(nodes)-1 && n != nil &&
 			(n.Kind == parser.NodeCallExpr || n.Kind == parser.NodeMethodCallExpr || n.Kind == parser.NodeVarargExpr) {
 			slots, tail := c.evalMultiValues(n, lexScope)
-			if len(slots) == 0 {
-				slots = []valueSlot{{typ: Nil(), node: n, span: n.Span}}
-			}
-			if tail {
+			if tail && len(slots) > 0 {
 				slots[len(slots)-1].unknownTail = true
 			}
 			out = append(out, slots...)
@@ -1459,24 +1471,27 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 		sig := instSigs[chosen]
 		orig := sigs[chosen]
 		types := append([]*Type(nil), sig.Returns...)
-		if len(types) == 0 {
-			if orig.ReturnsPending {
-				types = []*Type{Any()}
-			} else {
-				types = []*Type{Nil()}
-			}
+		if len(types) == 0 && orig.ReturnsPending {
+			// Return inference is not finalized yet (prepass): treat the
+			// pending result as one unknown value, but a known zero-result
+			// function remains an empty tuple.
+			types = []*Type{Any()}
 		}
 		return callOutcome{types: types, unknownTail: orig.VarargReturns, sig: orig}
 	}
 	// Choose best candidate for diagnostics.
 	best := 0
+	bestTotal := int(^uint(0) >> 1)
 	bestMismatch := int(^uint(0) >> 1)
 	bestArity := int(^uint(0) >> 1)
 	for i, sig := range instSigs {
 		mm, ae := signatureScore(sig, args)
 		mm += len(violationsBySig[i])
-		if mm < bestMismatch || (mm == bestMismatch && ae < bestArity) {
+		total := mm + ae
+		if total < bestTotal ||
+			(total == bestTotal && (ae < bestArity || (ae == bestArity && mm < bestMismatch))) {
 			best = i
+			bestTotal = total
 			bestMismatch = mm
 			bestArity = ae
 		}
@@ -1490,7 +1505,11 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 		if v.argIdx >= 0 && v.argIdx < len(args) && (args[v.argIdx].span.Start != 0 || args[v.argIdx].span.End != 0) {
 			argSpan = args[v.argIdx].span
 		}
-		msg := fmt.Sprintf("Argument %d to '%s': expected %s, got %s", v.argIdx+1, name, v.constraint.String(), v.bound.String())
+		pos := v.argIdx + 1
+		if colon && v.argIdx > 0 {
+			pos = v.argIdx
+		}
+		msg := fmt.Sprintf("Argument %d to '%s': expected %s, got %s", pos, name, v.constraint.String(), v.bound.String())
 		c.addDiag("param-type-mismatch", msg, argSpan)
 	}
 	for i, arg := range args {
@@ -1567,12 +1586,8 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 		}
 	}
 	types := append([]*Type(nil), sig.Returns...)
-	if len(types) == 0 {
-		if origSig.ReturnsPending {
-			types = []*Type{Any()}
-		} else {
-			types = []*Type{Nil()}
-		}
+	if len(types) == 0 && origSig.ReturnsPending {
+		types = []*Type{Any()}
 	}
 	return callOutcome{types: types, unknownTail: origSig.VarargReturns, sig: origSig}
 }
@@ -1605,13 +1620,14 @@ func instantiateSignature(sig *Signature, args []valueSlot) (*Signature, []gener
 		return sig, nil
 	}
 	bindings := map[string]*Type{}
+	rawBindings := map[string]*Type{}
 	boundArg := map[string]int{}
 	for i, arg := range args {
 		ptype, exists := paramTypeAt(sig, i)
 		if !exists || ptype == nil || arg.typ == nil {
 			continue
 		}
-		unifyTypeParams(ptype, arg.typ, bindings, boundArg, i, map[typePair]bool{})
+		unifyTypeParams(ptype, arg.typ, bindings, rawBindings, boundArg, i, map[typePair]bool{})
 	}
 	var violations []genericViolation
 	for _, tp := range sig.TypeParams {
@@ -1626,9 +1642,13 @@ func instantiateSignature(sig *Signature, args []valueSlot) (*Signature, []gener
 		}
 		if tp.Constraint != nil {
 			cons := substituteType(tp.Constraint, bindings, map[*Type]bool{})
-			if DefiniteMismatch(bound, cons) {
+			checkBound := bound
+			if raw, ok := rawBindings[tp.Name]; ok && raw != nil {
+				checkBound = raw
+			}
+			if DefiniteMismatch(checkBound, cons) {
 				violations = append(violations, genericViolation{
-					argIdx: boundArg[tp.Name], constraint: cons, bound: bound,
+					argIdx: boundArg[tp.Name], constraint: cons, bound: checkBound,
 				})
 			}
 		}
@@ -1723,7 +1743,7 @@ func materializeSubstitutedSeen(t *Type, memo map[*Type]*Type) *Type {
 	return t
 }
 
-func unifyTypeParams(param, arg *Type, bindings map[string]*Type, boundArg map[string]int, argIdx int, seen map[typePair]bool) {
+func unifyTypeParams(param, arg *Type, bindings, rawBindings map[string]*Type, boundArg map[string]int, argIdx int, seen map[typePair]bool) {
 	if param == nil || arg == nil {
 		return
 	}
@@ -1738,12 +1758,13 @@ func unifyTypeParams(param, arg *Type, bindings map[string]*Type, boundArg map[s
 		}
 		if _, exists := bindings[param.Name]; !exists {
 			bindings[param.Name] = bound
+			rawBindings[param.Name] = arg
 			boundArg[param.Name] = argIdx
 		}
 		return
 	}
 	if param.Kind == KindAlias || param.Kind == KindEnum {
-		unifyTypeParams(expandType(param, map[*Type]bool{}), arg, bindings, boundArg, argIdx, seen)
+		unifyTypeParams(expandType(param, map[*Type]bool{}), arg, bindings, rawBindings, boundArg, argIdx, seen)
 		return
 	}
 	if param.Kind == KindUnion {
@@ -1752,17 +1773,24 @@ func unifyTypeParams(param, arg *Type, bindings map[string]*Type, boundArg map[s
 				continue
 			}
 			trial := map[string]*Type{}
+			trialRaw := map[string]*Type{}
 			trialArg := map[string]int{}
 			for k, v := range bindings {
 				trial[k] = v
 			}
+			for k, v := range rawBindings {
+				trialRaw[k] = v
+			}
 			for k, v := range boundArg {
 				trialArg[k] = v
 			}
-			unifyTypeParams(m, arg, trial, trialArg, argIdx, seen)
+			unifyTypeParams(m, arg, trial, trialRaw, trialArg, argIdx, seen)
 			if Assignable(arg, m) || len(trial) > len(bindings) {
 				for k, v := range trial {
 					bindings[k] = v
+				}
+				for k, v := range trialRaw {
+					rawBindings[k] = v
 				}
 				for k, v := range trialArg {
 					boundArg[k] = v
@@ -1780,20 +1808,20 @@ func unifyTypeParams(param, arg *Type, bindings map[string]*Type, boundArg map[s
 		if param.Shape.Array && param.Shape.Elem != nil {
 			if argExp.Kind == KindTable && argExp.Shape != nil {
 				if argExp.Shape.Array && argExp.Shape.Elem != nil {
-					unifyTypeParams(param.Shape.Elem, argExp.Shape.Elem, bindings, boundArg, argIdx, seen)
+					unifyTypeParams(param.Shape.Elem, argExp.Shape.Elem, bindings, rawBindings, boundArg, argIdx, seen)
 				} else if idx := indexerOf(argExp); idx != nil {
-					unifyTypeParams(param.Shape.Elem, idx.Value, bindings, boundArg, argIdx, seen)
+					unifyTypeParams(param.Shape.Elem, idx.Value, bindings, rawBindings, boundArg, argIdx, seen)
 				}
 			}
 			return
 		}
 		if param.Shape.Indexer != nil && param.Shape.Indexer.Value != nil {
 			if idx := indexerOf(argExp); idx != nil {
-				unifyTypeParams(param.Shape.Indexer.Value, idx.Value, bindings, boundArg, argIdx, seen)
+				unifyTypeParams(param.Shape.Indexer.Value, idx.Value, bindings, rawBindings, boundArg, argIdx, seen)
 			} else if argExp.Kind == KindTable && argExp.Shape != nil {
 				for _, name := range orderedFieldNames(argExp.Shape.Fields, argExp.Shape.FieldOrder) {
 					if f := argExp.Shape.Fields[name]; f != nil {
-						unifyTypeParams(param.Shape.Indexer.Value, f.Type, bindings, boundArg, argIdx, seen)
+						unifyTypeParams(param.Shape.Indexer.Value, f.Type, bindings, rawBindings, boundArg, argIdx, seen)
 					}
 				}
 			}
@@ -1808,7 +1836,7 @@ func unifyTypeParams(param, arg *Type, bindings map[string]*Type, boundArg map[s
 				if pf.Optional {
 					pft = Optional(pft)
 				}
-				unifyTypeParams(pft, field.Type, bindings, boundArg, argIdx, seen)
+				unifyTypeParams(pft, field.Type, bindings, rawBindings, boundArg, argIdx, seen)
 			}
 		}
 		return
@@ -1816,16 +1844,16 @@ func unifyTypeParams(param, arg *Type, bindings map[string]*Type, boundArg map[s
 	if param.Kind == KindFunction && param.Func != nil && len(param.Func.Sigs) > 0 && argExp.Kind == KindFunction && argExp.Func != nil && len(argExp.Func.Sigs) > 0 {
 		psig, asig := param.Func.Sigs[0], argExp.Func.Sigs[0]
 		for i := 0; i < len(psig.Params) && i < len(asig.Params); i++ {
-			unifyTypeParams(psig.Params[i].Type, asig.Params[i].Type, bindings, boundArg, argIdx, seen)
+			unifyTypeParams(psig.Params[i].Type, asig.Params[i].Type, bindings, rawBindings, boundArg, argIdx, seen)
 		}
 		for i := 0; i < len(psig.Returns) && i < len(asig.Returns); i++ {
-			unifyTypeParams(psig.Returns[i], asig.Returns[i], bindings, boundArg, argIdx, seen)
+			unifyTypeParams(psig.Returns[i], asig.Returns[i], bindings, rawBindings, boundArg, argIdx, seen)
 		}
 		return
 	}
 	if param.Kind == KindClass && argExp.Kind == KindClass && param.Name == argExp.Name && len(param.TypeArgs) > 0 && len(argExp.TypeArgs) == len(param.TypeArgs) {
 		for i := range param.TypeArgs {
-			unifyTypeParams(param.TypeArgs[i], argExp.TypeArgs[i], bindings, boundArg, argIdx, seen)
+			unifyTypeParams(param.TypeArgs[i], argExp.TypeArgs[i], bindings, rawBindings, boundArg, argIdx, seen)
 		}
 	}
 }
@@ -1969,7 +1997,7 @@ func signatureScore(sig *Signature, args []valueSlot) (mismatches, arityErrors i
 		ptype, exists := paramTypeAt(sig, i)
 		if !exists {
 			if !unknownTail {
-				continue
+				mismatches++
 			}
 			continue
 		}
@@ -2076,9 +2104,6 @@ func (c *checker) resolveUnionCall(calleeType *Type, args []valueSlot, colon boo
 				}
 			}
 			out[pos] = Union(vals...)
-		}
-		if len(out) == 0 {
-			out = []*Type{Nil()}
 		}
 		return callOutcome{types: out, unknownTail: unknownTail, sig: chosenSig}
 	}

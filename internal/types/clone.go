@@ -57,8 +57,19 @@ func (e *Env) cloneState() *envCloneState {
 	for name, en := range e.Enums {
 		cp := &EnumDef{
 			Name: en.Name, Values: map[string]*Type{},
-			ValueOrder: append([]string(nil), en.ValueOrder...), Origin: en.Origin,
-			OriginURI: en.OriginURI, Doc: en.Doc, Deprecated: en.Deprecated, Layer: en.Layer,
+			ValueOrder:   append([]string(nil), en.ValueOrder...),
+			ValueOrigins: map[string]source.Span{}, ValueOriginURIs: map[string]string{}, ValueDocs: map[string]string{},
+			UnderlyingExplicit: en.UnderlyingExplicit,
+			Origin:             en.Origin, OriginURI: en.OriginURI, Doc: en.Doc, Deprecated: en.Deprecated, Layer: en.Layer,
+		}
+		for k, v := range en.ValueOrigins {
+			cp.ValueOrigins[k] = v
+		}
+		for k, v := range en.ValueOriginURIs {
+			cp.ValueOriginURIs[k] = v
+		}
+		for k, v := range en.ValueDocs {
+			cp.ValueDocs[k] = v
 		}
 		ec.enums[en] = cp
 		ec.env.Enums[name] = cp
@@ -279,8 +290,19 @@ func (ec *envCloneState) cloneEnum(en *EnumDef) *EnumDef {
 	}
 	cp := &EnumDef{
 		Name: en.Name, Values: map[string]*Type{},
-		ValueOrder: append([]string(nil), en.ValueOrder...), Origin: en.Origin,
-		OriginURI: en.OriginURI, Doc: en.Doc, Deprecated: en.Deprecated, Layer: en.Layer,
+		ValueOrder:   append([]string(nil), en.ValueOrder...),
+		ValueOrigins: map[string]source.Span{}, ValueOriginURIs: map[string]string{}, ValueDocs: map[string]string{},
+		UnderlyingExplicit: en.UnderlyingExplicit,
+		Origin:             en.Origin, OriginURI: en.OriginURI, Doc: en.Doc, Deprecated: en.Deprecated, Layer: en.Layer,
+	}
+	for k, v := range en.ValueOrigins {
+		cp.ValueOrigins[k] = v
+	}
+	for k, v := range en.ValueOriginURIs {
+		cp.ValueOriginURIs[k] = v
+	}
+	for k, v := range en.ValueDocs {
+		cp.ValueDocs[k] = v
 	}
 	ec.enums[en] = cp
 	for k, v := range en.Values {

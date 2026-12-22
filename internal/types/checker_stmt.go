@@ -36,7 +36,22 @@ func (c *checker) walkBlock(block *parser.Node, lexScope *scopeNode) {
 	for _, stmt := range block.Children() {
 		c.walkStmt(stmt, lexScope)
 	}
-	c.applyPendingCasts(block.Span.End, lexScope)
+	limit := block.Span.End
+	if c.tree != nil {
+		// Trailing doc comments after the last statement are not part of the
+		// parser block span; apply casts up to the next non-trivia token (the
+		// block's closing keyword or EOF).
+		for _, tok := range c.tree.Tokens {
+			if tok.Span.Start >= block.Span.End && !tok.Kind.IsTrivia() {
+				limit = tok.Span.Start
+				break
+			}
+		}
+		if limit < block.Span.End {
+			limit = block.Span.End
+		}
+	}
+	c.applyPendingCasts(limit, lexScope)
 }
 
 func (c *checker) applyPendingCasts(offset int, lexScope *scopeNode) {
@@ -670,6 +685,10 @@ func (c *checker) walkFunctionBody(body *parser.Node, parent *scopeNode, sym *Va
 		}
 	} else if !sig.ReturnAnnotated {
 		sig.Returns = inferred
+		if ctx.inferredVararg && len(inferred) > 0 {
+			sig.VarargReturns = true
+			sig.FixedReturnCount = len(inferred) - 1
+		}
 	} else if len(inferred) > annotatedCount && !sig.VarargReturns {
 		// Fewer fixed @return annotations than returned positions: infer the rest.
 		sig.Returns = append(append([]*Type(nil), sig.Returns...), inferred[annotatedCount:]...)
@@ -1036,8 +1055,13 @@ func (c *checker) assignTarget(target *parser.Node, val valueSlot, doc *DocInfo,
 				c.addDiag("assign-type-mismatch",
 					"Cannot assign "+val.typ.String()+" to target of type "+docType.String(),
 					target.Span, c.diagRelatedForDoc(doc, "Type annotation")...)
+				// The annotation mismatch is already reported; suppress a
+				// contradictory cascade claiming the annotation type was the
+				// actual RHS value.
+				assignVal = Error()
+			} else {
+				assignVal = docType
 			}
-			assignVal = docType
 		}
 		c.assignComplexTarget(target, assignVal, lexScope, stmtSpan)
 	default:
@@ -1114,7 +1138,7 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 			ownerType = expandType(ownerType, map[*Type]bool{}).CloneValueType()
 		}
 		if ownerType.Kind != KindTable && ownerType.Kind != KindClass {
-			if isLast {
+			if !ownerType.IsAnyLike() && !ownerType.Dynamic {
 				c.addDiag("not-indexable", "Cannot index value of type "+ownerType.String(), seg.span)
 			}
 			ownerType = Error()
@@ -1245,13 +1269,22 @@ func (c *checker) assignDynamicIndex(baseSym *VarSymbol, ownerType *Type, valueT
 }
 
 func (c *checker) markDynamic(baseSym *VarSymbol, ownerType *Type) {
-	if baseSym != nil {
-		baseSym.Dynamic = true
-		if baseSym.Type != nil {
-			markShapeDynamic(baseSym.Type)
-		}
+	if baseSym == nil {
+		// Avoid mutating shared environment declarations when there is no
+		// local/global symbol wrapper to own the dynamic clone.
+		return
 	}
-	markShapeDynamic(ownerType)
+	baseSym.Dynamic = true
+	if baseSym.Type != nil {
+		dyn := baseSym.Type.CloneValueType()
+		markShapeDynamic(dyn)
+		baseSym.Type = dyn
+	} else if ownerType != nil {
+		dyn := ownerType.CloneValueType()
+		markShapeDynamic(dyn)
+		baseSym.Type = dyn
+	}
+	c.recordBinding(baseSym)
 }
 
 func markShapeDynamic(t *Type) {
@@ -1353,7 +1386,10 @@ func flattenTargetChain(tree *parser.Tree, n *parser.Node) (*parser.Node, []targ
 			if len(toks) > 0 {
 				if s, ok := DecodeStringLiteral(tree.Tokens[toks[0]].Text); ok {
 					tok := tree.Tokens[toks[0]]
-					span := source.Span{Start: tok.Span.Start + 1, End: tok.Span.End - 1}
+					span := tok.Span
+					if openLen, closeLen, ok := StringLiteralContentBounds(tok.Text); ok {
+						span = source.Span{Start: tok.Span.Start + openLen, End: tok.Span.End - closeLen}
+					}
 					segs = append(segs, targetSegment{name: s, span: span, hasName: true})
 					return base, segs, true
 				}
@@ -1447,6 +1483,9 @@ func (c *checker) walkReturn(stmt *parser.Node, lexScope *scopeNode) {
 		for _, s := range slots {
 			types = append(types, s.typ)
 		}
+		if len(slots) > 0 && slots[len(slots)-1].unknownTail {
+			ctx.inferredVararg = true
+		}
 		ctx.returnLists = append(ctx.returnLists, types)
 		return
 	}
@@ -1537,15 +1576,16 @@ func (c *checker) walkIf(stmt *parser.Node, lexScope *scopeNode) {
 			}
 		}
 	}
+	base := c.snapshotBranchState(lexScope)
 	for _, cond := range conds {
 		c.evalExpr(cond, lexScope)
 	}
+	c.restoreBranchState(base)
 	elseBlock := (*parser.Node)(nil)
 	if hasElse && len(blocks) == len(conds)+1 {
 		elseBlock = blocks[len(blocks)-1]
 		blocks = blocks[:len(blocks)-1]
 	}
-	base := c.snapshotBranchState(lexScope)
 	var finals []map[*VarSymbol]varState
 	for i, block := range blocks {
 		var cond *parser.Node
@@ -1740,7 +1780,17 @@ func (c *checker) captureBranchStates(bs *branchSnapshot) map[*VarSymbol]varStat
 }
 
 func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, overrides map[*VarSymbol]*Type, base *branchSnapshot) map[*VarSymbol]varState {
+	savedEnv := c.env
+	ec := savedEnv.cloneState()
+	c.env = ec.env
 	c.restoreBranchState(base)
+	for sym, st := range base.states {
+		cloned := st
+		cloned.typ = ec.cloneType(st.typ)
+		cloned.cast = ec.cloneType(st.cast)
+		cloned.narrowedBase = ec.cloneType(st.narrowedBase)
+		applyVarState(sym, cloned)
+	}
 	for sym, t := range overrides {
 		baseType := sym.Type
 		if sym.CastType != nil {
@@ -1749,13 +1799,22 @@ func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, over
 		if sym.NarrowedBase != nil {
 			baseType = sym.NarrowedBase
 		}
-		sym.Type = t
+		sym.Type = ec.cloneType(t)
 		sym.CastType = nil
 		sym.NarrowedBase = baseType
 	}
 	child := &scopeNode{parent: parent, span: block.Span}
 	c.walkBlock(block, child)
-	final := c.captureBranchStates(base)
+	rawFinal := c.captureBranchStates(base)
+	mapper := newPrepassRemapState(newPrepassRemap(ec), savedEnv)
+	final := make(map[*VarSymbol]varState, len(rawFinal))
+	for sym, st := range rawFinal {
+		st.typ = mapper.remapType(st.typ)
+		st.cast = mapper.remapType(st.cast)
+		st.narrowedBase = mapper.remapType(st.narrowedBase)
+		final[sym] = st
+	}
+	c.env = savedEnv
 	c.restoreBranchState(base)
 	return final
 }
@@ -1766,6 +1825,13 @@ func mergeBranchTypes(types []*Type, fallback *Type) *Type {
 	for _, t := range types {
 		if t == nil {
 			continue
+		}
+		// A dynamic escape (rawset/dynamic key write) performed only inside
+		// one branch must not replace a closed base type after merge. When the
+		// branch type is structurally the base type with only Dynamic toggled,
+		// keep the base type.
+		if t.Dynamic && fallback != nil && !fallback.Dynamic && TypeKey(t) == TypeKey(fallback) {
+			t = fallback
 		}
 		key := TypeKey(t)
 		if seen[key] {
@@ -1833,6 +1899,9 @@ func (c *checker) mergeBranchStates(base *branchSnapshot, finals []map[*VarSymbo
 			}
 		}
 		applyVarState(sym, merged)
+		if sym.ImplicitSelf {
+			continue
+		}
 		c.recordBinding(sym)
 		if sym.NameSpan.Start != 0 || sym.NameSpan.End != 0 {
 			c.setTokenInfo(sym.NameSpan.Start, c.tokenInfoForSymbol(sym, nil))
@@ -2096,6 +2165,12 @@ func (c *checker) matchNilOrLiteralComparison(left, right *parser.Node, lexScope
 func excludeType(t *Type, target *Type) *Type {
 	if t == nil || target == nil || t.ContainsAnyLike() {
 		return t
+	}
+	if t.Kind == KindAlias || t.Kind == KindEnum || t.Kind == KindTypeParam {
+		exp := expandType(t, map[*Type]bool{})
+		if exp != t {
+			return excludeType(exp, target)
+		}
 	}
 	if t.Kind == KindUnion {
 		var kept []*Type

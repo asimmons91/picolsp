@@ -98,10 +98,30 @@ func (c *cliConfigContext) isMetaPath(abs string) bool {
 	if c == nil {
 		return false
 	}
-	abs = canonicalCLIPath(abs)
+	absKeys := cliPathIdentityKeys(abs)
 	for _, p := range c.metaPaths {
-		if canonicalCLIPath(p) == abs {
-			return true
+		for _, k := range cliPathIdentityKeys(p) {
+			for _, ak := range absKeys {
+				if k == ak {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func cliSamePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	aKeys := cliPathIdentityKeys(a)
+	bKeys := cliPathIdentityKeys(b)
+	for _, ak := range aKeys {
+		for _, bk := range bKeys {
+			if ak == bk {
+				return true
+			}
 		}
 	}
 	return false
@@ -192,7 +212,14 @@ func analyzeCLIMetaFile(ctx *cliConfigContext, abs string, data []byte) *analysi
 	converted := analysis.ConvertMetaDiagnostics(cfg, rawDiags)
 	diags := make([]analysis.Diagnostic, 0, len(converted))
 	for _, d := range converted {
-		if d.URI == uri {
+		match := d.URI == uri
+		if !match {
+			if dPath, ok := source.URIToPath(d.URI); ok && cliSamePath(dPath, abs) {
+				match = true
+			}
+		}
+		if match {
+			d.URI = uri
 			diags = append(diags, d)
 		}
 	}

@@ -269,9 +269,43 @@ func DecodeStringLiteral(raw string) (string, bool) {
 		} else if strings.HasPrefix(inner, "\n") || strings.HasPrefix(inner, "\r") {
 			inner = inner[1:]
 		}
+		// Lua normalizes all line-ending forms in long strings to LF.
+		inner = strings.ReplaceAll(inner, "\r\n", "\n")
+		inner = strings.ReplaceAll(inner, "\r", "\n")
 		return inner, true
 	}
 	return "", false
+}
+
+// StringLiteralContentBounds returns the byte lengths of the opening and
+// closing delimiters of a quoted or long string literal.
+func StringLiteralContentBounds(raw string) (openLen, closeLen int, ok bool) {
+	if len(raw) < 2 {
+		return 0, 0, false
+	}
+	if raw[0] == '"' || raw[0] == '\'' {
+		if raw[len(raw)-1] != raw[0] {
+			return 0, 0, false
+		}
+		return 1, 1, true
+	}
+	if raw[0] != '[' {
+		return 0, 0, false
+	}
+	i := 1
+	for i < len(raw) && raw[i] == '=' {
+		i++
+	}
+	if i >= len(raw) || raw[i] != '[' {
+		return 0, 0, false
+	}
+	openLen = i + 1
+	equals := openLen - 2
+	close := "]" + strings.Repeat("=", equals) + "]"
+	if len(raw) < openLen+len(close) || !strings.HasSuffix(raw, close) {
+		return 0, 0, false
+	}
+	return openLen, len(close), true
 }
 
 func hexVal(c byte) (int, bool) {

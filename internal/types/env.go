@@ -492,13 +492,17 @@ func BuildSignature(doc *DocInfo, params []FnParam, env *Env, origin source.Span
 			paramSpans[ann.Name] = ps.Span
 		}
 		if doc.Vararg != nil {
+			vspan := doc.Span
+			if doc.VarargSpan.Start != 0 || doc.VarargSpan.End != 0 {
+				vspan = doc.VarargSpan
+			}
 			if !hasVararg {
-				report("malformed-annotation", "Malformed @vararg annotation: function has no vararg parameter", doc.Span)
+				report("malformed-annotation", "Malformed @vararg annotation: function has no vararg parameter", vspan)
 			} else if varargAnn != nil {
-				report("malformed-annotation", "Malformed @vararg annotation: vararg already annotated", doc.Span)
+				report("malformed-annotation", "Malformed @vararg annotation: vararg already annotated", vspan)
 			} else {
 				varargAnn = doc.Vararg
-				varargSpan = doc.Span
+				varargSpan = vspan
 			}
 		}
 	}
@@ -661,15 +665,23 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 				if ci < len(info.ClassFields) {
 					fields = info.ClassFields[ci]
 				}
+				span := classTagSpan(info, c.Name)
+				if ci < len(info.ClassSpans) {
+					span = info.ClassSpans[ci]
+				}
 				decls = append(decls, metaTypeDecl{
-					kind: "class", name: c.Name, class: c, span: classTagSpan(info, c.Name),
+					kind: "class", name: c.Name, class: c, span: span,
 					uri: ms.URI, doc: info.Doc, info: info, fields: fields,
 					generics: mergeClassGenerics(c, info.Generics),
 				})
 			}
-			for _, a := range info.Aliases {
+			for ai, a := range info.Aliases {
+				span := aliasTagSpan(info, a.Name)
+				if ai < len(info.AliasSpans) {
+					span = info.AliasSpans[ai]
+				}
 				decls = append(decls, metaTypeDecl{
-					kind: "alias", name: a.Name, alias: a, span: aliasTagSpan(info, a.Name),
+					kind: "alias", name: a.Name, alias: a, span: span,
 					uri: ms.URI, doc: info.Doc, info: info, generics: info.Generics,
 				})
 			}
@@ -678,8 +690,12 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 				if ei < len(info.EnumFields) {
 					fields = info.EnumFields[ei]
 				}
+				span := enumTagSpan(info, e.Name)
+				if ei < len(info.EnumSpans) {
+					span = info.EnumSpans[ei]
+				}
 				decls = append(decls, metaTypeDecl{
-					kind: "enum", name: e.Name, enum: e, span: enumTagSpan(info, e.Name),
+					kind: "enum", name: e.Name, enum: e, span: span,
 					uri: ms.URI, doc: info.Doc, info: info, fields: fields,
 				})
 			}
@@ -704,7 +720,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 			env.Aliases[d.name] = ad
 		}
 		if _, exists := env.Enums[d.name]; d.kind == "enum" && !exists {
-			ed := &EnumDef{Name: d.name, Values: map[string]*Type{}, Origin: d.span, OriginURI: d.uri, Layer: LayerMeta}
+			ed := &EnumDef{Name: d.name, Values: map[string]*Type{}, ValueOrigins: map[string]source.Span{}, ValueOriginURIs: map[string]string{}, ValueDocs: map[string]string{}, Origin: d.span, OriginURI: d.uri, Layer: LayerMeta}
 			if d.doc != nil {
 				ed.Doc = d.doc.Summary()
 			}
@@ -721,10 +737,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 			if !wasExisting {
 				cd.Origin, cd.OriginURI, cd.Layer = d.span, d.uri, LayerMeta
 			}
-			params := genericParams(d.generics, env, &unresolved)
-			if len(cd.Generics) == 0 {
-				cd.Generics = params
-			}
+			params := reuseGenericParams(&cd.Generics, genericParams(d.generics, env, &unresolved))
 			// Parent.
 			if d.class.Parent != "" {
 				parent, ok := env.Classes[d.class.Parent]
@@ -789,10 +802,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 			}
 		case "alias":
 			ad := env.Aliases[d.name]
-			params := genericParams(d.generics, env, &unresolved)
-			if len(ad.Generics) == 0 {
-				ad.Generics = params
-			}
+			params := reuseGenericParams(&ad.Generics, genericParams(d.generics, env, &unresolved))
 			target, u := resolveTypeExprDiag(d.alias.Type, env, paramMap(params))
 			unresolved = append(unresolved, u...)
 			if ad.Target != nil && TypeKey(ad.Target) != TypeKey(target) {
@@ -821,6 +831,7 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 				unresolved = append(unresolved, u...)
 				if ed.Underlying == nil {
 					ed.Underlying = vt
+					ed.UnderlyingExplicit = true
 				} else if TypeKey(ed.Underlying) != TypeKey(vt) {
 					diags = append(diags, Diagnostic{
 						Code:    "type-declaration-conflict",
@@ -829,7 +840,17 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 						Related: []Related{{URI: ed.OriginURI, Span: ed.Origin, Message: "Previous enum declaration"}},
 					})
 					ed.Underlying = vt
+					ed.UnderlyingExplicit = true
 				}
+			}
+			if ed.ValueOrigins == nil {
+				ed.ValueOrigins = map[string]source.Span{}
+			}
+			if ed.ValueOriginURIs == nil {
+				ed.ValueOriginURIs = map[string]string{}
+			}
+			if ed.ValueDocs == nil {
+				ed.ValueDocs = map[string]string{}
 			}
 			for _, fs := range d.fields {
 				if fs.Ann.Indexer || fs.Ann.Name == "" {
@@ -848,10 +869,20 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 							Related: []Related{{URI: ed.OriginURI, Span: ed.Origin, Message: "Previous enum declaration"}},
 						})
 						ed.Values[fs.Ann.Name] = ft
+						ed.ValueOrigins[fs.Ann.Name] = fs.Span
+						ed.ValueOriginURIs[fs.Ann.Name] = d.uri
+					}
+					if fs.Ann.Description != "" {
+						ed.ValueDocs[fs.Ann.Name] = fs.Ann.Description
 					}
 					continue
 				}
 				ed.Values[fs.Ann.Name] = ft
+				ed.ValueOrigins[fs.Ann.Name] = fs.Span
+				ed.ValueOriginURIs[fs.Ann.Name] = d.uri
+				if fs.Ann.Description != "" {
+					ed.ValueDocs[fs.Ann.Name] = fs.Ann.Description
+				}
 				ed.ValueOrder = append(ed.ValueOrder, fs.Ann.Name)
 			}
 			if d.doc != nil && ed.Doc == "" {
@@ -1105,8 +1136,14 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 						if ed := env.Enums[docInfo.Enums[0].Name]; ed != nil {
 							// Extract literal table values from RHS if present.
 							if i < len(rhs) && rhs[i] != nil && rhs[i].Kind == parser.NodeTableExpr {
-								values, order := extractTableConstants(tree, rhs[i])
+								values, order, origins := extractTableConstants(tree, rhs[i])
 								if len(order) > 0 {
+									if ed.ValueOrigins == nil {
+										ed.ValueOrigins = map[string]source.Span{}
+									}
+									if ed.ValueOriginURIs == nil {
+										ed.ValueOriginURIs = map[string]string{}
+									}
 									if len(ed.Values) > 0 && !enumMapsEqual(ed.Values, values) {
 										diags = append(diags, Diagnostic{
 											Code:    "type-declaration-conflict",
@@ -1118,6 +1155,10 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 										for _, k := range order {
 											ed.Values[k] = values[k]
 											ed.ValueOrder = append(ed.ValueOrder, k)
+											if sp, ok := origins[k]; ok {
+												ed.ValueOrigins[k] = sp
+											}
+											ed.ValueOriginURIs[k] = c.ms.URI
 										}
 									} else if !enumMapsEqual(ed.Values, values) {
 										ed.Values = map[string]*Type{}
@@ -1125,13 +1166,19 @@ func BuildEnvironment(cat *catalog.Catalog, metas []MetaSource) (*Env, []Diagnos
 										for _, k := range order {
 											ed.Values[k] = values[k]
 											ed.ValueOrder = append(ed.ValueOrder, k)
+											if sp, ok := origins[k]; ok {
+												ed.ValueOrigins[k] = sp
+											}
+											ed.ValueOriginURIs[k] = c.ms.URI
 										}
 									}
-									var ms []*Type
-									for _, k := range ed.ValueOrder {
-										ms = append(ms, ed.Values[k])
+									if !ed.UnderlyingExplicit {
+										var ms []*Type
+										for _, k := range ed.ValueOrder {
+											ms = append(ms, ed.Values[k])
+										}
+										ed.Underlying = Union(ms...)
 									}
-									ed.Underlying = Union(ms...)
 								}
 							}
 							typ = enumTableShape(ed)
@@ -1252,6 +1299,36 @@ func paramMap(params []*TypeParam) map[string]*TypeParam {
 		m[p.Name] = p
 	}
 	return m
+}
+
+func reuseGenericParams(existing *[]*TypeParam, fresh []*TypeParam) []*TypeParam {
+	if existing == nil {
+		return fresh
+	}
+	if len(*existing) == 0 {
+		*existing = fresh
+		return fresh
+	}
+	if len(fresh) == 0 {
+		return *existing
+	}
+	out := make([]*TypeParam, len(fresh))
+	for i, fp := range fresh {
+		var matched *TypeParam
+		for _, ep := range *existing {
+			if ep != nil && ep.Name == fp.Name {
+				matched = ep
+				break
+			}
+		}
+		if matched == nil {
+			*existing = append(*existing, fp)
+			out[i] = fp
+		} else {
+			out[i] = matched
+		}
+	}
+	return out
 }
 
 func genericParams(gps []luacats.GenericParam, env *Env, unresolved *[]string) []*TypeParam {
@@ -1425,7 +1502,17 @@ func enumTableShape(ed *EnumDef) *Type {
 	}
 	for _, name := range ed.ValueOrder {
 		if v := ed.Values[name]; v != nil {
-			shape.Fields[name] = &Field{Name: name, Type: v}
+			f := &Field{Name: name, Type: v}
+			if ed.ValueOrigins != nil {
+				f.Origin = ed.ValueOrigins[name]
+			}
+			if ed.ValueOriginURIs != nil {
+				f.OriginURI = ed.ValueOriginURIs[name]
+			}
+			if ed.ValueDocs != nil {
+				f.Doc = ed.ValueDocs[name]
+			}
+			shape.Fields[name] = f
 			shape.FieldOrder = append(shape.FieldOrder, name)
 		}
 	}
@@ -1445,17 +1532,19 @@ func enumMapsEqual(a, b map[string]*Type) bool {
 	return true
 }
 
-func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Type, []string) {
+func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Type, []string, map[string]source.Span) {
 	values := map[string]*Type{}
+	origins := map[string]source.Span{}
 	var order []string
 	if expr == nil || expr.Kind != parser.NodeTableExpr {
-		return values, order
+		return values, order, origins
 	}
 	for _, field := range expr.Children() {
 		if field.Kind != parser.NodeTableField {
 			continue
 		}
 		var key string
+		var keySpan source.Span
 		gotKey := false
 		var valNode *parser.Node
 		if len(field.Parts) >= 3 && field.Parts[0].Token >= 0 && field.Parts[1].Token >= 0 {
@@ -1463,6 +1552,7 @@ func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Ty
 			t1 := tree.Tokens[field.Parts[1].Token]
 			if t0.Kind == lexer.TokenIdentifier && t1.Kind == lexer.TokenOperator && t1.Text == "=" {
 				key = t0.Text
+				keySpan = t0.Span
 				gotKey = true
 				for _, part := range field.Parts[2:] {
 					if part.Node != nil {
@@ -1482,6 +1572,7 @@ func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Ty
 					if idx := FirstTokenIdx(tree, part.Node); idx >= 0 {
 						if decoded, ok := DecodeStringLiteral(tree.Tokens[idx].Text); ok {
 							key = decoded
+							keySpan = tree.Tokens[idx].Span
 							gotKey = true
 							continue
 						}
@@ -1500,9 +1591,10 @@ func extractTableConstants(tree *parser.Tree, expr *parser.Node) (map[string]*Ty
 				order = append(order, key)
 			}
 			values[key] = lit
+			origins[key] = keySpan
 		}
 	}
-	return values, order
+	return values, order, origins
 }
 
 func literalNodeType(tree *parser.Tree, n *parser.Node) *Type {

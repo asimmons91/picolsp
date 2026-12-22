@@ -1,19 +1,112 @@
 package types
 
-import "strings"
+import (
+	"sort"
+	"strconv"
+	"strings"
+)
 
 // Assignable reports whether a value of type src can be used where dst is
 // expected. any/unknown/error suppress mismatches and are treated as
 // compatible.
 func Assignable(src, dst *Type) bool {
-	return assignable(src, dst, map[typePair]bool{})
+	return assignable(src, dst, newAssignSeen())
 }
 
 type typePair struct {
 	a, b *Type
 }
 
-func assignable(src, dst *Type, seen map[typePair]bool) bool {
+type assignSeen struct {
+	pairs map[typePair]bool
+	keys  map[string]bool
+}
+
+func newAssignSeen() *assignSeen {
+	return &assignSeen{pairs: map[typePair]bool{}, keys: map[string]bool{}}
+}
+
+func (s *assignSeen) enter(src, dst *Type) (pair typePair, key string, ok bool) {
+	pair = typePair{src, dst}
+	if s.pairs[pair] {
+		return pair, "", true
+	}
+	key = cycleTypeKey(src, map[*Type]bool{}) + "\x00" + cycleTypeKey(dst, map[*Type]bool{})
+	if key != "\x00" && s.keys[key] {
+		return pair, "", true
+	}
+	s.pairs[pair] = true
+	if key != "\x00" {
+		s.keys[key] = true
+	}
+	return pair, key, false
+}
+
+func (s *assignSeen) leave(pair typePair, key string) {
+	delete(s.pairs, pair)
+	if key != "" {
+		delete(s.keys, key)
+	}
+}
+
+// cycleTypeKey builds a stable structural key for type wrappers that generic
+// substitution clones on each recursion (classes, aliases, enums, literals,
+// unions). Tables/functions return "" so pointer identity remains the guard.
+func cycleTypeKey(t *Type, seen map[*Type]bool) string {
+	if t == nil {
+		return "nil"
+	}
+	switch t.Kind {
+	case KindNil, KindBoolean, KindNumber, KindString, KindTable, KindFunction, KindThread, KindAny, KindUnknown, KindError, KindInvalid:
+		if t.Kind == KindTable || t.Kind == KindFunction {
+			return ""
+		}
+		return strconv.Itoa(int(t.Kind))
+	case KindLiteral:
+		return "lit:" + strconv.Itoa(int(t.LitKind)) + ":" + t.LitValue
+	case KindClass, KindAlias, KindEnum, KindTypeParam:
+		if seen[t] {
+			return "rec:" + strconv.Itoa(int(t.Kind)) + ":" + t.Name
+		}
+		seen[t] = true
+		defer delete(seen, t)
+		key := strconv.Itoa(int(t.Kind)) + ":" + t.Name
+		for _, a := range t.TypeArgs {
+			ak := cycleTypeKey(a, seen)
+			if ak == "" {
+				return ""
+			}
+			key += "<" + ak + ">"
+		}
+		if t.Meta != nil {
+			mk := cycleTypeKey(t.Meta, seen)
+			if mk == "" {
+				return ""
+			}
+			key += "|meta:" + mk
+		}
+		return key
+	case KindUnion:
+		if seen[t] {
+			return "rec:union"
+		}
+		seen[t] = true
+		defer delete(seen, t)
+		keys := make([]string, 0, len(t.Members))
+		for _, m := range t.Members {
+			mk := cycleTypeKey(m, seen)
+			if mk == "" {
+				return ""
+			}
+			keys = append(keys, mk)
+		}
+		sort.Strings(keys)
+		return "union(" + strings.Join(keys, ",") + ")"
+	}
+	return ""
+}
+
+func assignable(src, dst *Type, seen *assignSeen) bool {
 	if src == nil || dst == nil {
 		return true
 	}
@@ -24,6 +117,11 @@ func assignable(src, dst *Type, seen map[typePair]bool) bool {
 	if src.Dynamic {
 		return true
 	}
+	pair, key, already := seen.enter(src, dst)
+	if already {
+		return true
+	}
+	defer seen.leave(pair, key)
 	if src.Kind == KindAlias || src.Kind == KindEnum || src.Kind == KindTypeParam {
 		exp := expandType(src, map[*Type]bool{})
 		if exp != src {
@@ -36,12 +134,6 @@ func assignable(src, dst *Type, seen map[typePair]bool) bool {
 			return assignable(src, exp, seen)
 		}
 	}
-	pair := typePair{src, dst}
-	if seen[pair] {
-		return true
-	}
-	seen[pair] = true
-	defer delete(seen, pair)
 
 	if src.Kind == KindUnion {
 		for _, m := range src.Members {
@@ -116,7 +208,7 @@ func assignable(src, dst *Type, seen map[typePair]bool) bool {
 	return false
 }
 
-func signatureAssignable(src, dst *Signature, seen map[typePair]bool) bool {
+func signatureAssignable(src, dst *Signature, seen *assignSeen) bool {
 	if src == nil || dst == nil {
 		return true
 	}
@@ -133,13 +225,28 @@ func signatureAssignable(src, dst *Signature, seen map[typePair]bool) bool {
 			return false
 		}
 	}
-	maxCompare := srcMax
-	if dstMax < maxCompare {
-		maxCompare = dstMax
-	}
-	for i := 0; i < maxCompare && i < len(dst.Params) && i < len(src.Params); i++ {
-		if !assignable(dst.Params[i].Type, src.Params[i].Type, seen) {
-			return false
+	if srcVar {
+		// A vararg source accepts every parameter position; each destination
+		// parameter must be assignable to the source vararg element type.
+		for i := 0; i < dstMax; i++ {
+			dt, dok := signatureParamTypeAt(dst, i)
+			st, sok := signatureParamTypeAt(src, i)
+			if !dok || !sok {
+				return false
+			}
+			if !assignable(dt, st, seen) {
+				return false
+			}
+		}
+	} else {
+		maxCompare := srcMax
+		if dstMax < maxCompare {
+			maxCompare = dstMax
+		}
+		for i := 0; i < maxCompare && i < len(dst.Params) && i < len(src.Params); i++ {
+			if !assignable(dst.Params[i].Type, src.Params[i].Type, seen) {
+				return false
+			}
 		}
 	}
 	// Return covariance position-wise.
@@ -157,6 +264,19 @@ func signatureAssignable(src, dst *Signature, seen map[typePair]bool) bool {
 	return true
 }
 
+func signatureParamTypeAt(sig *Signature, i int) (*Type, bool) {
+	if sig == nil {
+		return nil, false
+	}
+	if i >= 0 && i < len(sig.Params) {
+		return sig.Params[i].Type, true
+	}
+	if len(sig.Params) > 0 && sig.Params[len(sig.Params)-1].Vararg {
+		return sig.Params[len(sig.Params)-1].Type, true
+	}
+	return nil, false
+}
+
 func signatureArity(sig *Signature) (min, max int, vararg bool) {
 	for i, p := range sig.Params {
 		if p.Vararg {
@@ -171,7 +291,7 @@ func signatureArity(sig *Signature) (min, max int, vararg bool) {
 	return min, max, vararg
 }
 
-func assignStruct(src, dst *Type, seen map[typePair]bool) bool {
+func assignStruct(src, dst *Type, seen *assignSeen) bool {
 	if src.Dynamic {
 		return true
 	}
@@ -208,18 +328,19 @@ func assignStruct(src, dst *Type, seen map[typePair]bool) bool {
 			// Plain field tables can satisfy an indexer when all fields have
 			// compatible values and the indexer key accepts strings.
 			if src.Kind == KindTable && src.Shape != nil && len(src.Shape.Fields) > 0 {
-				if !assignable(String(), di.Key, seen) && !di.Key.IsAnyLike() {
-					// A plain record can satisfy a literal-keyed indexer when
-					// every static field key matches the literal key type.
-					for name := range src.Shape.Fields {
-						keyLit := LiteralString(name, name)
-						if !assignable(keyLit, di.Key, seen) {
-							return false
-						}
+				// Static record fields only participate in the indexer check
+				// when the indexer key accepts strings (or literal field keys);
+				// a numeric-only indexer does not cover named fields.
+				for name, sf := range src.Shape.Fields {
+					keyLit := LiteralString(name, name)
+					if !di.Key.IsAnyLike() && !assignable(String(), di.Key, seen) && !assignable(keyLit, di.Key, seen) {
+						continue
 					}
-				}
-				for _, sf := range src.Shape.Fields {
-					if !assignable(sf.Type, di.Value, seen) {
+					valType := sf.Type
+					if sf.Optional {
+						valType = Optional(valType)
+					}
+					if !assignable(valType, di.Value, seen) {
 						return false
 					}
 				}
@@ -227,17 +348,28 @@ func assignStruct(src, dst *Type, seen map[typePair]bool) bool {
 				return true
 			} else if src.Kind == KindClass {
 				// Classes with no declared indexer cannot be indexed for
-				// arbitrary keys; fields were already checked above.
-				if len(srcFields) == 0 {
-					if !assignable(String(), di.Key, seen) && !di.Key.IsAnyLike() {
-						return false
+				// arbitrary named keys; fields were already checked above.
+				if !di.Key.IsAnyLike() && !assignable(String(), di.Key, seen) {
+					for name, sf := range srcFields {
+						keyLit := LiteralString(name, name)
+						if !assignable(keyLit, di.Key, seen) {
+							continue
+						}
+						valType := sf.Type
+						if sf.Optional {
+							valType = Optional(valType)
+						}
+						if !assignable(valType, di.Value, seen) {
+							return false
+						}
 					}
 				} else {
-					if !assignable(String(), di.Key, seen) && !di.Key.IsAnyLike() {
-						return false
-					}
 					for _, sf := range srcFields {
-						if !assignable(sf.Type, di.Value, seen) {
+						valType := sf.Type
+						if sf.Optional {
+							valType = Optional(valType)
+						}
+						if !assignable(valType, di.Value, seen) {
 							return false
 						}
 					}
@@ -658,22 +790,30 @@ func SplitOptional(t *Type) (*Type, bool) {
 	if t == nil {
 		return Any(), false
 	}
+	if t.Kind == KindAlias || t.Kind == KindEnum || t.Kind == KindTypeParam {
+		exp := expandType(t, map[*Type]bool{})
+		if exp != t {
+			return SplitOptional(exp)
+		}
+	}
 	if t.Kind == KindUnion {
 		var ms []*Type
 		hasNil := false
 		for _, m := range t.Members {
-			if m.Kind == KindNil {
+			rest, nilM := SplitOptional(m)
+			if nilM {
 				hasNil = true
+			}
+			if rest == nil || rest.Kind == KindNil {
 				continue
 			}
-			ms = append(ms, m)
+			ms = append(ms, rest)
 		}
-		if hasNil {
-			if len(ms) == 0 {
-				return Nil(), true
-			}
-			return Union(ms...), true
+		if len(ms) == 0 {
+			return Nil(), hasNil || t.ContainsNil()
 		}
+		out := Union(ms...)
+		return out, hasNil
 	}
 	if t.Kind == KindNil {
 		return Nil(), true
@@ -686,17 +826,28 @@ func TruthyPart(t *Type) *Type {
 	if t == nil {
 		return Any()
 	}
+	if t.Kind == KindAlias || t.Kind == KindEnum || t.Kind == KindTypeParam {
+		exp := expandType(t, map[*Type]bool{})
+		if exp != t {
+			return TruthyPart(exp)
+		}
+	}
 	if t.Kind == KindUnion {
 		var ms []*Type
 		for _, m := range t.Members {
-			if m.Kind == KindNil || (m.Kind == KindLiteral && m.LitKind == LitBoolean && m.LitValue == "false") || m.Kind == KindBoolean {
-				if m.Kind == KindBoolean {
-					// boolean may be true or false; truthy part is literal true.
-					ms = append(ms, LiteralBool(true))
-				}
+			if m.Kind == KindNil || IsBooleanFalse(m) {
 				continue
 			}
-			ms = append(ms, m)
+			if m.Kind == KindBoolean {
+				// boolean may be true or false; truthy part is literal true.
+				ms = append(ms, LiteralBool(true))
+				continue
+			}
+			tp := TruthyPart(m)
+			if tp.Kind == KindAny && !m.IsAnyLike() {
+				continue
+			}
+			ms = append(ms, tp)
 		}
 		if len(ms) == 0 {
 			return Any()
@@ -719,6 +870,12 @@ func TruthyPart(t *Type) *Type {
 func FalsyPart(t *Type) *Type {
 	if t == nil {
 		return Any()
+	}
+	if t.Kind == KindAlias || t.Kind == KindEnum || t.Kind == KindTypeParam {
+		exp := expandType(t, map[*Type]bool{})
+		if exp != t {
+			return FalsyPart(exp)
+		}
 	}
 	if t.Kind == KindUnion {
 		var ms []*Type

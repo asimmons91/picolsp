@@ -358,12 +358,14 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 			case '>':
 				depth--
 				if depth == 0 {
-					inner := strings.TrimSpace(s[genStart:j])
+					rawInner := s[genStart:j]
+					inner := strings.TrimSpace(rawInner)
 					if inner == "" {
 						return ClassAnnotation{}, fmt.Errorf("@class %s: empty generic parameter list", name)
 					}
-					for _, bounds := range splitTopLevelCommaParts(inner) {
-						partOffset := genStart + bounds[0]
+					innerBase := genStart + strings.Index(rawInner, inner)
+					for _, bounds := range splitGenericParamParts(inner) {
+						partOffset := innerBase + bounds[0]
 						rawPart := inner[bounds[0]:bounds[1]]
 						lead := len(rawPart) - len(strings.TrimLeft(rawPart, " \t"))
 						gp := strings.TrimSpace(rawPart)
@@ -467,6 +469,52 @@ func splitTopLevelCommaParts(s string) [][2]int {
 	}
 	out = append(out, [2]int{start, len(s)})
 	return out
+}
+
+// splitGenericParamParts splits comma-separated generic parameters while
+// keeping a function-type constraint's top-level return-list commas attached
+// to the constraint (e.g. `T: fun(): number, string`).
+func splitGenericParamParts(s string) [][2]int {
+	ranges := splitTopLevelCommaParts(s)
+	var out [][2]int
+	for i := 0; i < len(ranges); i++ {
+		start, end := ranges[i][0], ranges[i][1]
+		if genericPartConstraintStartsFunction(s[start:end]) {
+			for i+1 < len(ranges) {
+				candEnd := ranges[i+1][1]
+				if genericPartFunctionConstraintParses(s[start:candEnd]) {
+					end = candEnd
+					i++
+					continue
+				}
+				break
+			}
+		}
+		out = append(out, [2]int{start, end})
+	}
+	return out
+}
+
+func genericPartConstraintStartsFunction(part string) bool {
+	colon := topLevelColon(part)
+	if colon < 0 {
+		return false
+	}
+	c := strings.TrimSpace(part[colon+1:])
+	return strings.HasPrefix(c, "fun") || strings.HasPrefix(c, "function")
+}
+
+func genericPartFunctionConstraintParses(part string) bool {
+	colon := topLevelColon(part)
+	if colon < 0 {
+		return false
+	}
+	c := strings.TrimSpace(part[colon+1:])
+	if c == "" {
+		return false
+	}
+	_, err := ParseType(c)
+	return err == nil
 }
 
 func topLevelColon(s string) int {
@@ -656,30 +704,13 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 		out = append(out, gp)
 		return nil
 	}
-	for i := 0; i < len(s); i++ {
-		if s[i] == '"' || s[i] == '\'' {
-			i = skipQuotedLiteral(s, i) - 1
-			continue
-		}
-		switch s[i] {
-		case '{', '(', '<', '[':
-			depth++
-		case '}', ')', '>', ']':
-			if depth > 0 {
-				depth--
-			}
-		case ',':
-			if depth == 0 {
-				if err := flush(start, s[start:i]); err != nil {
-					return nil, err
-				}
-				start = i + 1
-			}
+	_ = depth
+	for _, bounds := range splitGenericParamParts(s) {
+		if err := flush(bounds[0], s[bounds[0]:bounds[1]]); err != nil {
+			return nil, err
 		}
 	}
-	if err := flush(start, s[start:]); err != nil {
-		return nil, err
-	}
+	_ = start
 	return out, nil
 }
 
