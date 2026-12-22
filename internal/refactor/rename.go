@@ -347,6 +347,22 @@ func tableTypeHasField(t *types.Type, name string) bool {
 	return false
 }
 
+func checkMetaGenericConflicts(idx *index.Index, r *index.Resolved, oldName, newName string) error {
+	prefix := strings.TrimSuffix(r.MetaKey, ":"+oldName)
+	for _, occ := range idx.Occurrences() {
+		if occ.Unit != nil || occ.Role != index.RoleDeclaration {
+			continue
+		}
+		if occ.FolderURI != r.MetaFolder || occ.Kind != "generic" || occ.Name != newName {
+			continue
+		}
+		if strings.HasPrefix(occ.MetaKey, prefix+":") {
+			return &RenameError{Kind: ErrKindConflict, Message: genericCollisionMessage(oldName, newName)}
+		}
+	}
+	return nil
+}
+
 func checkMemberConflicts(idx *index.Index, r *index.Resolved, oldName, newName string) error {
 	ownerName := r.OwnerName
 	for _, cr := range r.Contexts {
@@ -423,13 +439,13 @@ func checkTypeConflicts(idx *index.Index, r *index.Resolved, oldName, newName st
 	}
 	if r.MetaFolder != "" {
 		if env := idx.MetaEnv(r.MetaFolder); env != nil {
-			if _, ok := env.Classes[newName]; ok {
+			if cd := env.Classes[newName]; cd != nil && cd.Layer != types.LayerCatalog {
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 			}
-			if _, ok := env.Aliases[newName]; ok {
+			if ad := env.Aliases[newName]; ad != nil && ad.Layer != types.LayerCatalog {
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 			}
-			if _, ok := env.Enums[newName]; ok {
+			if ed := env.Enums[newName]; ed != nil && ed.Layer != types.LayerCatalog {
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 			}
 		}
@@ -480,6 +496,11 @@ func PlanRename(idx *index.Index, uri string, offset int, newName string) (map[s
 	case "generic":
 		if err := checkLocalConflicts(r, oldName, newName, true); err != nil {
 			return nil, err
+		}
+		if strings.HasPrefix(r.MetaKey, "meta-generic:") {
+			if err := checkMetaGenericConflicts(idx, r, oldName, newName); err != nil {
+				return nil, err
+			}
 		}
 	case "member":
 		if err := checkMemberConflicts(idx, r, oldName, newName); err != nil {
