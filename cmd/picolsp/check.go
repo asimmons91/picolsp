@@ -76,6 +76,7 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var total tokenTotals
 	hadIOError := false
 	hadDiagError := false
+	warnedConfig := map[string]bool{}
 
 	for _, path := range paths {
 		var data []byte
@@ -118,10 +119,20 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			abs := canonicalCLIPath(path)
 			rootURI = source.FileURI(abs)
 			unit = analysis.UnsupportedUnit(rootURI, abs)
-		case path == "-" || !isTextCartPath(path):
-			unit, rootURI = analyzeCLIFile(path, data, assembly.RootStandalone)
+		case path == "-":
+			unit, rootURI = analyzeCLIFile(path, data, assembly.RootStandalone, nil)
 		default:
-			unit, rootURI = analyzeCLIFile(path, data, assembly.RootCart)
+			abs := canonicalCLIPath(path)
+			ctx := newCLIConfigContext(abs)
+			warnCLIConfig(stderr, ctx.warnings, warnedConfig)
+			if ctx.isMetaPath(abs) {
+				unit = analyzeCLIMetaFile(ctx, abs, data)
+				rootURI = source.FileURI(abs)
+			} else if isTextCartPath(path) {
+				unit, rootURI = analyzeCLIFile(path, data, assembly.RootCart, ctx)
+			} else {
+				unit, rootURI = analyzeCLIFile(path, data, assembly.RootStandalone, ctx)
+			}
 		}
 		tokens := unit.Tokens.Total
 		chars := unit.Chars

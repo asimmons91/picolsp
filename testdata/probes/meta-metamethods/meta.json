@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "meta-metamethods",
+  "description": "Headless PICO-8 0.2.7 probe for supported metatable operations and metamethod names: arithmetic, unary minus, concat, length, comparisons, equality, __index table/function, __newindex, __call, bitwise __and/__or/__xor, and shift/rotate metamethods.",
+  "tags": [
+    "quirks",
+    "phase4",
+    "meta-probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "rawOutput": "RUNNING: main.lua\nadd n=1 [1]number:42\nsub n=1 [1]number:43\nmul n=1 [1]number:44\ndiv n=1 [1]number:45\nmod n=1 [1]number:46\npow n=1 [1]number:47\nunm n=1 [1]number:48\nconcat n=1 [1]string:cat\nlen n=1 [1]number:99\nrawlen n=1 [1]number:0\ngetmt n=1 [1]boolean:true\nlt n=1 [1]boolean:true\nle n=1 [1]boolean:true\neq n=1 [1]boolean:true\nindex_fn n=1 [1]string:ix:foo\nindex_tbl n=1 [1]number:7\nnewindex n=1 [1]string:foo:3\ncall n=1 [1]number:5\nand n=1 [1]number:77\nor n=1 [1]number:78\nxor n=1 [1]number:79\nshl n=1 [1]number:81\nshr n=1 [1]number:82\nlshr n=1 [1]number:83\nrotl n=1 [1]number:84\nrotr n=1 [1]number:85"
+  },
+  "notes": "Synthetic probe script; captured with official desktop PICO-8 0.2.7 linux-amd64 in headless mode: pico8 -home <temp> -x main.lua."
+}

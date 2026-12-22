@@ -11,10 +11,12 @@ import (
 
 	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/cart"
+	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/counting"
 	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
+	"github.com/asimmons91/picolsp/internal/types"
 )
 
 func itoa(n int) string       { return strconv.Itoa(n) }
@@ -23,6 +25,12 @@ func formatOver(n int) string { return "(+" + strconv.Itoa(n) + " over)" }
 
 // Analyze builds an immutable analysis unit for a cart or standalone root.
 func Analyze(root assembly.Root, resolver assembly.Resolver, cfg config.Config) *Unit {
+	return AnalyzeWithOptions(root, resolver, cfg, Options{})
+}
+
+// AnalyzeWithOptions builds an immutable analysis unit with optional meta
+// environment context.
+func AnalyzeWithOptions(root assembly.Root, resolver assembly.Resolver, cfg config.Config, opts Options) *Unit {
 	u := &Unit{
 		RootURI: root.URI, RootPath: root.Path, Config: cfg,
 		OriginSources: make(map[string][]byte), ContentHashes: make(map[string]string),
@@ -70,6 +78,7 @@ func Analyze(root assembly.Root, resolver assembly.Resolver, cfg config.Config) 
 		})
 	}
 	// Lex/parse assembled code, except carts with no __lua__ region.
+	syntaxError := false
 	if root.Kind == assembly.RootStandalone || (model != nil && model.HasLua()) {
 		tree := parser.Parse(asm.Text)
 		u.Tree = tree
@@ -77,6 +86,7 @@ func Analyze(root assembly.Root, resolver assembly.Resolver, cfg config.Config) 
 			if inSuppressedSpan(d.Span, asm.SuppressedSyntaxSpans) {
 				continue
 			}
+			syntaxError = true
 			uri, span, ok := asm.Map.MapSpan(d.Span)
 			if !ok {
 				uri, span = root.URI, d.Span
@@ -94,6 +104,26 @@ func Analyze(root assembly.Root, resolver assembly.Resolver, cfg config.Config) 
 		}
 	}
 	if u.Tree != nil {
+		// Type checking runs over the assembled unit with ambient meta/catalog
+		// definitions. Suppress type diagnostics when the unit has syntax
+		// errors to avoid cascades on broken code.
+		emit := !syntaxError
+		originKey := func(flat int) string {
+			if u.Assembled == nil || u.Assembled.Map == nil {
+				return ""
+			}
+			if uri, _, ok := u.Assembled.Map.MapSpan(source.Span{Start: flat, End: flat}); ok {
+				return uri
+			}
+			return ""
+		}
+		res := types.Check(types.CheckOptions{
+			Tree: u.Tree, Env: opts.MetaEnv, Catalog: catalog.Default(),
+			EmitDiagnostics: emit, OriginKey: originKey,
+		})
+		u.TypeInfo = res
+		u.TypeEnv = res.Env
+		u.addTypeDiagnostics(res)
 		u.Symbols = buildSymbolIndex(u)
 	}
 	// Sort diagnostics deterministically by URI, span, code, message.
@@ -235,6 +265,135 @@ func (u *Unit) resolveSeverity(code string, def source.Severity) (source.Severit
 		}
 	}
 	return def, true
+}
+
+// TypeSeverity resolves the effective severity for a type/annotation code.
+func TypeSeverity(cfg config.Config, code string) (source.Severity, bool) {
+	def := types.DefaultSeverity(code)
+	if code == "syntax-error" {
+		return source.SeverityError, true
+	}
+	if def == "" {
+		return "", false
+	}
+	name := def
+	if ov, ok := cfg.SeverityOverride(code); ok {
+		name = ov
+	}
+	switch name {
+	case "off":
+		return "", false
+	case "error":
+		return source.SeverityError, true
+	case "warning":
+		return source.SeverityWarning, true
+	case "information":
+		return source.SeverityInformation, true
+	case "hint":
+		return source.SeverityHint, true
+	}
+	return "", false
+}
+
+func severityRank(s source.Severity) int {
+	switch s {
+	case source.SeverityError:
+		return 4
+	case source.SeverityWarning:
+		return 3
+	case source.SeverityInformation:
+		return 2
+	case source.SeverityHint:
+		return 1
+	}
+	return 0
+}
+
+func (u *Unit) addTypeDiagnostics(res *types.Result) {
+	if res == nil {
+		return
+	}
+	mapRelated := func(in []types.Related) []RelatedInformation {
+		var out []RelatedInformation
+		for _, rel := range in {
+			if rel.URI != "" {
+				out = append(out, RelatedInformation{URI: rel.URI, Span: rel.Span, Message: rel.Message})
+				continue
+			}
+			if u.Assembled == nil || u.Assembled.Map == nil {
+				continue
+			}
+			uri, span, ok := u.Assembled.Map.MapSpan(rel.Span)
+			if !ok || uri == "" {
+				continue
+			}
+			out = append(out, RelatedInformation{URI: uri, Span: span, Message: rel.Message})
+		}
+		return out
+	}
+	for _, d := range res.Diagnostics {
+		sev, ok := TypeSeverity(u.Config, d.Code)
+		if !ok {
+			continue
+		}
+		if d.URI != "" {
+			u.Diagnostics = append(u.Diagnostics, Diagnostic{
+				Code: d.Code, Severity: sev, Message: d.Message, URI: d.URI, Span: d.Span,
+				Related: mapRelated(d.Related),
+			})
+			continue
+		}
+		uri, span := u.RootURI, d.Span
+		if u.Assembled != nil && u.Assembled.Map != nil {
+			if mURI, mSpan, ok := u.Assembled.Map.MapSpan(d.Span); ok && mURI != "" {
+				uri, span = mURI, mSpan
+			} else {
+				continue
+			}
+		}
+		u.Diagnostics = append(u.Diagnostics, Diagnostic{
+			Code: d.Code, Severity: sev, Message: d.Message, URI: uri, Span: span,
+			FlatSpan: d.Span, HasFlat: true, Related: mapRelated(d.Related),
+		})
+	}
+	sort.SliceStable(u.Diagnostics, func(i, j int) bool {
+		a, b := u.Diagnostics[i], u.Diagnostics[j]
+		if a.URI != b.URI {
+			return a.URI < b.URI
+		}
+		if a.Span.Start != b.Span.Start {
+			return a.Span.Start < b.Span.Start
+		}
+		if a.Span.End != b.Span.End {
+			return a.Span.End < b.Span.End
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		return a.Message < b.Message
+	})
+}
+
+// ConvertMetaDiagnostics converts meta-file diagnostics to analysis
+// diagnostics honoring config severity overrides.
+func ConvertMetaDiagnostics(cfg config.Config, in []types.Diagnostic) []Diagnostic {
+	var out []Diagnostic
+	for _, d := range in {
+		sev, ok := TypeSeverity(cfg, d.Code)
+		if !ok {
+			continue
+		}
+		diag := Diagnostic{
+			Code: d.Code, Severity: sev, Message: d.Message, URI: d.URI, Span: d.Span,
+		}
+		for _, rel := range d.Related {
+			if rel.URI != "" {
+				diag.Related = append(diag.Related, RelatedInformation{URI: rel.URI, Span: rel.Span, Message: rel.Message})
+			}
+		}
+		out = append(out, diag)
+	}
+	return out
 }
 
 func (u *Unit) addBudgetDiagnostics() {

@@ -1,0 +1,8 @@
+printh("S")
+printh(12)
+printh(true)
+printh(nil)
+printh({})
+print(12)
+print({})
+printh("AFTER")

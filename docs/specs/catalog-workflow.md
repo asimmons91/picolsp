@@ -128,11 +128,17 @@ a new release):
 
 ## 5. Probe records
 
-Phase 3 probe fixtures live under `testdata/probes/` with conventional
+Probe fixtures live under `testdata/probes/` with conventional
 `main.lua`/`main.p8` entry points and `expected.rawOutput` captures:
 `api-semantics/` (string metatable/methods, stock Lua globals, optional
 forms/defaults, and return arity/types), `api-callbacks/` and
-`api-callbacks-60/` (callback invocation names), and
-`api-string-method-error/` (colon string-method runtime failure). Probe
-changes update `quirks.md`, manifest notes, catalog tests, and any affected
-catalog definition in the same change.
+`api-callbacks-60/` (callback invocation names),
+`api-string-method-error/` (colon string-method runtime failure),
+`api-print-coercion/` (`print`/`printh` accepting non-string values and
+coercing via `tostr`; catalog `str` parameter type `any`),
+`meta-metamethods/` (supported Lua 5.2/PICO-8 metamethods),
+`meta-bitwise-unsupported/`, `meta-bor-unsupported/`,
+`meta-bxor-unsupported/`, and `meta-bnot-unsupported/` (unsupported z8lua
+bitwise metamethod names and no unary bnot metamethod). Probe changes update
+`quirks.md`, manifest notes, catalog tests, and any affected catalog
+definition in the same change.

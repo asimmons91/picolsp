@@ -53,12 +53,12 @@ function fset(n, f, val) end
 
 --- Draw text to the screen at an optional position and colour, returning
 --- the rightmost x coordinate reached.
----@param str string Text to draw.
+---@param str any Text or value to draw (non-strings are converted with tostr).
 ---@param x number X position when using positioned form.
 ---@param y number Y position when using positioned form.
 ---@param col? pico8.color Colour index.
 ---@return number Rightmost x position reached while drawing.
----@overload fun(str: string, col?: pico8.color): number
+---@overload fun(str: any, col?: pico8.color): number
 function print(str, x, y, col) end
 
 --- Move the text cursor to a screen position and optionally set the draw

@@ -1,7 +1,6 @@
 # Phase 4 — LuaCATS Annotations, Type System, and Type Checking
 
-**Status:** Draft (probe-gated rules marked with quirk IDs; pinned LuaLS
-reference snapshot to be recorded in `types.md` at implementation start)
+**Status:** Stable (Phase 4 implemented; META-* probes verified; see §10)
 **Phase:** 4
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -34,10 +33,11 @@ scope.
 **Pinned reference:** LuaCATS is defined by LuaLS conventions, not a formal
 versioned standard. `docs/specs/types.md` records a pinned LuaLS
 annotation-docs snapshot (tag/commit + retrieval date) and any deliberate
-deviations; this spec's grammar is normative for PicoLSP. Probe results needed
-for typing: numeric literal forms (`NUM-*`), PICO-8 metatable features/
-metamethods (`META-*`, new quirk prefix), string-method typing details and
-API catalog typing needs (`API-*`).
+deviations; this spec's grammar is normative for PicoLSP. Probe results
+applied for typing: numeric literal forms (`NUM-001`..`NUM-004`),
+PICO-8 metatable features/metamethods (`META-001`/`META-002`), and API
+string-method/typing details (`API-001`..`API-005`, including
+`api-print-coercion`) are recorded in [quirks.md](quirks.md).
 
 ## 2. Packages and architecture
 
@@ -47,12 +47,12 @@ API catalog typing needs (`API-*`).
 | `internal/types` | Type model, canonical formatting, assignability/subtyping, union/optional/class/generic operations, overload resolution, inference/checker, diagnostic codes/catalog |
 | `internal/analysis` | Per-unit type snapshot attachment: meta definitions merged with catalog + cart symbols, type info per expression/binding, type-aware queries, diagnostic aggregation for shared `.lua` |
 | `internal/config` | Activates `metaFiles` (workspace-folder scoped); `diagnostics.severities` accepts all Phase 4 codes |
-| `internal/workspace` | Loads/caches configured meta files per folder, injects into unit contexts, invalidates on config/meta file changes |
+| `internal/workspace` | Loads configured meta files per folder, injects into unit contexts, recomputes meta environments/diagnostics on config/meta file changes |
 | `internal/lsp` | No new LSP capabilities required; existing hover/completion/signature/publishDiagnostics/`picolsp check` responses become type-aware |
 
 No LSP types in `luacats`/`types`/`analysis`. All analysis remains pure over
-immutable unit snapshots; caches are keyed by content/config/meta hashes and
-recomputed only for affected units.
+immutable unit snapshots; unit snapshots record origin content hashes and
+rebuild affected contexts on config/meta/source changes.
 
 ## 3. Annotation syntax, attachment, and directives
 
@@ -73,17 +73,18 @@ TypeList    := Type (',' Type)*
 ParamList   := Param (',' Param)*
 Param       := Name '?'? ':' Type | '...' (':' Type)?
 ReturnList  := Type (',' Type)*
-TableShape  := '{' (Field (',' Field)* ','?)? '}'
+TableShape  := '{' (Field ((',' | ';') Field)* (',' | ';')?)? '}'
 Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
 ```
 
 - Whitespace/newlines inside `---@` tag payloads are insignificant; parsing
   errors produce `malformed-annotation` for that tag only (treated as
   `any`/unknown, other tags still parsed).
-- Numeric literal types reuse the PICO-8 numeric literal parser and PICO-8
-  forms (`[PROBE: NUM-*]`; decimal/hex fractional/binary/negative per dialect
-  spec); value-normalized (`1`, `1.0`, `0x1` identical literal type). No
-  fixed-point range/precision checking.
+- Numeric literal types reuse the PICO-8 numeric literal parser and the
+  verified PICO-8 forms (`NUM-001`..`NUM-004` in [quirks.md](quirks.md);
+  decimal/hex fractional/binary/negative per dialect spec); value-normalized
+  (`1`, `1.0`, `0x1` identical literal type). No fixed-point range/precision
+  checking.
 - `unknown` and `any` both suppress diagnostics on use/assignment; `any` is
   the permissive escape hatch, `unknown` is an opaque unknown value; both
   display as written. `error` is an internal type only.
@@ -96,18 +97,18 @@ Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
 
 | Tag | Attachment / syntax | Semantics |
 |---|---|---|
-| `@class Name[: Parent]` | comment block; declaration/anywhere class extension | Declares/extends a closed structural class. Repeated declarations merge additively; parent fields inherited. Conflicting field types/duplicate incompatible declarations → `type-declaration-conflict` (Warning). |
-| `@field name? Type` / `@field [Key] Value` | within attached class block | Declares optional/required named field or indexer on the nearest preceding `@class` block (or following class declaration? Rule: applies to the `@class` in the same comment block; if none, applies to the following class-type declaration per pinned LuaLS rules). Visibility keywords unsupported/ignored (unknown tag forms → malformed). |
+| `@class Name[<T[: Constraint], ...>][: Parent]` | comment block; declaration/anywhere class extension | Declares/extends a closed structural class. Repeated declarations merge additively (generic parameter lists reuse/merge by name); parent fields inherited. Conflicting field types/duplicate incompatible declarations → `type-declaration-conflict` (Warning). |
+| `@field name? Type` / `@field [Key][:] Value` | within a `@class`/`@enum` doc block | Declares optional/required named field or indexer. Tags are order-independent: fields attach to the class/enum in the same contiguous doc block, whether they appear before or after it. Visibility keywords are tolerated/ignored (unknown tag forms → malformed). |
 | `@type Type` | before variable/global declaration, assignment, or table field | Explicit type for the declared symbol(s)/field; overrides inference. For multiple-name declarations, applies the same type to each declared name (or positional variants unsupported). |
 | `@alias Name Type` | comment block | Named alias expanded to Type; conflicting redefinitions → `type-declaration-conflict`. |
-| `@enum Name` | before a table constructor/assignment with constant keys | Declares enum type whose values are literal union of the enum table's constant values (numbers/strings); enum table/keys usable; members typed as literals. Duplicate/conflict as `type-declaration-conflict`. |
-| `@param name? Type` | function comment block | Parameter type; optional marker per pinned syntax; unnamed/positional matching by order; unknown/duplicate/extra `@param` names → `malformed-annotation`. |
+| `@enum Name [Type]` | before a table constructor/assignment with constant keys | Declares enum type whose values are literal union of the enum table's constant values (numbers/strings), or an explicit value type when `[Type]` is given; enum table/keys usable; members typed as literals. Duplicate/conflict as `type-declaration-conflict`. |
+| `@param name? Type` / `@param [name] Type` | function comment block | Parameter type; optional marker per pinned syntax (including bracketed names); matched by parameter name (including `...`); unknown/duplicate/extra `@param` names → `malformed-annotation` (no positional fallback). |
 | `@vararg Type` | function comment block | Type of `...` vararg elements. |
-| `@return Type` | function comment block, repeated | Positional return types in order; fewer annotations → unannotated positions inferred; explicit annotations override inference for all annotated positions. |
+| `@return Type` / `@return ... Type` | function comment block, repeated | Positional return types in order; a leading `...` marks a variadic return slot; fewer annotations → unannotated positions inferred; explicit annotations override inference for all annotated positions. |
 | `@overload fun(params): returns` | function comment block | Additional call signature; tried alongside the primary signature per §4.4. Parameter names/types use `fun` grammar. |
-| `@generic T[: Constraint]` | function/class/alias block | Declares type parameter(s) with optional upper-bound constraint; inferred at call/instantiation (§4.5). |
-| `@cast name Type` | standalone directive line before a statement | From this point to end of the variable's scope, treats `name` (in-scope local/param/global) as `Type` for checking/display. Incompatible with the current concrete type (neither direction assignable) → `cast-type-mismatch` (Warning). Unknown name → `malformed-annotation`. |
-| `@deprecated` | any declaration block | Marks symbol deprecated for hover/completion; optional diagnostic category `deprecated` (Off by default) at use sites. |
+| `@generic T[: Constraint] [, U[: Constraint] ...]` | function/class/alias block | Declares one or more type parameters with optional upper-bound constraints (including multi-return function-type constraints); inferred at call/instantiation (§4.5). |
+| `@cast name Type` | standalone directive line before a statement or at the end of a block | From this point to end of the variable's scope (including trailing directive comments at block end), treats `name` (in-scope local/param/global) as `Type` for checking/display. Incompatible with the current concrete type (neither direction assignable) → `cast-type-mismatch` (Warning). Unknown name → `malformed-annotation`. |
+| `@deprecated [message]` | any declaration block | Marks symbol deprecated for hover/completion; optional message text; optional diagnostic category `deprecated` (Off by default) at use sites. |
 | `@meta` | meta file marker | Marks a configured meta stub file; ignored as documentation in normal cart/inline files. |
 | `@diagnostic ...` | standalone directive line/region | §3.3. |
 
@@ -139,8 +140,9 @@ preserved comments and silently ignored.
 - **Attachment:** the contiguous block of `---` line comments immediately
   preceding a declaration/statement line attaches to it (no blank line, no
   non-`---` comment between block and target). Plain `--- text` lines are
-  prose; `---@tag` lines are tags; multiple tags order-independent except
-  `@return`/`@param` (positional when names absent). `--` non-doc comments
+  prose; `---@tag` lines are tags; `@return` positions are ordered and
+  `@param` annotations match by parameter name (no positional fallback);
+  other tags are order-independent. `--` non-doc comments
   never attach and break a block. A standalone `---@diagnostic` or `@cast`
   line applies by position even when adjacent to a block (if inserted directly
   above a declaration it becomes the last line of its contiguous block and is
@@ -191,10 +193,10 @@ preserved comments and silently ignored.
   `local function f` sees itself).
 - Annotated functions are checked against their annotations; inferred return
   types from returned expressions (union per return position; missing position
-  `nil`; vararg returns `any` unless catalog/meta metadata refines). Recursive
-  unannotated function: uses of its return in its own body degrade to `any`
-  until inference completes (no fixpoint iteration); annotated recursion is
-  fully checked.
+  `nil`; vararg returns `any` unless catalog/meta metadata refines). A bounded
+  isolated prepass iterates unannotated global return inference so transitive
+  forward chains resolve. Recursive unannotated function: uses of its return
+  while unresolved degrade to `any`; annotated recursion is fully checked.
 - Unannotated parameters are `any`; no call-site parameter inference.
 - Table literals infer open records (literal field types widened per §4.3);
   static field additions open the shape; dynamic key writes (`t[k]`, `rawset`)
@@ -284,10 +286,10 @@ preserved comments and silently ignored.
      expression `...` uses enclosing function's vararg type.
 - **Methods/`self`:** `function T:m(...)` in a known class/table context gives
   implicit `self: T`; colon calls check receiver type against `self` (mismatch
-  → `param-type-mismatch` on self? report as `param-type-mismatch` at method
-  name or receiver; define message identifies self); catalog string methods
-  type on `string`; dot calls do not bind self. Methods declared via
-  `@field m fun(self: T, ...): ...` supported.
+  → `param-type-mismatch` anchored at the method-name token, message
+  `Argument 1 (self) ...`); PICO-8 strings have no methods (`API-001`); dot
+  calls do not bind self. Methods declared via `@field m fun(self: T, ...): ...`
+  supported.
 - **Multiple assignment/returns:** positional matching; missing positions
   `nil`; extra values allowed/ignored for assignment targets (Lua semantics;
   no diagnostic for extra returns); return positions checked against
@@ -367,14 +369,18 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
     (key literal not necessarily tracked; `unknown-field` suppressed);
   - unannotated/unknown/dynamic `__index` → missing field access returns `any`
     and never emits `unknown-field`.
-- **Operator metamethods:** known metatable type fields named per Lua 5.2/PICO-8
-  metamethods (`__add`, `__sub`, `__mul`, `__div`, `__mod`, `__pow`, `__unm`,
-  `__concat`, `__len`, `__eq`, `__lt`, `__le`; bitwise metamethods only if
-  PICO-8 0.2.7 probes `[PROBE: META-*]` confirm them) with annotated function
-  signatures: operator allowed with result type = metamethod return;
-  `__call` allows calling table values with call signatures; known metatable
-  lacking required metamethod → `operator-type-mismatch`; unknown metatable →
-  permissive (`any` result, no operator diagnostic).
+- **Operator metamethods:** known metatable type fields named per Lua
+  5.2/PICO-8 metamethods (`__add`, `__sub`, `__mul`, `__div`, `__mod`,
+  `__pow`, `__unm`, `__concat`, `__len`, `__eq`, `__lt`, `__le`; bitwise
+  `__and`, `__or`, `__xor` and shifts/rotations `__shl`, `__shr`, `__lshr`,
+  `__rotl`, `__rotr`, verified by `META-001`; unary `~` has no metamethod and
+  z8lua-style names `__band`/`__bor`/`__bxor`/`__bnot` are not consulted per
+  `META-002`, since bitwise operations only consult `__and`/`__or`/`__xor`)
+  with annotated function signatures: operator allowed with result type =
+  metamethod return; `__call` allows calling table values with call
+  signatures; known metatable lacking required metamethod →
+  `operator-type-mismatch`; unknown metatable → permissive (`any` result, no
+  operator diagnostic).
 - **Dynamic escapes:** passing a table to an unknown/untyped function does not
   open its type automatically (no interprocedural mutation); `rawset`,
   dynamic key writes, unknown `__index`/operator uses, load-like escapes, and
@@ -431,7 +437,8 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   standalone unit only when opted in (Phase 2 rules); if it is both included
   and opted-in, cart contexts win and no standalone diagnostics are emitted.
 - Recompute when any parent cart, meta file, config, or the `.lua` buffer
-  changes; cache per-unit type results keyed by content hashes.
+  changes; unit snapshots record content hashes for future per-unit cache
+  keying.
 - Cart `.p8` document diagnostics remain cart-context diagnostics (cart inline
   + meta + catalog); included `.lua` diagnostics also surface on the cart's
   own diagnostic set? **Rule:** duplicate diagnostics are not copied onto the
@@ -458,17 +465,17 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
 - **Completion:** type-aware member completion:
   - receiver resolved via Phase 4 type inference for variables/expressions
     (annotations + inference + class fields/methods + metatable `__index`
-    fields + string methods + table indexers? indexer fields not named);
+    fields; indexer entries are not offered as named completion items);
   - member candidates: class declared fields/methods (and inherited/parent
-    fields), open inferred table known fields, string methods for string
-    receivers, dynamic/open/any receivers yield no member suggestions
+    fields), open inferred table known fields, no string methods for string
+    receivers (`API-001`), dynamic/open/any receivers yield no member suggestions
     (avoid noise); union receivers offer fields present in any known member
     (field type union/nil); names deduped; ranking Phase 3 rules; details
     include typed signatures/types;
   - value-position candidates remain Phase 3 plus meta-defined symbols;
     docs/details updated with resolved types; type-only names not offered in
     value position.
-- **Signature help:** API + catalog string methods + user functions/methods
+- **Signature help:** API + user functions/methods
   with parameter names/types from annotations/inference (unannotated params
   display their names with `any` type omitted or shown as `any`; use
   syntactic names); active signature chosen by overload applicability using
@@ -491,18 +498,18 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   generic inference/constraints, operator typing, narrowing, metas,
   `@cast`/`@enum`/`@deprecated` semantics, cycle/recursion guards, error-type
   cascade suppression.
-- **Fixtures:** `testdata/types/<slug>/` (carts/includes/meta files) with
-  golden diagnostics (`diagnostics.golden.json` extended to include
-  context-related expectations where applicable), hover/completion/signature
-  snapshots, definition locations; `testdata/meta/<slug>/` workspace-folder
-  fixtures with `.picolsp.json` activating `metaFiles`; conflict/merge cases;
-  numeric literal annotation cases; PICO-8 metatable/string-method probes
-  (`META-*`/`API-*` in `quirks.md`).
-- **False-positive regression corpus:** run type checker over all valid
-  committed fixtures/oracle carts and assert expected zero or explicitly
-  allowlisted diagnostics per fixture (`meta.json` expectations); include
-  dynamic table patterns/metatable/eventual-typing corpus to keep balanced
-  behavior honest.
+- **Fixtures:** `testdata/types/<slug>/` standalone `main.lua` fixtures with
+  `diagnostics.golden.json`; `testdata/meta/<slug>/` workspace-folder fixtures
+  with `.picolsp.json` activating `metaFiles`; hover/completion/signature/
+  definition and shared-`.lua`/conflict behavior covered by inline
+  `internal/analysis`/`internal/workspace` regression tests; PICO-8
+  metatable/string-method probes (`META-*`/`API-*` in `quirks.md`).
+- **False-positive regression corpus:** run the type checker over the valid
+  committed `testdata/carts/` and `testdata/includes/` fixtures whose
+  `diagnostics.golden.json` expects zero diagnostics, plus dynamic table,
+  metatable, and eventual-typing patterns, to keep balanced behavior honest;
+  fixtures with intentional diagnostics remain covered by their own golden
+  tests.
 - **Diagnostics aggregation tests:** shared `.lua` included by multiple carts
   with agreeing/disagreeing contexts, relatedInformation attribution,
   recomputation on contributor/meta/config change, cart vs `.lua` diagnostic
@@ -529,3 +536,81 @@ All Phase 4 diagnostics integrate with Phase 2 publication/`picolsp check` and
   inference beyond function return types, call-site parameter inference,
   fixed-point range/precision checking, flow analysis across closures/loops
   beyond §4.4, declared multi-variable positional `@type` variants.
+
+## 10. Implementation record (2026-12-21)
+
+- **Packages:** `internal/luacats` (extended annotation parser: generic
+  parameters/constraints, `@cast`, `@diagnostic` directives, `@vararg`,
+  `@overload`, indexer `@field [Key] Type`, `@enum` optional value type,
+  type-name Unicode/glyph continuation, tag spans); `internal/types` (type
+  model/formatting, value-normalized literal parsing/string decoding,
+  assignability/subtyping, overload/generic instantiation and constraint
+  checking, operator/metatable typing, flow narrowing, annotation/comment
+  attachment and `---@diagnostic` suppression with origin-document scoping,
+  meta/catalog environment building and declaration conflict merging, unit
+  checker with expression/binding/token/receiver/call-resolution snapshots,
+  max-cart and meta-heavy benchmarks); `internal/analysis` (unit type snapshot
+  integration, diagnostic severity/directive filtering, type-aware
+  hover/completion/signature/definition, source-order-preserving Phase 3
+  member/hover behavior, meta globals/members completion and tooling,
+  catalog-example type-check suite, false-positive fixtures/corpus);
+  `internal/workspace` (per-folder meta-file discovery/loading, TypeEnv
+  injection into carts/standalone units, meta-file overlays/invalidation,
+  meta diagnostics publication including unopened meta files, shared-`.lua`
+  context aggregation/dedup/severity/relatedInformation attribution);
+  `internal/config` (`metaFiles` glob validation activation and all 14 Phase 4
+  diagnostic codes accepted by `diagnostics.severities`); `internal/lsp`
+  (existing handlers become type-aware; meta diagnostics targets; config
+  severity/deprecation/directive behavior); `cmd/picolsp` (type diagnostics in
+  `check`, workspace-root `.picolsp.json` metaFiles/severity loading resolved
+  as the outermost ancestor config up to the nearest `.git` boundary from the
+  checked file, and configured meta stub validation).
+- **Open decisions resolved/recorded:**
+  - Pinned LuaLS snapshot reused: `lua-language-server` commit
+    `1d3993bad0b0e5831096621b87e236711401713f` (2026-12-13; retrieved
+    2026-12-20) with deviations/limits recorded in
+    [types.md](types.md) §2 (incl. deferred tags, named `@param` matching,
+    catalog `print`/`printh` `str: any` coercion to avoid false positives).
+  - Numeric literal probe results recorded: `NUM-001`..`NUM-004` (decimal,
+    hex fractional, binary, negative/complement forms; no exponent literals).
+  - Probe results recorded: `META-001` supported metamethods (`__add`..`__pow`,
+    `__unm`, `__concat`, `__len`, `__eq`/`__lt`/`__le`, `__call`, `__index`
+    table/function, `__newindex`, `__and`/`__or`/`__xor`,
+    `__shl`/`__shr`/`__lshr`/`__rotl`/`__rotr`) and `META-002` unsupported
+    z8lua-style bitwise names (`__band`, `__bor`, `__bxor`, and `__bnot` all
+    directly probed) plus no unary-bnot metamethod; backed by
+    `testdata/probes/{meta-metamethods,meta-bitwise-unsupported,
+    meta-bor-unsupported,meta-bxor-unsupported,meta-bnot-unsupported}/`.
+  - Diagnostic spellings/default severities/message templates (§4.5),
+    overload best-candidate ordering, generic unification/constraint
+    behavior, structural assignability/variance, and class method-field
+    construction rules fixed in [types.md](types.md).
+  - Hover presentation decision: keep Phase 3 declaration/kind/docs output and
+    append resolved canonical type or typed function signature in a fenced
+    block; class/alias/enum hovers include fields/target/members and meta
+    locations. Completion/member details include typed signatures/types;
+    colon method signature help hides implicit self; active signature uses
+    checker overload resolution when available (arity fallback otherwise).
+  - Meta diagnostics surfacing decision: configured meta files are LSP publish
+    targets even when unopened; malformed-annotation,
+    type-declaration-conflict, and meta syntax errors publish on the meta URI
+    (severity/directive filtered) and are never copied onto carts; meta
+    definitions merge catalog < meta files < inline cart declarations.
+- **Fixtures/tests/verification:** `testdata/types/{classes-generics,
+  metatables,annotations-directives,varargs-returns}/` golden diagnostics;
+  `testdata/meta/{user-stubs,conflict}/` workspace-folder fixtures;
+  `internal/types` unit suites (assignability, literals, operators,
+  metatables, generics, overloads, narrowing, enums, casts, directives, meta
+  merging/conflicts, dynamic escapes) and benchmarks; `internal/analysis`
+  meta-aware tooling, catalog-example type-check suite, false-positive valid
+  fixture corpus and dynamic pattern test; `internal/workspace` meta
+  loading/overlay/conflict publication and shared-`.lua` aggregation tests;
+  `internal/lsp` meta diagnostics/tooling/config severity/deprecation/
+  directive integration tests; `cmd/picolsp` CLI type diagnostic/meta config
+  tests. Existing Phase 2/3 suites pass (Phase 3 tests asserting user
+  signature help was null and the exact single-tab hover snapshot were
+  updated for Phase 4 behavior).
+- **Benchmarks recorded locally (Go 1.27.5, linux/amd64, AMD Ryzen 7 7840U):**
+  `BenchmarkTypeCheckMaxCart` ~8.4 ms/op (220 annotated functions/classes +
+  ~50k-char cart); `BenchmarkTypeCheckMetaHeavy` ~0.64 ms/op (30 meta files ×
+  20 classes/functions).

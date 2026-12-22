@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "classes-generics",
+  "description": "Type-check fixture covering classes, inheritance, optional fields, closed classes, generic functions with constraints, generic classes, and field type substitution.",
+  "tags": [
+    "types",
+    "phase4",
+    "classes",
+    "generics"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "golden": "diagnostics.golden.json"
+  },
+  "notes": "Synthetic fixture exercising class assignability and generic inference; offsets in diagnostics.golden.json are byte offsets in main.lua."
+}

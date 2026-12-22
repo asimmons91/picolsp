@@ -1,6 +1,6 @@
 # Configuration Specification
 
-**Status:** Stable (Phase 2 implemented; active keys and schema verified)
+**Status:** Stable (Phase 2 implemented; Phase 4 activates `metaFiles` and type diagnostic severities)
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [PHASE_2.md](PHASE_2.md),
 [PHASE_6.md](PHASE_6.md), [PHASE_7.md](PHASE_7.md)
@@ -55,8 +55,8 @@ workspace/LSP layers; later phases add keys alongside these.
 | `budget.warningThreshold` | integer 1–100 | `90` | Active Phase 2 |
 | `budget.warnings` | boolean | `true` | Active Phase 2 (`false` forces threshold diagnostics off even with severity overrides) |
 | `budget.codeLens` | boolean | `true` | Active Phase 2 (hides cart, standalone, and included-file budget lenses; hover stays available) |
-| `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2 (four budget codes: `token-threshold`, `token-limit`, `char-threshold`, `char-limit`; later phases add codes; unknown keys/values warn and are ignored) |
-| `metaFiles` | string[] | `[]` | Reserved; active Phase 4 |
+| `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2/4 (four budget codes plus all 14 type codes: `param-type-mismatch`, `missing-parameter`, `redundant-parameter`, `return-type-mismatch`, `assign-type-mismatch`, `operator-type-mismatch`, `not-callable`, `not-indexable`, `unknown-field`, `undefined-global`, `cast-type-mismatch`, `deprecated` [off default], `type-declaration-conflict`, `malformed-annotation`; unknown keys/values warn and are ignored) |
+| `metaFiles` | string[] | `[]` | Active Phase 4 (validated POSIX-style globs relative to workspace folder; explicit meta stub files loaded outside cart budgets) |
 | `inlayHints.types` | boolean | `true` | Active Phase 6 (inactive in Phase 2: unknown key warns until then) |
 | `inlayHints.parameterNames` | boolean | `true` | Active Phase 6 (inactive in Phase 2: unknown key warns until then) |
 | `experimental.budgetNotifications` | boolean | `true` | Reserved; active Phase 7 (toggles the optional custom budget protocol; `false` sends no custom messages/capabilities, standard LSP only) |
@@ -73,8 +73,9 @@ workspace/LSP layers; later phases add keys alongside these.
   in `1..100` (integral forms such as `95.0` and `9.5e1` are accepted as 95
   per JSON Schema `integer` semantics; non-integral or out-of-range values
   warn and fall back); `warnings`/`codeLens` must be booleans; severity
-  values must be one of the five enum strings and codes must be known Phase 2
-  budget codes.
+  values must be one of the five enum strings and codes must be known budget
+  or Phase 4 type/annotation codes; invalid `metaFiles` globs warn and are
+  ignored.
 - Warning order is deterministic (sorted keys) so reload deduplication does
   not flap; one `window/showMessage` Warning is sent per changed warning set.
 - LSP settings values received from `workspace/configuration` are parsed with
@@ -135,9 +136,15 @@ LSP settings section `picolsp` (editor settings layer overrides file keys):
   keys fall back per key.
 - A nested workspace folder's root config owns files under it; the parent
   folder's excludes do not hide child-owned files.
+- The standalone CLI walks upward from a checked file's directory to the
+  nearest ancestor containing `.git` (or the filesystem root) and resolves the
+  outermost `.picolsp.json` in that range as the project root; nested configs
+  below that outermost config are ignored, and an outer config above the git
+  boundary is not escaped into.
 - Config changes trigger full snapshot rebuild, reanalysis, diagnostics and
-  code-lens refresh; `.picolsp.json` is the only dynamically watched file glob
-  in Phase 2 (`**/.picolsp.json`).
+  code-lens refresh; Phase 2 watches `**/.picolsp.json`, and Phase 4 adds the
+  active `metaFiles` globs (re-registering watchers when config or folders
+  change).
 - No PICO-8 runtime probes apply (`CHAR-*`/`TOK-*` rows are unrelated).
 
 ## Oracle evidence and fixtures
@@ -150,7 +157,7 @@ nested-root ownership.
 
 ## Open unknowns / probe tasks
 
-- Additional keys added by later phases (`metaFiles`, `inlayHints`,
+- Additional keys added by later phases (`inlayHints`,
   `experimental.budgetNotifications` activation) must update this spec and
   `docs/schemas/picolsp.schema.json` together.
 - Editor `$schema` association/documentation wording beyond the checked-in
@@ -161,3 +168,5 @@ nested-root ownership.
 - 2026-12-18: Initial Phase 0 outline from roadmap decisions.
 - 2026-12-19: Phase 2 normative validation/merge/watching rules, schema
   artifact, examples, and contract tests recorded.
+- 2026-12-21: Phase 4 activates `metaFiles` glob validation/loading and
+  all type/annotation codes in `diagnostics.severities`; schema updated.

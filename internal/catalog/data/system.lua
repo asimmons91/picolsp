@@ -56,7 +56,7 @@ function info() end
 function flip() end
 
 --- Write text to the host console or to a host file for debugging.
----@param str string Text to output.
+---@param str any Text or value to output (non-strings are converted with tostr).
 ---@param filename? string Host file to append to, or @clip for the clipboard.
 ---@param overwrite? boolean Overwrite the file instead of appending.
 ---@param save_to_desktop? boolean Store the file on the desktop instead of the current path.

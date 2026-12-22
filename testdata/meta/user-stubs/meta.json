@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "name": "user-stubs",
+  "description": "Workspace-folder meta fixture with .picolsp.json metaFiles, a meta class/function/global, and a cart type-checked against the meta environment.",
+  "tags": [
+    "meta",
+    "phase4",
+    "workspace"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {},
+  "notes": "Synthetic fixture; exercises meta loading, budgets exclusion, completion/hover/definition/signature data, and cart type checking."
+}

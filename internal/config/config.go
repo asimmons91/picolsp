@@ -95,11 +95,25 @@ type ExperimentalLayer struct {
 	BudgetNotifications *bool
 }
 
-var budgetCodes = map[string]bool{
-	"token-threshold": true,
-	"token-limit":     true,
-	"char-threshold":  true,
-	"char-limit":      true,
+var knownDiagnosticCodes = map[string]bool{
+	"token-threshold":           true,
+	"token-limit":               true,
+	"char-threshold":            true,
+	"char-limit":                true,
+	"param-type-mismatch":       true,
+	"missing-parameter":         true,
+	"redundant-parameter":       true,
+	"return-type-mismatch":      true,
+	"assign-type-mismatch":      true,
+	"operator-type-mismatch":    true,
+	"not-callable":              true,
+	"not-indexable":             true,
+	"unknown-field":             true,
+	"undefined-global":          true,
+	"cast-type-mismatch":        true,
+	"deprecated":                true,
+	"type-declaration-conflict": true,
+	"malformed-annotation":      true,
 }
 
 var severityValues = map[string]bool{
@@ -178,7 +192,15 @@ func parseObject(obj map[string]any, l *Layer) {
 				l.warn("unknown configuration key %q: must be an array of strings", "metaFiles")
 				continue
 			}
-			l.MetaFiles = &arr
+			valid := make([]string, 0, len(arr))
+			for _, pat := range arr {
+				if _, err := compileGlob(pat); err != nil {
+					l.warn("invalid glob pattern %q in metaFiles: %v", pat, err)
+					continue
+				}
+				valid = append(valid, pat)
+			}
+			l.MetaFiles = &valid
 		case "experimental":
 			if m, ok := v.(map[string]any); ok {
 				l.parseExperimental(m)
@@ -346,7 +368,7 @@ func (l *Layer) parseDiagnostics(m map[string]any) {
 			dl.HasMap = true
 			for _, code := range sortedKeys(sm) {
 				sv := sm[code]
-				if !budgetCodes[code] {
+				if !knownDiagnosticCodes[code] {
 					l.warn("unknown diagnostic code %q in diagnostics.severities", code)
 					continue
 				}

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "metatables",
+  "description": "Type-check fixture covering statically known setmetatable/getmetatable propagation, __index table/function, __call, operator metamethods, known metatables lacking metamethods, and unknown metatable permissiveness.",
+  "tags": [
+    "types",
+    "phase4",
+    "metatables"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "golden": "diagnostics.golden.json"
+  },
+  "notes": "Synthetic fixture; metamethod support verified by META-001/META-002 probes in quirks.md."
+}

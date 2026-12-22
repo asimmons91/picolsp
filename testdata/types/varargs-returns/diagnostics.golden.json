@@ -1,0 +1,9 @@
+[
+  {
+    "file": "main.lua",
+    "code": "return-type-mismatch",
+    "severity": "error",
+    "start": 214,
+    "end": 220
+  }
+]

@@ -188,10 +188,13 @@ type typeTok struct {
 }
 
 type typeParser struct {
-	src  string
-	toks []typeTok
-	pos  int
+	src   string
+	toks  []typeTok
+	pos   int
+	depth int
 }
+
+const maxTypeNesting = 256
 
 func newTypeParser(src string) (*typeParser, error) {
 	toks, err := lexType(src)
@@ -277,6 +280,23 @@ func lexType(src string) ([]typeTok, error) {
 			toks = append(toks, typeTok{kind: tokString, text: src[start:i], start: start, end: i})
 			continue
 		}
+		if c == '[' {
+			// Long-bracket string literal: [[...]], [=[...]=], etc.
+			j := i + 1
+			for j < len(src) && src[j] == '=' {
+				j++
+			}
+			if j < len(src) && src[j] == '[' {
+				close := "]" + strings.Repeat("=", j-(i+1)) + "]"
+				contentStart := j + 1
+				if rel := strings.Index(src[contentStart:], close); rel >= 0 {
+					end := contentStart + rel + len(close)
+					toks = append(toks, typeTok{kind: tokString, text: src[start:end], start: start, end: end})
+					i = end
+					continue
+				}
+			}
+		}
 		if c == '-' && i+1 < len(src) &&
 			(isTypeDigit(src[i+1]) || (src[i+1] == '.' && i+2 < len(src) && isTypeDigit(src[i+2]))) {
 			i++
@@ -333,9 +353,9 @@ func isTypeAlnum(c byte) bool {
 		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
 }
 func isTypeIdentStart(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80
 }
-func isTypeIdentContinue(c byte) bool { return isTypeAlnum(c) }
+func isTypeIdentContinue(c byte) bool { return isTypeAlnum(c) || c >= 0x80 }
 
 func (p *typeParser) makeExpr(kind TypeKind, start int, child *TypeExpr, extra ...func(*TypeExpr)) *TypeExpr {
 	e := &TypeExpr{Kind: kind, Start: start, End: p.prevEnd()}
@@ -356,6 +376,11 @@ func (p *typeParser) makeExpr(kind TypeKind, start int, child *TypeExpr, extra .
 }
 
 func (p *typeParser) parseUnion() (*TypeExpr, error) {
+	p.depth++
+	defer func() { p.depth-- }()
+	if p.depth > maxTypeNesting {
+		return nil, fmt.Errorf("type expression nesting too deep")
+	}
 	start := p.cur().start
 	first, err := p.parsePostfix()
 	if err != nil {
@@ -578,9 +603,6 @@ func (p *typeParser) parseFunctionType() (*TypeExpr, error) {
 					return nil, err
 				}
 				param.Type = typ
-				if typ.Kind == TypeOptional {
-					param.Optional = true
-				}
 			}
 		} else {
 			return nil, fmt.Errorf("unexpected token %q in function type %q", p.cur().text, p.src)

@@ -91,6 +91,12 @@ func TestEmbeddedCatalogLoadsAndValidates(t *testing.T) {
 	if e := c.Lookup("fset"); e == nil || len(e.Signatures) != 2 || e.Signatures[0].Params[1].Optional || !e.Signatures[1].Overload || len(e.Signatures[1].Params) != 2 || e.Signatures[1].Params[1].TypeText != "number" {
 		t.Errorf("fset signatures = %+v", e)
 	}
+	for _, name := range []string{"print", "printh"} {
+		e := c.Lookup(name)
+		if e == nil || len(e.Signatures) == 0 || len(e.Signatures[0].Params) == 0 || e.Signatures[0].Params[0].TypeText != "any" {
+			t.Errorf("%s str coercion signature = %+v", name, e)
+		}
+	}
 	if note := c.Lookup("pico8.stat").Notes; !strings.Contains(note, "30 keyboard") || !strings.Contains(note, "110 frame-by-frame") {
 		t.Errorf("pico8.stat notes missing code meanings: %q", note)
 	}

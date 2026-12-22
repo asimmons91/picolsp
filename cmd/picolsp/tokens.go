@@ -86,6 +86,7 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var total tokenTotals
 	hadError := false
 	hadDiagError := false
+	warnedConfig := map[string]bool{}
 
 	for _, path := range paths {
 		var data []byte
@@ -112,7 +113,9 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			continue
 		}
 		if path != "-" && isTextCartPath(path) {
-			unit, rootURI := analyzeCLIFile(path, data, assembly.RootCart)
+			ctx := newCLIConfigContext(canonicalCLIPath(path))
+			warnCLIConfig(stderr, ctx.warnings, warnedConfig)
+			unit, rootURI := analyzeCLIFile(path, data, assembly.RootCart, ctx)
 			tokens := unit.Tokens.Total
 			chars := unit.Chars
 			tokVal, charVal := tokens, chars

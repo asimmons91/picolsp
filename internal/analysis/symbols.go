@@ -268,6 +268,7 @@ type Ref struct {
 	Binding  *Binding
 	Builtin  *catalog.Entry
 	InDoc    bool
+	Decls    []SourceLocation // meta/type declaration targets when no Binding
 }
 
 // OutlineSymbol is one document-summary node in flat/origin coordinates.

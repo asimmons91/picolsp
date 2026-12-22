@@ -1,0 +1,37 @@
+[
+  {
+    "file": "main.lua",
+    "code": "assign-type-mismatch",
+    "severity": "error",
+    "start": 180,
+    "end": 190
+  },
+  {
+    "file": "main.lua",
+    "code": "unknown-field",
+    "severity": "warning",
+    "start": 228,
+    "end": 235
+  },
+  {
+    "file": "main.lua",
+    "code": "operator-type-mismatch",
+    "severity": "error",
+    "start": 250,
+    "end": 264
+  },
+  {
+    "file": "main.lua",
+    "code": "param-type-mismatch",
+    "severity": "error",
+    "start": 397,
+    "end": 401
+  },
+  {
+    "file": "main.lua",
+    "code": "operator-type-mismatch",
+    "severity": "error",
+    "start": 540,
+    "end": 555
+  }
+]

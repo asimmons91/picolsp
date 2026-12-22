@@ -1,0 +1,44 @@
+[
+  {
+    "file": "main.lua",
+    "code": "operator-type-mismatch",
+    "severity": "error",
+    "start": 219,
+    "end": 226
+  },
+  {
+    "file": "main.lua",
+    "code": "cast-type-mismatch",
+    "severity": "warning",
+    "start": 228,
+    "end": 249
+  },
+  {
+    "file": "main.lua",
+    "code": "cast-type-mismatch",
+    "severity": "warning",
+    "start": 278,
+    "end": 299
+  },
+  {
+    "file": "main.lua",
+    "code": "cast-type-mismatch",
+    "severity": "warning",
+    "start": 300,
+    "end": 322
+  },
+  {
+    "file": "main.lua",
+    "code": "malformed-annotation",
+    "severity": "warning",
+    "start": 343,
+    "end": 354
+  },
+  {
+    "file": "main.lua",
+    "code": "assign-type-mismatch",
+    "severity": "error",
+    "start": 491,
+    "end": 503
+  }
+]

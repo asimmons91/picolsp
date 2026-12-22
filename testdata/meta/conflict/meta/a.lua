@@ -1,0 +1,3 @@
+---@meta
+---@class Shared
+---@field value number

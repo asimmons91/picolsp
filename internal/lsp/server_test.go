@@ -28,6 +28,7 @@ type testClient struct {
 	msgCh      chan *protocol.ShowMessageParams
 	refreshCh  chan struct{}
 	regCh      chan *protocol.RegistrationParams
+	unregCh    chan *protocol.UnregistrationParams
 	settings   []protocol.LSPAny
 	configReqs chan *protocol.ConfigurationParams
 	seenURIs   map[string]bool
@@ -38,8 +39,9 @@ func newTestClient() *testClient {
 		diagCh:     make(chan *protocol.PublishDiagnosticsParams, 32),
 		msgCh:      make(chan *protocol.ShowMessageParams, 16),
 		refreshCh:  make(chan struct{}, 16),
-		regCh:      make(chan *protocol.RegistrationParams, 4),
-		configReqs: make(chan *protocol.ConfigurationParams, 8),
+		regCh:      make(chan *protocol.RegistrationParams, 8),
+		unregCh:    make(chan *protocol.UnregistrationParams, 8),
+		configReqs: make(chan *protocol.ConfigurationParams, 16),
 		seenURIs:   make(map[string]bool),
 	}
 }
@@ -61,6 +63,10 @@ func (c *testClient) ShowMessage(_ context.Context, p *protocol.ShowMessageParam
 }
 func (c *testClient) RegisterCapability(_ context.Context, p *protocol.RegistrationParams) error {
 	c.regCh <- p
+	return nil
+}
+func (c *testClient) UnregisterCapability(_ context.Context, p *protocol.UnregistrationParams) error {
+	c.unregCh <- p
 	return nil
 }
 func (c *testClient) CodeLensRefresh(context.Context) error {
@@ -1536,4 +1542,166 @@ func TestLSPBudgetSeverityOverridesMapInformationAndHint(t *testing.T) {
 		t.Fatalf("v2 diagnostics = %+v, want hint token-limit", diag.Diagnostics)
 	}
 	_ = s.close()
+}
+
+func TestReviewMetaWatcherReregistersOnConfigAndFolderChanges(t *testing.T) {
+	root := t.TempDir()
+	cfgPath := filepath.Join(root, ".picolsp.json")
+	writeTestFile(t, cfgPath, `{"metaFiles":["meta/*.lua"]}`)
+	writeTestFile(t, filepath.Join(root, "game.p8"), testCart("a=1"))
+	s := startSession(t)
+	defer s.close()
+	s.initialize(root, nil, false, false, true)
+	waitRegistration := func() []string {
+		t.Helper()
+		select {
+		case reg := <-s.client.regCh:
+			if len(reg.Registrations) != 1 {
+				t.Fatalf("registrations = %+v", reg.Registrations)
+			}
+			var opts protocol.DidChangeWatchedFilesRegistrationOptions
+			if err := protocol.Unmarshal(reg.Registrations[0].RegisterOptions, &opts); err != nil {
+				t.Fatalf("decode registration options: %v", err)
+			}
+			out := make([]string, 0, len(opts.Watchers))
+			for _, w := range opts.Watchers {
+				if p, ok := w.GlobPattern.(protocol.Pattern); ok {
+					out = append(out, string(p))
+				}
+			}
+			return out
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for watcher registration")
+			return nil
+		}
+	}
+	hasGlob := func(globs []string, want string) bool {
+		for _, g := range globs {
+			if g == want {
+				return true
+			}
+		}
+		return false
+	}
+	initial := waitRegistration()
+	if !hasGlob(initial, "**/meta/*.lua") {
+		t.Fatalf("initial watcher globs = %v", initial)
+	}
+	// Config change alters metaFiles globs and re-registers watchers.
+	writeTestFile(t, cfgPath, `{"metaFiles":["stubs/*.lua"]}`)
+	if err := s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{
+		Changes: []protocol.FileEvent{{URI: uri.File(cfgPath), Type: protocol.FileChangeTypeChanged}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	updated := waitRegistration()
+	if !hasGlob(updated, "**/stubs/*.lua") || hasGlob(updated, "**/meta/*.lua") {
+		t.Fatalf("updated watcher globs = %v", updated)
+	}
+	// Adding a workspace folder with different metaFiles globs re-registers.
+	root2 := t.TempDir()
+	writeTestFile(t, filepath.Join(root2, ".picolsp.json"), `{"metaFiles":["other/*.lua"]}`)
+	if err := s.srv.DidChangeWorkspaceFolders(s.ctx, &protocol.DidChangeWorkspaceFoldersParams{
+		Event: protocol.WorkspaceFoldersChangeEvent{
+			Added: []protocol.WorkspaceFolder{{URI: uri.File(root2), Name: "root2"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterFolder := waitRegistration()
+	if !hasGlob(afterFolder, "**/stubs/*.lua") || !hasGlob(afterFolder, "**/other/*.lua") {
+		t.Fatalf("folder-change watcher globs = %v", afterFolder)
+	}
+}
+
+func TestRound3WatcherDidChangeConfigurationAndNoop(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "game.p8"), testCart("a=1"))
+	s := startSession(t)
+	defer s.close()
+	s.client.setSettings([]protocol.LSPAny{
+		protocol.LSPAny(`{"metaFiles":["meta/*.lua"]}`),
+		protocol.LSPAny([]byte("null")),
+	})
+	s.initialize(root, nil, true, false, true)
+	waitReg := func() []string {
+		t.Helper()
+		select {
+		case reg := <-s.client.regCh:
+			var opts protocol.DidChangeWatchedFilesRegistrationOptions
+			if err := protocol.Unmarshal(reg.Registrations[0].RegisterOptions, &opts); err != nil {
+				t.Fatalf("decode registration: %v", err)
+			}
+			var globs []string
+			for _, w := range opts.Watchers {
+				if p, ok := w.GlobPattern.(protocol.Pattern); ok {
+					globs = append(globs, string(p))
+				}
+			}
+			return globs
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for registration")
+			return nil
+		}
+	}
+	hasGlob := func(globs []string, want string) bool {
+		for _, g := range globs {
+			if g == want {
+				return true
+			}
+		}
+		return false
+	}
+	initial := waitReg()
+	if !hasGlob(initial, "**/meta/*.lua") {
+		t.Fatalf("initial watcher globs = %v", initial)
+	}
+	// Change LSP settings metaFiles and trigger didChangeConfiguration.
+	s.client.setSettings([]protocol.LSPAny{
+		protocol.LSPAny(`{"metaFiles":["stubs/*.lua"]}`),
+		protocol.LSPAny([]byte("null")),
+	})
+	if err := s.srv.DidChangeConfiguration(s.ctx, &protocol.DidChangeConfigurationParams{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case u := <-s.client.unregCh:
+		if len(u.Unregisterations) != 1 || u.Unregisterations[0].Method != "workspace/didChangeWatchedFiles" {
+			t.Fatalf("unregistration = %+v", u)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("didChangeConfiguration did not unregister watcher")
+	}
+	updated := waitReg()
+	if !hasGlob(updated, "**/stubs/*.lua") || hasGlob(updated, "**/meta/*.lua") {
+		t.Fatalf("updated watcher globs = %v", updated)
+	}
+	// Repeating an unchanged configuration event must not churn registrations.
+	if err := s.srv.DidChangeConfiguration(s.ctx, &protocol.DidChangeConfigurationParams{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case reg := <-s.client.regCh:
+		t.Fatalf("unchanged config re-registered watcher: %+v", reg)
+	case u := <-s.client.unregCh:
+		t.Fatalf("unchanged config unregistered watcher: %+v", u)
+	case <-time.After(150 * time.Millisecond):
+	}
+	// Removing the workspace folder reverts to the base config watch glob.
+	if err := s.srv.DidChangeWorkspaceFolders(s.ctx, &protocol.DidChangeWorkspaceFoldersParams{
+		Event: protocol.WorkspaceFoldersChangeEvent{
+			Removed: []protocol.WorkspaceFolder{{URI: uri.File(root), Name: "root"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.client.unregCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("folder removal did not unregister watcher")
+	}
+	reverted := waitReg()
+	if len(reverted) != 1 || reverted[0] != "**/.picolsp.json" {
+		t.Fatalf("reverted watcher globs = %v", reverted)
+	}
 }

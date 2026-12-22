@@ -110,6 +110,13 @@ type Resolver interface {
 	URI(path string) string
 }
 
+// MetaPathChecker is an optional Resolver capability that identifies
+// configured meta files, which must never be assembled as cart code or counted
+// toward cart budgets.
+type MetaPathChecker interface {
+	IsMetaPath(path string) bool
+}
+
 // FileInfo is the minimal stat information assembly needs.
 type FileInfo struct {
 	IsDir     bool

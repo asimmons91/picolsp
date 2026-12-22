@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "api-print-coercion",
+  "description": "Headless PICO-8 0.2.7 probe confirming print and printh accept non-string values and coerce them via tostr.",
+  "tags": [
+    "quirks",
+    "phase3",
+    "api-probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "rawOutput": "RUNNING: main.lua\nS\n12\ntrue\n[nil]\n[table]\nAFTER"
+  },
+  "notes": "Synthetic probe script; captured with pico8 -home <temp> -x main.lua. print calls accept non-strings without error and execution reaches AFTER; printh outputs the tostr-coerced values."
+}
