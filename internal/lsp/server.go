@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -62,19 +63,33 @@ type Server struct {
 	opMu              sync.Mutex // serializes mutation + snapshot/publish
 	mu                sync.Mutex // protects fields below
 	snap              *workspace.Snapshot
+	snapCh            chan struct{}
+	indexPending      bool
+	indexMu           sync.Mutex
+	indexCancel       context.CancelFunc
+	indexGen          int
+	sessCtx           context.Context
+	sessCancel        context.CancelFunc
 	published         map[string]bool
 	lastWarningKey    string
 	loggedUnsupported map[string]bool
 
-	encoding              Encoding
-	positionEncoding      protocol.PositionEncodingKind
-	supportsConfiguration bool
-	supportsRefresh       bool
-	watchDynamic          bool
-	watcherRegistered     bool
-	watcherKey            string
-	shutdownRequested     bool
-	exitCh                chan int
+	watchMu       sync.Mutex
+	pendingWatch  []protocol.FileEvent
+	watchTimer    watchTimer
+	watchClock    watchClock
+	watchDebounce time.Duration
+
+	encoding                 Encoding
+	positionEncoding         protocol.PositionEncodingKind
+	supportsConfiguration    bool
+	supportsRefresh          bool
+	supportsWorkDoneProgress bool
+	watchDynamic             bool
+	watcherRegistered        bool
+	watcherKey               string
+	shutdownRequested        bool
+	exitCh                   chan int
 }
 
 // NewServer creates a Phase 2 server with a fresh workspace manager.
@@ -84,6 +99,7 @@ func NewServer(logger *log.Logger) *Server {
 	}
 	return &Server{
 		logger: logger, logLevel: LogWarn, wm: workspace.NewManager(),
+		snapCh: make(chan struct{}), watchClock: realWatchClock{}, watchDebounce: WatchDebounce,
 		published: make(map[string]bool), loggedUnsupported: make(map[string]bool),
 		encoding: EncodingUTF16, positionEncoding: protocol.PositionEncodingKindUTF16,
 		exitCh: make(chan int, 1),
@@ -147,6 +163,9 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 			s.watchDynamic = optBool(params.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration)
 		}
 	}
+	if params.Capabilities.Window != nil {
+		s.supportsWorkDoneProgress = optBool(params.Capabilities.Window.WorkDoneProgress)
+	}
 	// Workspace folders or rootUri/rootPath fallback.
 	var folders []workspace.Folder
 	if wfs, ok := params.WorkspaceFolders.Get(); ok {
@@ -192,11 +211,19 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 				TriggerCharacters:   []string{"(", ","},
 				RetriggerCharacters: []string{","},
 			},
-			DefinitionProvider:     protocol.Boolean(true),
-			DocumentSymbolProvider: protocol.Boolean(true),
+			DefinitionProvider:      protocol.Boolean(true),
+			DocumentSymbolProvider:  protocol.Boolean(true),
+			ReferencesProvider:      protocol.Boolean(true),
+			RenameProvider:          &protocol.RenameOptions{PrepareProvider: ptrBool(true)},
+			WorkspaceSymbolProvider: protocol.Boolean(true),
 			Workspace: &protocol.WorkspaceOptions{
 				WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{
 					Supported: ptrBool(true), ChangeNotifications: protocol.Boolean(true),
+				},
+				FileOperations: &protocol.FileOperationOptions{
+					WillRename: protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
+					DidRename:  protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
+					DidDelete:  protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
 				},
 			},
 		},
@@ -209,9 +236,9 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 func (s *Server) Initialized(ctx context.Context, _ *protocol.InitializedParams) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
+	s.setSessionContext(ctx)
 	s.pullSettings(ctx)
-	s.registerConfigWatcher(ctx)
-	s.refreshLockedNoLock(ctx)
+	s.startBackgroundIndex(ctx, func(bgCtx context.Context) { s.registerConfigWatcher(bgCtx) })
 	s.logDebug("initialized notification handled")
 	return nil
 }
@@ -259,25 +286,45 @@ func (s *Server) registerConfigWatcher(ctx context.Context) {
 	if !ok || client == nil {
 		return
 	}
-	patterns := []string{"**/.picolsp.json"}
-	if snap := s.wm.Snapshot(); snap != nil {
-		seen := map[string]bool{patterns[0]: true}
+	snap := s.snapshotNoWait()
+	var watchers []protocol.FileSystemWatcher
+	var keyParts []string
+	metaSeen := map[string]bool{}
+	kind := protocol.WatchKind(protocol.WatchKindCreate | protocol.WatchKindChange | protocol.WatchKindDelete)
+	if snap != nil {
+		for _, f := range snap.Folders {
+			keyParts = append(keyParts, "folder:"+f.URI)
+			base := protocol.URI(f.URI)
+			for _, glob := range []string{"**/*.p8", "**/*.lua", "**/.picolsp.json"} {
+				watchers = append(watchers, protocol.FileSystemWatcher{
+					GlobPattern: &protocol.RelativePattern{BaseURI: base, Pattern: protocol.Pattern(glob)},
+					Kind:        kind,
+				})
+			}
+			keyParts = append(keyParts, "meta:"+strings.Join(f.Config.MetaFiles, "\x1f"))
+		}
+		// Configured meta-file globs remain plain patterns for existing clients.
 		for _, f := range snap.Folders {
 			for _, pat := range f.Config.MetaFiles {
 				glob := pat
 				if !strings.HasPrefix(glob, "**/") {
 					glob = "**/" + glob
 				}
-				if seen[glob] {
+				if metaSeen[glob] {
 					continue
 				}
-				seen[glob] = true
-				patterns = append(patterns, glob)
+				metaSeen[glob] = true
+				watchers = append(watchers, protocol.FileSystemWatcher{
+					GlobPattern: protocol.Pattern(glob), Kind: kind,
+				})
 			}
 		}
 	}
-	sort.Strings(patterns)
-	key := strings.Join(patterns, "\n")
+	if len(watchers) == 0 {
+		watchers = []protocol.FileSystemWatcher{{GlobPattern: protocol.Pattern("**/.picolsp.json"), Kind: kind}}
+	}
+	sort.Strings(keyParts)
+	key := strings.Join(keyParts, "\n") + "\n" + strings.Join(sortedPatterns(metaSeen), "\n")
 	s.mu.Lock()
 	if s.watcherRegistered && s.watcherKey == key {
 		s.mu.Unlock()
@@ -285,18 +332,12 @@ func (s *Server) registerConfigWatcher(ctx context.Context) {
 	}
 	wasRegistered := s.watcherRegistered
 	s.mu.Unlock()
-	watchers := make([]protocol.FileSystemWatcher, 0, len(patterns))
-	for _, pat := range patterns {
-		watchers = append(watchers, protocol.FileSystemWatcher{GlobPattern: protocol.Pattern(pat)})
-	}
 	opts := protocol.DidChangeWatchedFilesRegistrationOptions{Watchers: watchers}
 	raw, err := protocol.Marshal(opts)
 	if err != nil {
 		return
 	}
 	if wasRegistered {
-		// Replace the previous watcher set when config/folder changes alter the
-		// configured meta-file globs.
 		if err := client.UnregisterCapability(ctx, &protocol.UnregistrationParams{
 			Unregisterations: []protocol.Unregistration{{
 				ID: "picolsp-watch-config", Method: "workspace/didChangeWatchedFiles",
@@ -322,10 +363,30 @@ func (s *Server) registerConfigWatcher(ctx context.Context) {
 	s.mu.Unlock()
 }
 
+func sortedPatterns(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (s *Server) refreshLockedNoLock(ctx context.Context) {
+	s.cancelBackgroundIndex()
+	s.markIndexPending()
 	snap := s.wm.Snapshot()
+	s.publishSnapshotLockedNoLock(ctx, snap)
+}
+
+func (s *Server) publishSnapshotLockedNoLock(ctx context.Context, snap *workspace.Snapshot) {
 	s.mu.Lock()
 	s.snap = snap
+	s.indexPending = false
+	if s.snapCh != nil {
+		close(s.snapCh)
+	}
+	s.snapCh = make(chan struct{})
 	prev := s.published
 	s.mu.Unlock()
 
@@ -427,6 +488,7 @@ func (s *Server) DidOpen(ctx context.Context, params *protocol.DidOpenTextDocume
 	defer s.opMu.Unlock()
 	doc := params.TextDocument
 	s.logDebug("didOpen %s version=%d language=%s", doc.URI, doc.Version, doc.LanguageID)
+	s.flushPendingWatchedLocked(ctx)
 	s.wm.DidOpen(string(doc.URI), []byte(doc.Text), int(doc.Version), string(doc.LanguageID))
 	s.refreshLockedNoLock(ctx)
 	return nil
@@ -452,6 +514,7 @@ func (s *Server) DidChange(ctx context.Context, params *protocol.DidChangeTextDo
 		}
 		if text != nil {
 			s.logDebug("didChange %s version=%d", params.TextDocument.URI, params.TextDocument.Version)
+			s.flushPendingWatchedLocked(ctx)
 			s.wm.DidChange(string(params.TextDocument.URI), []byte(*text), int(params.TextDocument.Version))
 			s.refreshLockedNoLock(ctx)
 		}
@@ -463,6 +526,7 @@ func (s *Server) DidClose(ctx context.Context, params *protocol.DidCloseTextDocu
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	s.logDebug("didClose %s", params.TextDocument.URI)
+	s.flushPendingWatchedLocked(ctx)
 	s.wm.DidClose(string(params.TextDocument.URI))
 	s.refreshLockedNoLock(ctx)
 	return nil
@@ -473,9 +537,10 @@ func (s *Server) DidSave(_ context.Context, _ *protocol.DidSaveTextDocumentParam
 func (s *Server) DidChangeConfiguration(ctx context.Context, _ *protocol.DidChangeConfigurationParams) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
+	s.flushPendingWatchedLocked(ctx)
+	s.setSessionContext(ctx)
 	s.pullSettings(ctx)
-	s.refreshLockedNoLock(ctx)
-	s.registerConfigWatcher(ctx)
+	s.startBackgroundIndex(ctx, func(bgCtx context.Context) { s.registerConfigWatcher(bgCtx) })
 	return nil
 }
 
@@ -500,36 +565,34 @@ func (s *Server) DidChangeWorkspaceFolders(ctx context.Context, params *protocol
 		}
 		folders = append(folders, f)
 	}
+	s.flushPendingWatchedLocked(ctx)
 	s.wm.SetFolders(folders)
 	s.pullSettings(ctx)
-	s.refreshLockedNoLock(ctx)
-	s.registerConfigWatcher(ctx)
+	s.setSessionContext(ctx)
+	s.startBackgroundIndex(ctx, func(bgCtx context.Context) { s.registerConfigWatcher(bgCtx) })
 	return nil
 }
 
 func (s *Server) DidChangeWatchedFiles(ctx context.Context, params *protocol.DidChangeWatchedFilesParams) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-	configChanged := false
-	for _, ev := range params.Changes {
-		if strings.HasSuffix(strings.ToLower(string(ev.URI)), ".picolsp.json") {
-			configChanged = true
-		}
-	}
-	if configChanged {
-		s.pullSettings(ctx)
-	}
-	s.refreshLockedNoLock(ctx)
-	if configChanged {
-		s.registerConfigWatcher(ctx)
-	}
+	s.scheduleWatchedFiles(ctx, params.Changes)
 	return nil
 }
 
 func (s *Server) Shutdown(_ context.Context) error {
 	s.mu.Lock()
 	s.shutdownRequested = true
+	sessCancel := s.sessCancel
 	s.mu.Unlock()
+	if sessCancel != nil {
+		sessCancel()
+	}
+	s.cancelBackgroundIndex()
+	s.watchMu.Lock()
+	if s.watchTimer != nil {
+		s.watchTimer.Stop()
+		s.watchTimer = nil
+	}
+	s.watchMu.Unlock()
 	return nil
 }
 
@@ -547,14 +610,8 @@ func (s *Server) Exit(_ context.Context) error {
 	return nil
 }
 
-func (s *Server) currentSnapshot() *workspace.Snapshot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.snap
-}
-
-func (s *Server) CodeLens(_ context.Context, params *protocol.CodeLensParams) ([]protocol.CodeLens, error) {
-	snap := s.currentSnapshot()
+func (s *Server) CodeLens(ctx context.Context, params *protocol.CodeLensParams) ([]protocol.CodeLens, error) {
+	snap := s.currentSnapshot(ctx)
 	if snap == nil {
 		return nil, nil
 	}
@@ -600,8 +657,8 @@ func originTextFor(snap *workspace.Snapshot, unit *analysis.Unit, uri string) []
 	return nil
 }
 
-func (s *Server) Hover(_ context.Context, params *protocol.HoverParams) (*protocol.Hover, error) {
-	snap := s.currentSnapshot()
+func (s *Server) Hover(ctx context.Context, params *protocol.HoverParams) (*protocol.Hover, error) {
+	snap := s.currentSnapshot(ctx)
 	if snap == nil {
 		return nil, nil
 	}

@@ -1,6 +1,6 @@
 # Configuration Specification
 
-**Status:** Stable (Phase 2 implemented; Phase 4 activates `metaFiles` and type diagnostic severities)
+**Status:** Stable (Phase 2 implemented; Phase 4 activates `metaFiles`/type severities; Phase 5 activates folder-scoped standalone globs/excludes and watcher reload)
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [PHASE_2.md](PHASE_2.md),
 [PHASE_6.md](PHASE_6.md), [PHASE_7.md](PHASE_7.md)
@@ -50,8 +50,8 @@ workspace/LSP layers; later phases add keys alongside these.
 
 | Key | Type | Default | Status |
 |---|---|---|---|
-| `files.standaloneLuaGlobs` | string[] | `[]` | Active Phase 2 (validated globs) |
-| `workspace.exclude` | string[] | `[]` | Active Phase 2 (hidden dirs skipped by separate fixed rule; validated globs) |
+| `files.standaloneLuaGlobs` | string[] | `[]` | Active Phase 2/5 (validated globs; folder-scoped standalone `.lua` discovery excludes cart-included/meta/excluded/hidden files) |
+| `workspace.exclude` | string[] | `[]` | Active Phase 2/5 (hidden dirs skipped by separate fixed rule; validated globs per folder) |
 | `budget.warningThreshold` | integer 1–100 | `90` | Active Phase 2 |
 | `budget.warnings` | boolean | `true` | Active Phase 2 (`false` forces threshold diagnostics off even with severity overrides) |
 | `budget.codeLens` | boolean | `true` | Active Phase 2 (hides cart, standalone, and included-file budget lenses; hover stays available) |

@@ -31,6 +31,8 @@ type testClient struct {
 	unregCh    chan *protocol.UnregistrationParams
 	settings   []protocol.LSPAny
 	configReqs chan *protocol.ConfigurationParams
+	progressCh chan *protocol.ProgressParams
+	createdCh  chan *protocol.WorkDoneProgressCreateParams
 	seenURIs   map[string]bool
 }
 
@@ -42,6 +44,8 @@ func newTestClient() *testClient {
 		regCh:      make(chan *protocol.RegistrationParams, 8),
 		unregCh:    make(chan *protocol.UnregistrationParams, 8),
 		configReqs: make(chan *protocol.ConfigurationParams, 16),
+		progressCh: make(chan *protocol.ProgressParams, 4096),
+		createdCh:  make(chan *protocol.WorkDoneProgressCreateParams, 16),
 		seenURIs:   make(map[string]bool),
 	}
 }
@@ -71,6 +75,14 @@ func (c *testClient) UnregisterCapability(_ context.Context, p *protocol.Unregis
 }
 func (c *testClient) CodeLensRefresh(context.Context) error {
 	c.refreshCh <- struct{}{}
+	return nil
+}
+func (c *testClient) Progress(_ context.Context, p *protocol.ProgressParams) error {
+	c.progressCh <- p
+	return nil
+}
+func (c *testClient) WorkDoneProgressCreate(_ context.Context, p *protocol.WorkDoneProgressCreateParams) error {
+	c.createdCh <- p
 	return nil
 }
 func (c *testClient) Configuration(_ context.Context, p *protocol.ConfigurationParams) ([]protocol.LSPAny, error) {
@@ -269,10 +281,20 @@ func TestInitializeCapabilitiesAndConfigPull(t *testing.T) {
 		res.Capabilities.DocumentSymbolProvider != protocol.Boolean(true) {
 		t.Errorf("definition/documentSymbol capabilities = %v/%v", res.Capabilities.DefinitionProvider, res.Capabilities.DocumentSymbolProvider)
 	}
-	if res.Capabilities.ReferencesProvider != nil || res.Capabilities.DocumentFormattingProvider != nil ||
-		res.Capabilities.RenameProvider != nil || res.Capabilities.SemanticTokensProvider != nil ||
+	if res.Capabilities.ReferencesProvider != protocol.Boolean(true) ||
+		res.Capabilities.WorkspaceSymbolProvider != protocol.Boolean(true) {
+		t.Errorf("references/workspaceSymbol capabilities = %v/%v", res.Capabilities.ReferencesProvider, res.Capabilities.WorkspaceSymbolProvider)
+	}
+	if opts, ok := res.Capabilities.RenameProvider.(*protocol.RenameOptions); !ok || opts.PrepareProvider == nil || !*opts.PrepareProvider {
+		t.Errorf("renameProvider = %#v", res.Capabilities.RenameProvider)
+	}
+	if ws.FileOperations == nil || len(ws.FileOperations.WillRename.Filters) == 0 ||
+		len(ws.FileOperations.DidRename.Filters) == 0 || len(ws.FileOperations.DidDelete.Filters) == 0 {
+		t.Errorf("workspace fileOperations = %+v", ws.FileOperations)
+	}
+	if res.Capabilities.DocumentFormattingProvider != nil || res.Capabilities.SemanticTokensProvider != nil ||
 		res.Capabilities.InlayHintProvider != nil || res.Capabilities.FoldingRangeProvider != nil ||
-		res.Capabilities.CodeActionProvider != nil || res.Capabilities.WorkspaceSymbolProvider != nil {
+		res.Capabilities.CodeActionProvider != nil {
 		t.Errorf("unexpected later-phase feature capabilities: %+v", res.Capabilities)
 	}
 	// Configuration request was issued with folder scope + section.

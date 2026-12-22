@@ -1,0 +1,17 @@
+[
+  {
+    "file": "a.p8",
+    "start": 70,
+    "end": 76
+  },
+  {
+    "file": "b.p8",
+    "start": 73,
+    "end": 79
+  },
+  {
+    "file": "meta.lua",
+    "start": 19,
+    "end": 25
+  }
+]

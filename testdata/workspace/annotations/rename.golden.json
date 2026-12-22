@@ -1,0 +1,25 @@
+{
+  "edits": {
+    "a.p8": [
+      {
+        "start": 70,
+        "end": 76,
+        "text": "Hero"
+      }
+    ],
+    "b.p8": [
+      {
+        "start": 73,
+        "end": 79,
+        "text": "Hero"
+      }
+    ],
+    "meta.lua": [
+      {
+        "start": 19,
+        "end": 25,
+        "text": "Hero"
+      }
+    ]
+  }
+}

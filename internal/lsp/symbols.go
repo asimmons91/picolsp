@@ -48,9 +48,9 @@ func (s *Server) codecForURI(snap *workspace.Snapshot, docURI string, units []*a
 	return NewPositionCodec(nil, s.encoding)
 }
 
-func (s *Server) Completion(_ context.Context, params *protocol.CompletionParams) (protocol.CompletionResult, error) {
+func (s *Server) Completion(ctx context.Context, params *protocol.CompletionParams) (protocol.CompletionResult, error) {
 	empty := &protocol.CompletionList{IsIncomplete: false, Items: []protocol.CompletionItem{}}
-	snap := s.currentSnapshot()
+	snap := s.currentSnapshot(ctx)
 	if snap == nil {
 		return empty, nil
 	}
@@ -170,8 +170,8 @@ func completionItemKind(kind string) protocol.CompletionItemKind {
 	}
 }
 
-func (s *Server) SignatureHelp(_ context.Context, params *protocol.SignatureHelpParams) (*protocol.SignatureHelp, error) {
-	snap := s.currentSnapshot()
+func (s *Server) SignatureHelp(ctx context.Context, params *protocol.SignatureHelpParams) (*protocol.SignatureHelp, error) {
+	snap := s.currentSnapshot(ctx)
 	if snap == nil {
 		return nil, nil
 	}
@@ -217,8 +217,8 @@ func (s *Server) SignatureHelp(_ context.Context, params *protocol.SignatureHelp
 	return nil, nil
 }
 
-func (s *Server) Definition(_ context.Context, params *protocol.DefinitionParams) (protocol.DefinitionResult, error) {
-	snap := s.currentSnapshot()
+func (s *Server) Definition(ctx context.Context, params *protocol.DefinitionParams) (protocol.DefinitionResult, error) {
+	snap := s.currentSnapshot(ctx)
 	if snap == nil {
 		return nil, nil
 	}
@@ -277,8 +277,8 @@ func (s *Server) Definition(_ context.Context, params *protocol.DefinitionParams
 	return out, nil
 }
 
-func (s *Server) DocumentSymbol(_ context.Context, params *protocol.DocumentSymbolParams) (protocol.DocumentSymbolResult, error) {
-	snap := s.currentSnapshot()
+func (s *Server) DocumentSymbol(ctx context.Context, params *protocol.DocumentSymbolParams) (protocol.DocumentSymbolResult, error) {
+	snap := s.currentSnapshot(ctx)
 	if snap == nil {
 		return nil, nil
 	}

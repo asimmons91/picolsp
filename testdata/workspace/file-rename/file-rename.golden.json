@@ -1,0 +1,16 @@
+{
+  "edits": {
+    "main.p8": [
+      {
+        "start": 94,
+        "end": 101,
+        "text": "other.p8"
+      },
+      {
+        "start": 74,
+        "end": 81,
+        "text": "sub/newlib.lua"
+      }
+    ]
+  }
+}

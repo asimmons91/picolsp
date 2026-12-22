@@ -1,0 +1,3 @@
+{
+  "refusal": "cannot rename 'shared': it resolves differently across including carts: a.p8, b.p8"
+}
