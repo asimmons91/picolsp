@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/parser"
@@ -63,7 +64,7 @@ func (u *Unit) hintOriginForFlatStart(uri string, flatStart int) (int, bool) {
 		return 0, false
 	}
 	seg := u.Assembled.Map.SegmentAt(flatStart)
-	if seg == nil || seg.Kind == "Synthetic" || seg.OriginURI != uri {
+	if seg == nil || seg.Kind == assembly.SegmentSynthetic || seg.OriginURI != uri {
 		return 0, false
 	}
 	if flatStart < seg.FlatStart || flatStart > seg.FlatEnd {
@@ -170,7 +171,11 @@ func (u *Unit) collectTypeHints(uri string, cfg config.InlayHintsConfig, errSpan
 						if idx >= 0 {
 							tok := u.Tree.Tokens[idx]
 							// Only first/declaration assignments get type hints.
-							if ref := u.Symbols.refAt(tok.Span.Start); ref != nil && ref.Binding != nil {
+							var ref *Ref
+							if u.Symbols != nil {
+								ref = u.Symbols.refAt(tok.Span.Start)
+							}
+							if ref != nil && ref.Binding != nil {
 								bind := ref.Binding
 								if bind.IsGlobal && bind.NameSpan == tok.Span {
 									typ := u.TypeInfo.BindingType(tok.Span.Start)

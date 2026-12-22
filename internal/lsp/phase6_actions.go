@@ -285,36 +285,52 @@ func damerauLevenshtein(a, b string) int {
 	ar := []rune(a)
 	br := []rune(b)
 	la, lb := len(ar), len(br)
-	dp := make([][]int, la+1)
-	for i := range dp {
-		dp[i] = make([]int, lb+1)
-		dp[i][0] = i
+	if la == 0 {
+		return lb
+	}
+	if lb == 0 {
+		return la
+	}
+	const inf = 1 << 30
+	d := make([][]int, la+2)
+	for i := range d {
+		d[i] = make([]int, lb+2)
+	}
+	d[0][0] = inf
+	for i := 0; i <= la; i++ {
+		d[i+1][0] = inf
+		d[i+1][1] = i
 	}
 	for j := 0; j <= lb; j++ {
-		dp[0][j] = j
+		d[0][j+1] = inf
+		d[1][j+1] = j
 	}
+	last := make(map[rune]int, la)
 	for i := 1; i <= la; i++ {
+		db := 0
 		for j := 1; j <= lb; j++ {
+			i1 := last[br[j-1]]
+			j1 := db
 			cost := 1
 			if ar[i-1] == br[j-1] {
 				cost = 0
+				db = j
 			}
-			min := dp[i-1][j] + 1
-			if v := dp[i][j-1] + 1; v < min {
+			min := d[i][j] + cost
+			if v := d[i+1][j] + 1; v < min {
 				min = v
 			}
-			if v := dp[i-1][j-1] + cost; v < min {
+			if v := d[i][j+1] + 1; v < min {
 				min = v
 			}
-			if i > 1 && j > 1 && ar[i-1] == br[j-2] && ar[i-2] == br[j-1] {
-				if v := dp[i-2][j-2] + 1; v < min {
-					min = v
-				}
+			if v := d[i1][j1] + (i - i1 - 1) + 1 + (j - j1 - 1); v < min {
+				min = v
 			}
-			dp[i][j] = min
+			d[i+1][j+1] = min
 		}
+		last[ar[i-1]] = i
 	}
-	return dp[la][lb]
+	return d[la+1][lb+1]
 }
 
 func receiverTypeForDiagnostic(u *analysis.Unit, docURI string, diagSpan source.Span) *types.Type {

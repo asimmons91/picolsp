@@ -416,7 +416,7 @@ func (l *Layer) parseInlayHints(m map[string]any) {
 		case "types":
 			b, ok := v.(bool)
 			if !ok {
-				l.warn("unknown configuration key %q: expected boolean", "inlayHints.types")
+				l.warn("invalid configuration value for inlayHints.types: expected boolean")
 				continue
 			}
 			il.Types = &b
@@ -424,7 +424,7 @@ func (l *Layer) parseInlayHints(m map[string]any) {
 		case "parameterNames":
 			b, ok := v.(bool)
 			if !ok {
-				l.warn("unknown configuration key %q: expected boolean", "inlayHints.parameterNames")
+				l.warn("invalid configuration value for inlayHints.parameterNames: expected boolean")
 				continue
 			}
 			il.ParameterNames = &b

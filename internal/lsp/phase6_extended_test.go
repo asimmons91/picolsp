@@ -725,6 +725,9 @@ func TestTypoSimilarityThresholdsAndNormalization(t *testing.T) {
 	if got := damerauLevenshtein("prnit", "print"); got != 1 {
 		t.Errorf("damerauLevenshtein transposition = %d", got)
 	}
+	if got := damerauLevenshtein("ca", "abc"); got != 2 {
+		t.Errorf("damerauLevenshtein unrestricted transposition = %d, want 2", got)
+	}
 	if got, _, ok := identifierTokenForDiagnostic([]byte(`c["manaa"]`), source.Span{Start: 2, End: 9}); !ok || got != "manaa" {
 		t.Errorf("quoted identifier extraction = %q, %v", got, ok)
 	}
