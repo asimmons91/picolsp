@@ -841,6 +841,21 @@ f(1, "x")
 	if got := paramHintLabels(vu, vuri); !reflect.DeepEqual(got, []string{"x:"}) {
 		t.Fatalf("typed vararg overload hints = %v, want [x:]", got)
 	}
+	innerOverloadCode := `---@overload fun(s: string): number
+local function g(x) return 1, 2 end
+---@overload fun(a: number)
+---@overload fun(b: number, c: number)
+---@param x number
+---@param y string
+local function f(x, y) end
+f(g"hi")
+`
+	io, iuri := analyzeLua(t, innerOverloadCode)
+	for _, label := range paramHintLabels(io, iuri) {
+		if label == "a:" {
+			t.Fatalf("ambiguous inner overload produced wrong outer hint %q", label)
+		}
+	}
 
 	// Directives in unselected tabs of an included .p8 are not classified.
 	dir := t.TempDir()

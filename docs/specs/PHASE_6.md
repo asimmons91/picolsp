@@ -439,14 +439,15 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
     recognized `#include` directive, and skips indentation changes that would
     turn a code line into a cart section delimiter or loader-recognized `-->8`
     marker under NUL truncation/bare-CR normalization, rechecking normalized
-    directives/tabs after edits; unterminated token text (including trailing
-    spaces) is preserved. Quick fixes treat multi-line
+    directives/tabs after edits (including range-filtered edits); unterminated
+    token text (including trailing spaces) is preserved. Quick fixes treat multi-line
     token lines, directives, markers, and non-code lines as immutable;
     hypothetical budget projections reassemble from snapshot bytes only (no
     disk fallback) with platform case-folded snapshot lookup; colon inlay
     parameter hints always skip the receiver parameter, overload applicability
-    uses expanded table/string-call and vararg result tails, and alias/optional
-    arity matches the checker; leading BOMs are ignored during analysis and
+    uses expanded table/string-call and vararg result tails (ambiguous inner
+    call expansion is treated as an unknown tail), and alias/optional arity
+    matches the checker; leading BOMs are ignored during analysis and
     assembly directive scanning while preserving offsets; semantic/folding
     source-map mapping allows only a
     dropped-CR origin gap, not NUL/section gaps, and directive tokens only map

@@ -486,6 +486,29 @@ func TestFormatDirectiveBOMUnterminatedAndCartSafety(t *testing.T) {
 		!strings.Contains(got, "\r  -->8\r") {
 		t.Fatalf("stale loader marker safeguard failed: %q", got)
 	}
+
+	rangeDirective := "local x = y +\r \r#include   .. lib\n"
+	res, err = FormatRange([]byte(rangeDirective), false, Options{TabSize: 2, InsertSpaces: true}, 1, 1)
+	if err != nil {
+		t.Fatalf("range loader directive format: %v", err)
+	}
+	got = applyEdits(rangeDirective, res.Edits)
+	if len(NewLayout([]byte(got), false).Code.Directives) != 0 {
+		t.Fatalf("range formatting created a directive: %q", got)
+	}
+	if len(res.Edits) != 0 {
+		t.Fatalf("unsafe range edit should be dropped: %+v", res.Edits)
+	}
+
+	rangeCart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na\r \r-->8\rb\nc\n"
+	res, err = FormatRange([]byte(rangeCart), true, Options{TabSize: 2, InsertSpaces: true}, 1, 1)
+	if err != nil {
+		t.Fatalf("range loader cart format: %v", err)
+	}
+	got = applyEdits(rangeCart, res.Edits)
+	if len(NewLayout([]byte(got), true).Cart.Tabs) != 1 {
+		t.Fatalf("range formatting changed cart tabs: %q", got)
+	}
 }
 
 func TestFormatLongTokensAreByteUntouched(t *testing.T) {

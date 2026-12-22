@@ -893,7 +893,6 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 			}
 		}
 	}
-	stabilizeFormatOutputs(layout, cv, loaderView, outputs)
 	return outputs, nil
 }
 
@@ -1005,6 +1004,7 @@ func FormatDocument(text []byte, isCart bool, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	stabilizeFormatOutputs(layout, layout.Code, buildLoaderLineView(layout.Code), outputs)
 	edits, newText, err := applyLineEdits(layout, outputs, -1, -1)
 	if err != nil {
 		return nil, err
@@ -1027,7 +1027,14 @@ func FormatRange(text []byte, isCart bool, opts Options, startLine, endLine int)
 	if err != nil {
 		return nil, err
 	}
-	edits, newText, err := applyLineEdits(layout, outputs, startLine, endLine)
+	filtered := make(map[int]string, len(outputs))
+	for line, content := range outputs {
+		if line >= startLine && line <= endLine {
+			filtered[line] = content
+		}
+	}
+	stabilizeFormatOutputs(layout, layout.Code, buildLoaderLineView(layout.Code), filtered)
+	edits, newText, err := applyLineEdits(layout, filtered, startLine, endLine)
 	if err != nil {
 		return nil, err
 	}

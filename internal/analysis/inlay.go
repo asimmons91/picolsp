@@ -476,20 +476,26 @@ func (u *Unit) expandedCallArgTypes(args []*parser.Node) ([]*types.Type, bool) {
 				continue
 			}
 			if arg.Kind == parser.NodeCallExpr || arg.Kind == parser.NodeMethodCallExpr {
-				if sig := u.innerCallSignature(arg); sig != nil && !sig.ReturnsPending {
-					if sig.VarargReturns {
-						if len(sig.Returns) > 0 {
-							out = append(out, sig.Returns...)
-						} else {
-							out = append(out, u.TypeInfo.ExprType(arg))
-						}
-						unknownTail = true
-						continue
-					}
-					if len(sig.Returns) != 1 {
+				sig := u.innerCallSignature(arg)
+				if sig == nil || sig.ReturnsPending {
+					// Unknown or overload-ambiguous inner call arity: do not
+					// assume a single return value when selecting outer overloads.
+					unknownTail = true
+					out = append(out, u.TypeInfo.ExprType(arg))
+					continue
+				}
+				if sig.VarargReturns {
+					if len(sig.Returns) > 0 {
 						out = append(out, sig.Returns...)
-						continue
+					} else {
+						out = append(out, u.TypeInfo.ExprType(arg))
 					}
+					unknownTail = true
+					continue
+				}
+				if len(sig.Returns) != 1 {
+					out = append(out, sig.Returns...)
+					continue
 				}
 			}
 		}
