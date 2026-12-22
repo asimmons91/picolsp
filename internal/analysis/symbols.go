@@ -268,6 +268,7 @@ type Ref struct {
 	Binding  *Binding
 	Builtin  *catalog.Entry
 	InDoc    bool
+	Write    bool
 	Decls    []SourceLocation // meta/type declaration targets when no Binding
 }
 
@@ -383,6 +384,7 @@ type pendingRef struct {
 	binding  *Binding
 	builtin  *catalog.Entry
 	inDoc    bool
+	write    bool
 }
 
 type builder struct {

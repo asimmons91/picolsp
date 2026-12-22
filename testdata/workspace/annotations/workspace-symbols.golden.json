@@ -1,0 +1,13 @@
+{
+  "query": "north",
+  "symbols": [
+    {
+      "name": "north",
+      "file": "meta.lua",
+      "start": 75,
+      "end": 80,
+      "kind": "enum-member",
+      "container": "meta.lua"
+    }
+  ]
+}

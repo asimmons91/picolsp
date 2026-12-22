@@ -205,6 +205,8 @@ type EnumAnnotation struct {
 // GenericParam is one type parameter declared by @generic.
 type GenericParam struct {
 	Name            string
+	NameStart       int // offset within the tag args payload
+	NameEnd         int
 	Constraint      *TypeExpr
 	ConstraintText  string
 	ConstraintStart int // offset within the tag args payload
@@ -394,7 +396,11 @@ func ParseClassTag(tag DocTag) (ClassAnnotation, error) {
 							return ClassAnnotation{}, fmt.Errorf("@class %s: invalid generic parameter name %q", name, gpName)
 						}
 						generics = append(generics, gpName)
-						genericDefs = append(genericDefs, GenericParam{Name: gpName, Constraint: constraint, ConstraintText: constraintText(constraint), ConstraintStart: constraintStart})
+						nameStart := partOffset + lead + strings.Index(gp, gpName)
+						genericDefs = append(genericDefs, GenericParam{
+							Name: gpName, NameStart: nameStart, NameEnd: nameStart + len(gpName),
+							Constraint: constraint, ConstraintText: constraintText(constraint), ConstraintStart: constraintStart,
+						})
 					}
 					j++
 					closed = true
@@ -725,6 +731,8 @@ func ParseGenericTag(tag DocTag) ([]GenericParam, error) {
 		if !isGenericParamName(gp.Name) {
 			return fmt.Errorf("@generic: invalid type parameter name %q", gp.Name)
 		}
+		gp.NameStart = partStart + lead + strings.Index(part, gp.Name)
+		gp.NameEnd = gp.NameStart + len(gp.Name)
 		out = append(out, gp)
 		return nil
 	}

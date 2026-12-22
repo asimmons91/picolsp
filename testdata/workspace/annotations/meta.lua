@@ -1,0 +1,6 @@
+---@meta
+---@class Player
+---@field hp number
+---@enum Direction
+---@field north number
+---@field south number

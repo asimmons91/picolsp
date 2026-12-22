@@ -817,8 +817,9 @@ powering type-aware completion/hover/signature help and user meta definitions.
 
 ## Phase 5 — Workspace intelligence and refactoring
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-spec details, tests, and benchmarks pending.
+**Status:** Implemented — workspace index, references, rename, workspace
+symbols, file operations, multi-root/standalone globs, watchers, caching, and
+benchmarks (see [PHASE_5.md](specs/PHASE_5.md) §10).
 
 **Goal:** Cross-cart workspace awareness, safe refactoring, and multi-root
 support.
@@ -951,20 +952,15 @@ support.
   disk caches deferred until benchmarks justify them.
 
 ### Remaining open items
-- Spec-level details to finalize: exact `WorkspaceSymbol` result cap and
-  ranking weights, `prepareRename`/rename refusal wording, file-operation edit
-  behavior for `#include` paths (spelling/quoting/separator preservation,
-  conflict rules), and class/alias annotation rename edge cases.
-- Probe/fixture results needed where PICO-8 semantics touch refactoring
-  (identifier case rules and valid identifier characters for new names,
-  include-line path forms for file rename edits).
-- Concrete test fixtures and benchmarks: multi-cart shared-include rename
-  conflict scenarios, workspace symbol datasets, watcher/file-lifecycle
-  integration tests, large-workspace/index-memory benchmarks, and progress/
-  cancellation tests.
-- Implementation details settled during the phase: snapshot/index data
-  structures and cache eviction policy, debounce/coalescing thresholds, and
-  behavior when watcher or file-operation capabilities are missing.
+- Resolved during Phase 5 implementation (see
+  [PHASE_5.md](specs/PHASE_5.md) §10 and
+  [workspace.md](specs/workspace.md)): workspace-symbol cap/ranking,
+  fixed refusal wording, include-path rewrite preservation/conflicts,
+  annotation/class/alias/generic rename edges, verified `ID-*`/`INC-*` probe
+  results, `testdata/workspace/` golden fixtures, watcher/file-lifecycle and
+  progress/cancellation integration tests, cache eviction/content hashes,
+  150 ms debounce, one shared `picolsp/index` progress token, and
+  `BenchmarkPhase5*` baselines.
 
 ---
 

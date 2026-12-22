@@ -1,6 +1,6 @@
 # Phase 5 — Workspace Intelligence and Refactoring
 
-**Status:** Draft (probe-gated rules marked with quirk IDs)
+**Status:** Stable (Phase 5 implemented; probes ID-*/INC-* verified; see §10)
 **Phase:** 5
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -124,10 +124,10 @@ rebuildable from unit outputs.
   after folder/config changes. Open-document analysis stays prioritized over
   background warm-up.
 - When the client supports `window.workDoneProgress`, report indexing with a
-  `$/progress` workDoneProgress token (begin/report/end; token
-  `picolsp/index/<folder-uri-hash>` or one shared token; report processed/
-  total units). Without support, index silently. Indexing is cancellable and
-  restarts on newer snapshots; requests needing not-yet-indexed units
+  `$/progress` workDoneProgress token (begin/report/end; one shared token
+  `picolsp/index`; report processed/total units). Without support, index
+  silently. Indexing is cancellable and restarts on newer snapshots; requests
+  needing not-yet-indexed units
   (`workspace/symbol`, `references`, `rename`, file operations) await the
   current index build or analyze required units on demand, honoring request
   cancellation.
@@ -294,10 +294,10 @@ rebuildable from unit outputs.
 - Capability `workspaceSymbolProvider: true`; request `workspace/symbol`
   returns `WorkspaceSymbol[]` sorted/deduped.
 - **Included symbols:** user-defined globals/functions, table/class members
-  and methods, and LuaCATS `@class`/`@alias`/`@enum` declarations (and enum
-  members? include enum member constants as EnumMember when statically
-  declared) from indexed carts, configured standalone `.lua` units, shared
-  includes, and configured user meta files. Excluded: locals/params/generic
+  and methods, LuaCATS `@class`/`@alias`/`@enum` declarations, and statically
+  declared enum member constants as `EnumMember` from indexed carts,
+  configured standalone `.lua` units, shared includes, and configured user
+  meta files. Excluded: locals/params/generic
   parameters, catalog built-ins, anonymous/dynamic symbols, non-code content.
   Shared files/symbols appear once per physical definition (deduped across
   parent carts); overloaded functions appear once.
@@ -379,3 +379,33 @@ rebuildable from unit outputs.
 - Persistent on-disk indexes/caches; cross-cart symbol relationships without
   `#include`; dynamic-key/string-eval field references; rename of built-in
   API symbols or catalog aliases/classes.
+
+## 10. Implementation notes
+
+- Implemented packages: `internal/index` (occurrence tables, references,
+  rename occurrence collection, workspace symbols, meta-file scanning),
+  `internal/refactor` (pure rename/prepareRename validation/conflict engine
+  and `#include` rewrite planner across carts/standalone roots),
+  `internal/workspace` (standalone-glob discovery, content/config/meta-hash
+  unit cache with eviction, snapshot index build, cancellable/progress
+  snapshot builds), and `internal/lsp` (references, prepareRename, rename,
+  workspace symbols, file operations, debounced folder watchers, background
+  indexing with one shared `picolsp/index` progress token).
+- Resolved open decisions: one shared indexing progress token; enum member
+  constants included as `EnumMember`; fixed refusal message strings locked in
+  `workspace.md` and tests.
+- Fixtures: `testdata/workspace/{shared-include,shared-conflict,annotations,
+  multi-root,file-rename}/` with `references.golden.json`,
+  `rename.golden.json`, `workspace-symbols.golden.json`, and
+  `file-rename.golden.json` checked by fixture tests.
+- Verification: unit tests in `internal/index`, `internal/refactor`,
+  `internal/workspace`; LSP integration tests for capabilities, progress
+  begin/report/end, references/rename/refusals, workspace symbols, watcher
+  registration/events/lifecycle, file operations, and fake-clock debounce.
+- Benchmarks (`BenchmarkPhase5*` in `internal/refactor`): synthetic workspace
+  with 60 carts, 5 shared include libraries, and 80 locals per cart. Local
+  linux/amd64 spot baseline (Go 1.27.5, AMD Ryzen 7 7840U, `-benchtime=2x`):
+  snapshot/index build ~77 ms and ~166 MB allocated/op; shared-symbol
+  references ~0.48 ms, rename plan ~0.49 ms, workspace-symbol query ~35 µs,
+  single-cart overlay edit snapshot ~80 ms (dominated by snapshot index
+  rebuild). Baseline recorded for Phase 8 gating revisits.

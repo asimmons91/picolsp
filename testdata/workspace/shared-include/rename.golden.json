@@ -1,0 +1,30 @@
+{
+  "edits": {
+    "a.p8": [
+      {
+        "start": 88,
+        "end": 94,
+        "text": "renamed"
+      }
+    ],
+    "b.p8": [
+      {
+        "start": 84,
+        "end": 90,
+        "text": "renamed"
+      }
+    ],
+    "lib.lua": [
+      {
+        "start": 34,
+        "end": 40,
+        "text": "renamed"
+      },
+      {
+        "start": 0,
+        "end": 6,
+        "text": "renamed"
+      }
+    ]
+  }
+}

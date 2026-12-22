@@ -419,6 +419,7 @@ func (b *builder) processDocBlock(doc *luacats.DocBlock) {
 	if doc == nil {
 		return
 	}
+	generics := b.addDocGenerics(doc)
 	for _, tag := range doc.Tags {
 		switch tag.Name {
 		case "class", "alias", "enum":
@@ -440,49 +441,49 @@ func (b *builder) processDocBlock(doc *luacats.DocBlock) {
 				}
 				for _, gp := range ann.GenericDefs {
 					if gp.Constraint != nil && gp.ConstraintStart > 0 {
-						b.addDocTypeRefs(tag, gp.Constraint, gp.ConstraintStart)
+						b.addDocTypeRefs(tag, gp.Constraint, gp.ConstraintStart, generics)
 					}
 				}
 			}
 		case "alias":
 			if ann, err := luacats.ParseAliasTag(tag); err == nil && ann.Type != nil {
 				restStart := locateAfterFirstToken(tag.Args)
-				b.addDocTypeRefs(tag, ann.Type, restStart)
+				b.addDocTypeRefs(tag, ann.Type, restStart, generics)
 			}
 		case "param":
 			if ann, err := luacats.ParseParamTag(tag); err == nil && ann.Type != nil {
-				b.addDocTypeRefs(tag, ann.Type, locateParamRestStart(tag.Args))
+				b.addDocTypeRefs(tag, ann.Type, locateParamRestStart(tag.Args), generics)
 			}
 		case "return":
 			if ann, err := luacats.ParseReturnTag(tag); err == nil && ann.Type != nil {
-				b.addDocTypeRefs(tag, ann.Type, locateReturnRestStart(tag.Args))
+				b.addDocTypeRefs(tag, ann.Type, locateReturnRestStart(tag.Args), generics)
 			}
 		case "field":
 			if ann, err := luacats.ParseFieldTag(tag); err == nil {
 				if ann.Indexer && ann.Key != nil {
 					if idx, ok := locateFieldKeyStart(tag.Args); ok {
-						b.addDocTypeRefs(tag, ann.Key, idx)
+						b.addDocTypeRefs(tag, ann.Key, idx, generics)
 					}
 				}
 				if ann.Type != nil {
-					b.addDocTypeRefs(tag, ann.Type, locateFieldRestStart(tag.Args))
+					b.addDocTypeRefs(tag, ann.Type, locateFieldRestStart(tag.Args), generics)
 				}
 			}
 		case "type":
 			if expr, err := luacats.ParseTypeTag(tag); err == nil {
-				b.addDocTypeRefs(tag, expr, 0)
+				b.addDocTypeRefs(tag, expr, 0, generics)
 			}
 		case "overload":
 			if expr, err := luacats.ParseOverloadTag(tag); err == nil {
-				b.addDocTypeRefs(tag, expr, 0)
+				b.addDocTypeRefs(tag, expr, 0, generics)
 			}
 		case "cast":
 			if ann, err := luacats.ParseCastTag(tag); err == nil && ann.Type != nil {
-				b.addDocTypeRefs(tag, ann.Type, locateAfterFirstToken(tag.Args))
+				b.addDocTypeRefs(tag, ann.Type, locateAfterFirstToken(tag.Args), generics)
 			}
 		case "enum":
 			if ann, err := luacats.ParseEnumTag(tag); err == nil && ann.ValueType != nil {
-				b.addDocTypeRefs(tag, ann.ValueType, locateAfterFirstToken(tag.Args))
+				b.addDocTypeRefs(tag, ann.ValueType, locateAfterFirstToken(tag.Args), generics)
 			}
 		case "generic":
 			if gps, err := luacats.ParseGenericTag(tag); err == nil {
@@ -491,16 +492,79 @@ func (b *builder) processDocBlock(doc *luacats.DocBlock) {
 						continue
 					}
 					if gp.ConstraintStart > 0 {
-						b.addDocTypeRefs(tag, gp.Constraint, gp.ConstraintStart)
+						b.addDocTypeRefs(tag, gp.Constraint, gp.ConstraintStart, generics)
 					}
 				}
 			}
 		case "vararg":
 			if ann, err := luacats.ParseVarargTag(tag); err == nil && ann.Type != nil {
-				b.addDocTypeRefs(tag, ann.Type, 0)
+				b.addDocTypeRefs(tag, ann.Type, 0, generics)
 			}
 		}
 	}
+}
+
+func (b *builder) addDocGenerics(doc *luacats.DocBlock) map[string]*Binding {
+	if doc == nil {
+		return nil
+	}
+	var generics map[string]*Binding
+	var scope *Scope
+	add := func(tag luacats.DocTag, gp luacats.GenericParam) {
+		if gp.Name == "" {
+			return
+		}
+		if _, exists := generics[gp.Name]; exists {
+			return
+		}
+		span := genericParamSpan(tag, gp)
+		if span.Start == span.End {
+			return
+		}
+		if generics == nil {
+			generics = map[string]*Binding{}
+			scope = b.addScope(b.idx.RootScope, doc.Span)
+		}
+		bind := b.newBinding(scope, BindAnnotationParam, gp.Name, span, source.Span{Start: tag.Offset, End: tag.LineEnd})
+		bind.IsLocal = true
+		bind.VisibleFrom = -1
+		bind.QualifiedName = gp.Name
+		b.pending = append(b.pending, pendingRef{
+			kind: pDirect, flatSpan: span, name: gp.Name, binding: bind, inDoc: true,
+		})
+		generics[gp.Name] = bind
+	}
+	for _, tag := range doc.Tags {
+		switch tag.Name {
+		case "class":
+			if ann, err := luacats.ParseClassTag(tag); err == nil {
+				for _, gp := range ann.GenericDefs {
+					add(tag, gp)
+				}
+			}
+		case "generic":
+			if gps, err := luacats.ParseGenericTag(tag); err == nil {
+				for _, gp := range gps {
+					add(tag, gp)
+				}
+			}
+		}
+	}
+	return generics
+}
+
+func genericParamSpan(tag luacats.DocTag, gp luacats.GenericParam) source.Span {
+	start := gp.NameStart
+	end := gp.NameEnd
+	if start <= 0 || end <= start {
+		if idx := strings.Index(tag.Args, gp.Name); idx >= 0 {
+			start = idx
+			end = idx + len(gp.Name)
+		} else {
+			return source.Span{}
+		}
+	}
+	return source.Span{Start: tag.ArgsOffset + start, End: tag.ArgsOffset + end}
 }
 
 func fieldTagsForTypeTag(doc *luacats.DocBlock, target luacats.DocTag) []luacats.DocTag {
@@ -647,13 +711,19 @@ func (b *builder) processTypeDeclaration(doc *luacats.DocBlock, tag luacats.DocT
 	}
 }
 
-func (b *builder) addDocTypeRefs(tag luacats.DocTag, expr *luacats.TypeExpr, restStart int) {
+func (b *builder) addDocTypeRefs(tag luacats.DocTag, expr *luacats.TypeExpr, restStart int, generics map[string]*Binding) {
 	for _, ref := range luacats.NamedTypeRefs(expr) {
 		if luacats.IsPrimitiveType(ref.Name) {
 			continue
 		}
 		start := tag.ArgsOffset + restStart + ref.Start
 		end := tag.ArgsOffset + restStart + ref.End
+		if bind := generics[ref.Name]; bind != nil {
+			b.pending = append(b.pending, pendingRef{
+				kind: pDirect, flatSpan: source.Span{Start: start, End: end}, name: ref.Name, binding: bind, inDoc: true,
+			})
+			continue
+		}
 		b.pending = append(b.pending, pendingRef{
 			kind: pType, flatSpan: source.Span{Start: start, End: end}, name: ref.Name, inDoc: true,
 		})
@@ -1777,7 +1847,7 @@ func (b *builder) assignTarget(target *parser.Node, stmt *parser.Node, scope *Sc
 				b.addExtraOutline(bind, &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true})
 			}
 		}
-		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: bind})
+		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: bind, write: true})
 		if bind.Doc == nil {
 			b.applyDoc(bind, doc)
 		}
@@ -1937,7 +2007,7 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 	if base.NameSpan.Start == base.NameSpan.End {
 		base.NameSpan = baseTok.Span
 	}
-	b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: baseTok.Span, name: baseTok.Text, binding: base})
+	b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: baseTok.Span, name: baseTok.Text, binding: base, write: true})
 	owner := base
 	var final *Binding
 	dynamic := false
@@ -1972,7 +2042,7 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 			b.memberSetFor(member)
 		}
 		if seg.span.Start != seg.span.End {
-			b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: seg.span, name: seg.name, binding: member})
+			b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: seg.span, name: seg.name, binding: member, write: true})
 		}
 		if segDoc != nil {
 			b.applyDoc(member, segDoc)
@@ -2456,7 +2526,7 @@ func (b *builder) resolvePending() {
 		switch pr.kind {
 		case pDirect:
 			b.idx.Refs = append(b.idx.Refs, Ref{
-				FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefName, Binding: pr.binding, Builtin: pr.builtin, InDoc: pr.inDoc,
+				FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefName, Binding: pr.binding, Builtin: pr.builtin, InDoc: pr.inDoc, Write: pr.write,
 			})
 		case pName:
 			bind := b.resolveLocal(pr.scope, pr.name, pr.atOffset)

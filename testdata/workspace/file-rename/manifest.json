@@ -1,0 +1,6 @@
+{
+  "renames": [
+    {"oldFile": "lib.lua", "newFile": "sub/newlib.lua"},
+    {"oldFile": "tabs.p8", "newFile": "other.p8"}
+  ]
+}
