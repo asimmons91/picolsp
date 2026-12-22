@@ -314,22 +314,7 @@ func (u *Unit) paramHintApplicable(sig *types.Signature, argTypes []*types.Type,
 	return true
 }
 
-func signatureHasOpenParams(sig *types.Signature) bool {
-	if sig == nil {
-		return true
-	}
-	for _, p := range sig.Params {
-		if p.Vararg {
-			continue
-		}
-		if p.Type == nil || p.Type.IsAnyLike() || p.Type.ContainsAnyLike() || p.Type.Dynamic {
-			return true
-		}
-	}
-	return false
-}
-
-func (u *Unit) selectParamSignature(calleeType *types.Type, resolved *types.Signature, argTypes []*types.Type, colon, unknownTail bool) *types.Signature {
+func (u *Unit) selectParamSignature(calleeType *types.Type, argTypes []*types.Type, colon, unknownTail bool) *types.Signature {
 	if calleeType == nil || calleeType.IsAnyLike() || calleeType.Dynamic {
 		return nil
 	}
@@ -352,13 +337,6 @@ func (u *Unit) selectParamSignature(calleeType *types.Type, resolved *types.Sign
 	if count == 1 {
 		return match
 	}
-	if count > 1 && resolved != nil && !signatureHasOpenParams(resolved) {
-		for _, candidate := range sigs {
-			if candidate == resolved && u.paramHintApplicable(candidate, argTypes, colon, unknownTail) {
-				return resolved
-			}
-		}
-	}
 	return nil
 }
 
@@ -366,7 +344,7 @@ func (u *Unit) chooseParamSignature(calleeType *types.Type, sig *types.Signature
 	if sig == nil {
 		return nil
 	}
-	return u.selectParamSignature(calleeType, sig, argTypes, colon, unknownTail)
+	return u.selectParamSignature(calleeType, argTypes, colon, unknownTail)
 }
 
 func expandSemanticAlias(t *types.Type) *types.Type {
@@ -475,7 +453,7 @@ func (u *Unit) innerCallSignature(n *parser.Node) *types.Signature {
 			innerTypes = append(innerTypes, nil)
 		}
 	}
-	return u.selectParamSignature(calleeType, nil, innerTypes, n.Kind == parser.NodeMethodCallExpr, unknown)
+	return u.selectParamSignature(calleeType, innerTypes, n.Kind == parser.NodeMethodCallExpr, unknown)
 }
 
 // expandedCallArgTypes returns the argument-slot types passed to overload

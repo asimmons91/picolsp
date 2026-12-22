@@ -326,19 +326,14 @@ func wouldBeDirectiveText(check string) bool {
 
 // avoidDirectiveCreation keeps code that formats to a #include-shaped line out
 // of directive recognition by separating the unary '#' from the identifier.
-// The token stream is unchanged; only a whitespace byte is inserted. A bare-CR
-// line ending makes the loader consume the following line's first byte, so
-// skipLeading accounts for that byte when checking the effective line text.
-func avoidDirectiveCreation(content, bomPrefix string, skipLeading int) string {
-	offset := 0
-	if bomPrefix != "" && strings.HasPrefix(content, bomPrefix) {
-		offset = len(bomPrefix)
+// The token stream is unchanged; only a whitespace byte is inserted. The
+// loader-normalized line content may start at startRel within content because
+// a preceding bare CR can consume a byte.
+func avoidDirectiveCreation(content, loaderContent string, startRel int) string {
+	check := loaderContent
+	if strings.HasPrefix(check, "\xEF\xBB\xBF") {
+		check = "   " + check[3:]
 	}
-	start := offset + skipLeading
-	if start > len(content) {
-		start = len(content)
-	}
-	check := content[start:]
 	if !wouldBeDirectiveText(check) {
 		return content
 	}
@@ -347,36 +342,124 @@ func avoidDirectiveCreation(content, bomPrefix string, skipLeading int) string {
 		i++
 	}
 	if i < len(check) && check[i] == '#' && strings.HasPrefix(check[i:], "#include") {
-		at := start + i
-		return content[:at+1] + " " + content[at+1:]
+		at := startRel + i
+		if at >= 0 && at < len(content) && content[at] == '#' {
+			return content[:at+1] + " " + content[at+1:]
+		}
 	}
 	return content
 }
 
-// cartLoaderLineContent returns the line content as cart loader line scanning
-// sees it (NUL truncation, bare-CR byte consumption, EOF bare-CR trim).
-func cartLoaderLineContent(cv *CodeView, ci int, content string) string {
-	if cv == nil {
-		return content
-	}
-	start := 0
-	if ci > 0 && ci-1 < len(cv.Lines) {
-		prev := cv.Lines[ci-1]
-		if prev.End == prev.ContentEnd+1 && prev.ContentEnd < len(cv.Text) && cv.Text[prev.ContentEnd] == '\r' {
-			start = 1
-		}
+type loaderLineRef struct {
+	ci       int // index into CodeView.Lines, or -1
+	startRel int // start offset within the raw code line content
+	trimLast bool
+}
+
+func (r loaderLineRef) contentFor(content string) string {
+	start := r.startRel
+	if start < 0 {
+		start = 0
 	}
 	if start > len(content) {
 		start = len(content)
 	}
-	out := content[start:]
-	if idx := strings.IndexByte(out, 0); idx >= 0 {
-		out = out[:idx]
+	end := len(content)
+	if r.trimLast && end > 0 {
+		end--
 	}
-	if ci == len(cv.Lines)-1 && len(cv.Text) > 0 && cv.Text[len(cv.Text)-1] == '\r' && len(out) > 0 {
-		out = out[:len(out)-1]
+	if end < start {
+		end = start
 	}
-	return out
+	part := content[start:end]
+	if idx := strings.IndexByte(part, 0); idx >= 0 {
+		part = part[:idx]
+	}
+	return part
+}
+
+type loaderLineView struct {
+	refs        []loaderLineRef
+	byLine      map[int]int
+	origMarkers []bool
+}
+
+// buildLoaderLineView models cart loader/assembly line scanning over the raw
+// root code: CRLF and LF are line endings, a bare CR consumes the following
+// byte, trailing bare CR at EOF drops the preceding byte, and NUL truncates
+// line content.
+func buildLoaderLineView(cv *CodeView) *loaderLineView {
+	view := &loaderLineView{byLine: map[int]int{}}
+	if cv == nil {
+		return view
+	}
+	text := cv.Text
+	limit := len(text)
+	if limit > 0 && text[limit-1] == '\r' {
+		limit--
+		if limit > 0 {
+			limit--
+		}
+	}
+	lineIndexFor := func(off int) int {
+		if len(cv.Lines) == 0 {
+			return -1
+		}
+		i := sort.Search(len(cv.Lines), func(i int) bool { return cv.Lines[i].End > off })
+		if i >= len(cv.Lines) {
+			i = len(cv.Lines) - 1
+		}
+		if i >= 0 && off >= cv.Lines[i].Start && off <= cv.Lines[i].ContentEnd {
+			return i
+		}
+		if i > 0 && off >= cv.Lines[i-1].Start && off <= cv.Lines[i-1].ContentEnd {
+			return i - 1
+		}
+		return -1
+	}
+	endsWithCR := len(text) > 0 && text[len(text)-1] == '\r'
+	for i := 0; i < limit; {
+		start := i
+		for i < limit && text[i] != '\n' && text[i] != '\r' {
+			i++
+		}
+		ci := lineIndexFor(start)
+		ref := loaderLineRef{ci: ci, startRel: -1}
+		if ci >= 0 {
+			ref.startRel = start - cv.Lines[ci].Start
+			if ref.startRel < 0 {
+				ref.startRel = 0
+			}
+			ref.trimLast = endsWithCR && i == limit && i < cv.Lines[ci].ContentEnd
+			if _, exists := view.byLine[ci]; !exists {
+				view.byLine[ci] = len(view.refs)
+			}
+		}
+		view.refs = append(view.refs, ref)
+		if i < limit {
+			if text[i] == '\r' {
+				i += 2
+			} else {
+				i++
+			}
+		}
+	}
+	view.origMarkers = make([]bool, len(view.refs))
+	contentLines := 0
+	for k, ref := range view.refs {
+		content := ""
+		if ref.ci >= 0 {
+			cl := cv.Lines[ref.ci]
+			content = ref.contentFor(string(cv.Text[cl.Start:cl.ContentEnd]))
+		}
+		if k > 0 && k < len(view.refs)-1 && contentLines > 0 && content == "-->8" {
+			view.origMarkers[k] = true
+			contentLines = 0
+			continue
+		}
+		contentLines++
+	}
+	return view
 }
 
 func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
@@ -424,6 +507,7 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 	originLines := layout.Lines
 	layout.markMultiLineTokens(tokens, cv.ParseText)
 	outputs := map[int]string{}
+	loaderView := buildLoaderLineView(cv)
 	depth := 0
 	groupDepth := 0
 	indentStr := func(level int) string {
@@ -527,14 +611,17 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 				}
 				newContent = sb.String()
 			}
-			skipLeading := 0
-			if ci > 0 {
-				prev := cv.Lines[ci-1]
-				if prev.End == prev.ContentEnd+1 && prev.ContentEnd < len(cv.Text) && cv.Text[prev.ContentEnd] == '\r' {
-					skipLeading = 1
-				}
+			loaderHas := false
+			loaderIdx := -1
+			loaderContent := ""
+			if k, ok := loaderView.byLine[ci]; ok {
+				loaderHas = true
+				loaderIdx = k
+				ref := loaderView.refs[k]
+				loaderContent = ref.contentFor(newContent)
+				newContent = avoidDirectiveCreation(newContent, loaderContent, ref.startRel)
+				loaderContent = ref.contentFor(newContent)
 			}
-			newContent = avoidDirectiveCreation(newContent, bomPrefix, skipLeading)
 			current := string(originalContent)
 			if newContent != current {
 				skip := false
@@ -542,10 +629,12 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 					if cart.IsSectionDelimiter([]byte(newContent)) {
 						skip = true
 					}
-					if !skip && !cv.MarkerLines[originLine] &&
-						cartLoaderLineContent(cv, ci, newContent) == "-->8" {
-						prevIsMarker := ci > 0 && cv.MarkerLines[cv.Lines[ci-1].OriginLine]
-						if ci > 0 && ci < len(cv.Lines)-1 && !prevIsMarker {
+					if !skip && loaderHas {
+						if loaderView.origMarkers[loaderIdx] {
+							skip = true
+						} else if loaderContent == "-->8" &&
+							loaderIdx > 0 && loaderIdx < len(loaderView.refs)-1 &&
+							!loaderView.origMarkers[loaderIdx-1] {
 							skip = true
 						}
 					}

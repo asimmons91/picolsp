@@ -223,58 +223,75 @@ func (l *Layout) discoverDirectives() {
 	if cv == nil || len(cv.Lines) == 0 {
 		return
 	}
-	var norm bytes.Buffer
-	lineStarts := make([]int, len(cv.Lines))
-	for i, cl := range cv.Lines {
-		lineStarts[i] = norm.Len()
-		content := cv.Text[cl.Start:cl.ContentEnd]
-		// Blank a UTF-8 BOM on the first line for directive scanning while
-		// keeping byte offsets aligned with origin content.
-		if i == 0 && len(l.BOM) > 0 && bytes.HasPrefix(content, l.BOM) {
-			content = append(append([]byte(nil), content[:len(l.BOM)]...), content[len(l.BOM):]...)
-			for j := 0; j < len(l.BOM); j++ {
-				content[j] = ' '
+	normData, origins := assembly.NormalizeRootCode(cv.Text)
+	if len(l.BOM) > 0 {
+		for i, rawOff := range origins {
+			if rawOff >= 0 && rawOff < len(l.BOM) {
+				normData[i] = ' '
 			}
 		}
-		norm.Write(content)
-		norm.WriteByte('\n')
 	}
-	sites := assembly.NestedDirectiveSites(norm.Bytes())
-	for _, site := range sites {
-		idx := sort.Search(len(lineStarts), func(i int) bool { return lineStarts[i] > site.LineStart }) - 1
-		if idx < 0 || idx >= len(cv.Lines) {
-			continue
-		}
-		cl := cv.Lines[idx]
-		ol := l.Lines[cl.OriginLine]
-		normBase := lineStarts[idx]
-		rel := site.LineStart - normBase
-		content := l.Text[ol.Start:ol.ContentEnd]
+	originAt := func(rawOff int) (int, bool) {
+		return l.OriginForCodeOffset(rawOff)
+	}
+	for _, site := range assembly.NestedDirectiveSites(normData) {
 		lead := 0
-		if idx == 0 && len(l.BOM) > 0 && bytes.HasPrefix(content, l.BOM) {
-			lead += len(l.BOM)
-		}
-		for lead < len(content) && (content[lead] == ' ' || content[lead] == '\t') {
+		for site.LineStart+lead < site.ContentEnd &&
+			(normData[site.LineStart+lead] == ' ' || normData[site.LineStart+lead] == '\t') {
 			lead++
 		}
-		kwRel := rel + lead
-		if kwRel < 0 || kwRel+len("#include") > len(content) {
+		kwNorm := site.LineStart + lead
+		if kwNorm < 0 || kwNorm >= len(origins) || origins[kwNorm] < 0 {
 			continue
 		}
-		fnameStart := site.FilenameStart - normBase
-		fnameEnd := site.FilenameEnd - normBase
+		originKw, ok := originAt(origins[kwNorm])
+		if !ok {
+			continue
+		}
+		if site.FilenameStart < 0 || site.FilenameEnd <= site.FilenameStart || site.FilenameEnd > len(origins) {
+			continue
+		}
+		rawFS, rawFE := origins[site.FilenameStart], origins[site.FilenameEnd-1]
+		if rawFS < 0 || rawFE < 0 {
+			continue
+		}
+		originFS, ok := originAt(rawFS)
+		if !ok {
+			continue
+		}
+		originFEBase, ok := originAt(rawFE)
+		if !ok || originFEBase+1 < originFS {
+			continue
+		}
+		lineStartRaw := origins[site.LineStart]
+		if lineStartRaw < 0 {
+			lineStartRaw = origins[kwNorm]
+		}
+		originLineOff, ok := originAt(lineStartRaw)
+		if !ok {
+			continue
+		}
+		originLine := lineIndexContaining(l.Lines, originLineOff)
+		if originLine < 0 {
+			continue
+		}
+		cl, ok := cv.CodeLineByOrigin(originLine)
+		if !ok {
+			continue
+		}
+		ol := l.Lines[originLine]
 		cv.Directives = append(cv.Directives, DirectiveLine{
-			LineIndex:      cl.OriginLine,
-			KeywordStart:   ol.Start + kwRel,
-			KeywordEnd:     ol.Start + kwRel + len("#include"),
-			FilenameStart:  ol.Start + fnameStart,
-			FilenameEnd:    ol.Start + fnameEnd,
+			LineIndex:      originLine,
+			KeywordStart:   originKw,
+			KeywordEnd:     originKw + len("#include"),
+			FilenameStart:  originFS,
+			FilenameEnd:    originFEBase + 1,
 			LineStart:      ol.Start,
 			LineContentEnd: ol.ContentEnd,
 			CodeStart:      cl.Start,
 			CodeEnd:        cl.ContentEnd,
 		})
-		cv.DirectiveLineSet[cl.OriginLine] = true
+		cv.DirectiveLineSet[originLine] = true
 	}
 }
 

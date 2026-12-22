@@ -412,6 +412,42 @@ func TestFormatDirectiveBOMUnterminatedAndCartSafety(t *testing.T) {
 	if len(NewLayout([]byte(got), true).Cart.Tabs) != 1 {
 		t.Fatalf("bare-CR marker safeguard changed tabs: %q", got)
 	}
+
+	// An existing directive exposed by bare-CR byte consumption is not edited.
+	existingDirective := "local x = y +\r(#include   lib.lua)\n"
+	res, err = FormatDocument([]byte(existingDirective), false, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("bare-CR existing directive format: %v", err)
+	}
+	if got = applyEdits(existingDirective, res.Edits); got != existingDirective {
+		t.Fatalf("existing exposed directive edited: %q", got)
+	}
+
+	// Consecutive bare CRs consume the empty line's CR, not the next content
+	// line's first byte.
+	consecutiveCR := "local x = y +\r\r# include + 1\n"
+	res, err = FormatDocument([]byte(consecutiveCR), false, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("consecutive bare-CR directive format: %v", err)
+	}
+	got = applyEdits(consecutiveCR, res.Edits)
+	if got != "local x = y +\r\r# include + 1\n" {
+		t.Fatalf("consecutive bare-CR directive safeguard = %q", got)
+	}
+	if len(NewLayout([]byte(got), false).Code.Directives) != 0 {
+		t.Fatalf("consecutive bare-CR formatting created a directive: %q", got)
+	}
+
+	consecutiveCRCart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na\r\r  -->8\rb\nc\n"
+	res, err = FormatDocument([]byte(consecutiveCRCart), true, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("consecutive bare-CR cart format: %v", err)
+	}
+	got = applyEdits(consecutiveCRCart, res.Edits)
+	if len(NewLayout([]byte(got), true).Cart.Tabs) != 1 ||
+		!strings.Contains(got, "\r  -->8\r") {
+		t.Fatalf("consecutive bare-CR marker safeguard failed: %q", got)
+	}
 }
 
 func TestFormatLongTokensAreByteUntouched(t *testing.T) {

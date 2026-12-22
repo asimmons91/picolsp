@@ -445,8 +445,9 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
     disk fallback) with platform case-folded snapshot lookup; colon inlay
     parameter hints always skip the receiver parameter, overload applicability
     uses expanded table/string-call and vararg result tails, and alias/optional
-    arity matches the checker; leading BOMs are ignored during analysis while
-    preserving offsets; semantic/folding source-map mapping allows only a
+    arity matches the checker; leading BOMs are ignored during analysis and
+    assembly directive scanning while preserving offsets; semantic/folding
+    source-map mapping allows only a
     dropped-CR origin gap, not NUL/section gaps, and directive tokens only map
     assembled tabs/directives.
   - Fixture golden schemas: formatting fixtures use `expected.formatted`

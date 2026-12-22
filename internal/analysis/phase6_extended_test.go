@@ -818,8 +818,17 @@ local function f(x, y) end
 f(1)
 `
 	au, auri := analyzeLua(t, aliasCode)
-	if got := paramHintLabels(au, auri); !reflect.DeepEqual(got, []string{"x:"}) {
-		t.Fatalf("alias-nilable overload hints = %v, want [x:]", got)
+	if got := paramHintLabels(au, auri); len(got) != 0 {
+		t.Fatalf("alias-nilable ambiguous overload hints = %v, want none", got)
+	}
+	ambiguousCode := `---@overload fun(a: number)
+---@param x number
+local function f(x) end
+f(1)
+`
+	ambu, amburi := analyzeLua(t, ambiguousCode)
+	if got := paramHintLabels(ambu, amburi); len(got) != 0 {
+		t.Fatalf("concrete ambiguous overload hints = %v, want none", got)
 	}
 
 	// Directives in unselected tabs of an included .p8 are not classified.
@@ -871,6 +880,40 @@ f(1)
 		if tok.Span.Start < 3 {
 			t.Fatalf("BOM bytes tokenized: %+v", tok)
 		}
+	}
+
+	// A root #include after a leading BOM is still recognized by assembly.
+	bomIncDir := t.TempDir()
+	bomLibPath := filepath.Join(bomIncDir, "lib.lua")
+	if err := writeFileBytes(bomLibPath, []byte("local y = 2\n")); err != nil {
+		t.Fatal(err)
+	}
+	bomMainPath := filepath.Join(bomIncDir, "main.lua")
+	bomMainCode := "\xEF\xBB\xBF#include lib.lua\nlocal x = 1\n"
+	if err := writeFileBytes(bomMainPath, []byte(bomMainCode)); err != nil {
+		t.Fatal(err)
+	}
+	bomMainURI := source.FileURI(bomMainPath)
+	bu = Analyze(assembly.Root{Kind: assembly.RootStandalone, URI: bomMainURI, Path: bomMainPath, Data: []byte(bomMainCode)}, assembly.OSResolver{}, config.Default())
+	for _, d := range bu.Diagnostics {
+		if d.Code == "syntax-error" || d.Code == "include-not-found" {
+			t.Fatalf("leading BOM root include diagnostic: %+v", d)
+		}
+	}
+	if _, ok := bu.OriginSources[source.FileURI(bomLibPath)]; !ok {
+		t.Fatalf("leading BOM root include did not expand lib.lua")
+	}
+	foundMacro := false
+	for _, tok := range bu.SemanticTokensFor(bomMainURI) {
+		if tok.Type == "macro" {
+			foundMacro = true
+			if tok.Span.Start != 3 {
+				t.Fatalf("BOM include macro start = %d, want 3", tok.Span.Start)
+			}
+		}
+	}
+	if !foundMacro {
+		t.Fatalf("BOM include directive macro token missing")
 	}
 }
 
