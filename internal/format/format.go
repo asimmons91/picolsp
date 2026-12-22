@@ -314,12 +314,9 @@ func lineGap(prev, next lexer.Token, prevIdx, nextIdx int, ti *treeInfo) bool {
 	return true
 }
 
-// wouldBeDirective reports whether content (ignoring an optional leading BOM)
-// would be recognized as a #include directive line.
-func wouldBeDirective(content, bomPrefix string) bool {
-	check := content
-	if bomPrefix != "" && strings.HasPrefix(check, bomPrefix) {
-		check = check[len(bomPrefix):]
+func wouldBeDirectiveText(check string) bool {
+	if idx := strings.IndexByte(check, 0); idx >= 0 {
+		check = check[:idx]
 	}
 	if !strings.Contains(check, "#include") {
 		return false
@@ -329,23 +326,57 @@ func wouldBeDirective(content, bomPrefix string) bool {
 
 // avoidDirectiveCreation keeps code that formats to a #include-shaped line out
 // of directive recognition by separating the unary '#' from the identifier.
-// The token stream is unchanged; only a whitespace byte is inserted.
-func avoidDirectiveCreation(content, bomPrefix string) string {
-	if !wouldBeDirective(content, bomPrefix) {
-		return content
-	}
+// The token stream is unchanged; only a whitespace byte is inserted. A bare-CR
+// line ending makes the loader consume the following line's first byte, so
+// skipLeading accounts for that byte when checking the effective line text.
+func avoidDirectiveCreation(content, bomPrefix string, skipLeading int) string {
 	offset := 0
 	if bomPrefix != "" && strings.HasPrefix(content, bomPrefix) {
 		offset = len(bomPrefix)
 	}
-	i := offset
-	for i < len(content) && (content[i] == ' ' || content[i] == '\t') {
+	start := offset + skipLeading
+	if start > len(content) {
+		start = len(content)
+	}
+	check := content[start:]
+	if !wouldBeDirectiveText(check) {
+		return content
+	}
+	i := 0
+	for i < len(check) && (check[i] == ' ' || check[i] == '\t') {
 		i++
 	}
-	if i < len(content) && content[i] == '#' && strings.HasPrefix(content[i:], "#include") {
-		return content[:i+1] + " " + content[i+1:]
+	if i < len(check) && check[i] == '#' && strings.HasPrefix(check[i:], "#include") {
+		at := start + i
+		return content[:at+1] + " " + content[at+1:]
 	}
 	return content
+}
+
+// cartLoaderLineContent returns the line content as cart loader line scanning
+// sees it (NUL truncation, bare-CR byte consumption, EOF bare-CR trim).
+func cartLoaderLineContent(cv *CodeView, ci int, content string) string {
+	if cv == nil {
+		return content
+	}
+	start := 0
+	if ci > 0 && ci-1 < len(cv.Lines) {
+		prev := cv.Lines[ci-1]
+		if prev.End == prev.ContentEnd+1 && prev.ContentEnd < len(cv.Text) && cv.Text[prev.ContentEnd] == '\r' {
+			start = 1
+		}
+	}
+	if start > len(content) {
+		start = len(content)
+	}
+	out := content[start:]
+	if idx := strings.IndexByte(out, 0); idx >= 0 {
+		out = out[:idx]
+	}
+	if ci == len(cv.Lines)-1 && len(cv.Text) > 0 && cv.Text[len(cv.Text)-1] == '\r' && len(out) > 0 {
+		out = out[:len(out)-1]
+	}
+	return out
 }
 
 func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
@@ -496,7 +527,14 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 				}
 				newContent = sb.String()
 			}
-			newContent = avoidDirectiveCreation(newContent, bomPrefix)
+			skipLeading := 0
+			if ci > 0 {
+				prev := cv.Lines[ci-1]
+				if prev.End == prev.ContentEnd+1 && prev.ContentEnd < len(cv.Text) && cv.Text[prev.ContentEnd] == '\r' {
+					skipLeading = 1
+				}
+			}
+			newContent = avoidDirectiveCreation(newContent, bomPrefix, skipLeading)
 			current := string(originalContent)
 			if newContent != current {
 				skip := false
@@ -504,12 +542,11 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 					if cart.IsSectionDelimiter([]byte(newContent)) {
 						skip = true
 					}
-					if newContent == "-->8" && !cv.MarkerLines[originLine] {
-						if clIdx, ok := cv.LineByOrigin[originLine]; ok {
-							prevIsMarker := clIdx > 0 && cv.MarkerLines[cv.Lines[clIdx-1].OriginLine]
-							if clIdx > 0 && clIdx < len(cv.Lines)-1 && !prevIsMarker {
-								skip = true
-							}
+					if !skip && !cv.MarkerLines[originLine] &&
+						cartLoaderLineContent(cv, ci, newContent) == "-->8" {
+						prevIsMarker := ci > 0 && cv.MarkerLines[cv.Lines[ci-1].OriginLine]
+						if ci > 0 && ci < len(cv.Lines)-1 && !prevIsMarker {
+							skip = true
 						}
 					}
 				}

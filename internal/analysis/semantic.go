@@ -60,17 +60,23 @@ func (u *Unit) exactFlatOrigin(span source.Span) (string, source.Span, bool) {
 	if span.Start == span.End {
 		return uri, source.Span{Start: start, End: start}, true
 	}
+	raw := u.OriginSources[uri]
+	originGapOK := func(start, end int) bool {
+		if start == end {
+			return true
+		}
+		// Only a dropped CR from CRLF normalization may create a one-byte
+		// gap; NUL truncation, section gaps, and stripped markers must not
+		// let a token span into bytes absent from the token stream.
+		return raw != nil && start >= 0 && end >= start && end <= len(raw) &&
+			end-start == 1 && raw[start] == '\r'
+	}
 	last := first
 	if span.End > first.FlatEnd {
 		for k := i + 1; k < len(segs); k++ {
 			seg := segs[k]
-			// Segments within one origin can be split by normalization (a
-			// dropped CR byte leaves a one-byte origin gap for CRLF). Larger
-			// gaps cross non-code cart sections or stripped tab markers and
-			// must not let a token span into them.
 			if seg.FlatStart != last.FlatEnd || seg.Kind == assembly.SegmentSynthetic ||
-				seg.OriginURI != uri || seg.OriginStart < last.OriginEnd ||
-				seg.OriginStart > last.OriginEnd+1 {
+				seg.OriginURI != uri || !originGapOK(last.OriginEnd, seg.OriginStart) {
 				return "", source.Span{}, false
 			}
 			last = seg
@@ -773,6 +779,25 @@ func (u *Unit) semanticTokensForTokenIdx(uri string, layout *format.Layout, tokI
 	return rawTokens
 }
 
+func (u *Unit) directiveLineMapped(uri string, dl format.DirectiveLine) bool {
+	if u == nil || u.Assembled == nil || u.Assembled.Map == nil {
+		return false
+	}
+	if uri == u.RootURI {
+		return true
+	}
+	for _, seg := range u.Assembled.Map.SegmentsForOrigin(uri) {
+		if seg.Kind == assembly.SegmentSynthetic {
+			continue
+		}
+		if seg.OriginStart <= dl.KeywordStart && seg.OriginEnd >= dl.KeywordEnd &&
+			seg.OriginStart <= dl.FilenameStart && seg.OriginEnd >= dl.FilenameEnd {
+			return true
+		}
+	}
+	return false
+}
+
 func (u *Unit) directiveSemanticTokens(uri string, layout *format.Layout) ([]SemanticToken, [][2]int) {
 	if layout == nil || layout.Code == nil {
 		return nil, nil
@@ -781,6 +806,9 @@ func (u *Unit) directiveSemanticTokens(uri string, layout *format.Layout) ([]Sem
 	var ranges [][2]int
 	seen := map[string]bool{}
 	for _, dl := range layout.Code.Directives {
+		if !u.directiveLineMapped(uri, dl) {
+			continue
+		}
 		ranges = append(ranges, [2]int{dl.LineStart, dl.LineContentEnd})
 		kw := source.Span{Start: dl.KeywordStart, End: dl.KeywordEnd}
 		fn := source.Span{Start: dl.FilenameStart, End: dl.FilenameEnd}

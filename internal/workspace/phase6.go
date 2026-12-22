@@ -2,7 +2,9 @@ package workspace
 
 import (
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strings"
 
 	"github.com/asimmons91/picolsp/internal/analysis"
 	"github.com/asimmons91/picolsp/internal/assembly"
@@ -27,6 +29,10 @@ type snapshotRootResolver struct {
 }
 
 func (r *snapshotRootResolver) lookup(path string) (string, []byte, bool) {
+	return r.lookupFold(path, runtime.GOOS == "darwin" || runtime.GOOS == "windows")
+}
+
+func (r *snapshotRootResolver) lookupFold(path string, foldCase bool) (string, []byte, bool) {
 	if path == "" {
 		return "", nil, false
 	}
@@ -34,10 +40,24 @@ func (r *snapshotRootResolver) lookup(path string) (string, []byte, bool) {
 	if b, ok := r.files[p]; ok {
 		return p, b, true
 	}
+	var candidates []string
 	if resolved, err := filepath.EvalSymlinks(p); err == nil {
 		rp := canonicalFolderPath(resolved)
 		if b, ok := r.files[rp]; ok {
 			return rp, b, true
+		}
+		if rp != p {
+			candidates = append(candidates, rp)
+		}
+	}
+	if foldCase {
+		candidates = append([]string{p}, candidates...)
+		for _, cand := range candidates {
+			for k, b := range r.files {
+				if strings.EqualFold(k, cand) {
+					return k, b, true
+				}
+			}
 		}
 	}
 	return "", nil, false

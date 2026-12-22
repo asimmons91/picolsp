@@ -279,6 +279,12 @@ func identifierTokenForDiagnostic(text []byte, span source.Span) (string, source
 	}
 	// Static string-key unknown fields report the whole string token; edit only
 	// the inner key identifier.
+	if openLen, closeLen, ok := types.StringLiteralContentBounds(raw); ok {
+		inner := raw[openLen : len(raw)-closeLen]
+		if isIdentifierText(inner) {
+			return inner, source.Span{Start: span.Start + openLen, End: span.End - closeLen}, true
+		}
+	}
 	if len(raw) >= 2 && (raw[0] == '"' || raw[0] == '\'' || raw[0] == '[') && raw[len(raw)-1] == raw[0] {
 		inner := raw[1 : len(raw)-1]
 		if isIdentifierText(inner) {
@@ -411,6 +417,19 @@ func receiverTypeForDiagnostic(u *analysis.Unit, docURI string, diagSpan source.
 	return nil
 }
 
+func collectNodeTokenIndices(n *parser.Node, out *[]int) {
+	if n == nil {
+		return
+	}
+	for _, part := range n.Parts {
+		if part.Node != nil {
+			collectNodeTokenIndices(part.Node, out)
+		} else if part.Token >= 0 {
+			*out = append(*out, part.Token)
+		}
+	}
+}
+
 // nodeTypeFromTokens recovers an expression's inferred type from token info
 // when the checker only recorded tokens (for example assignment targets with
 // a statement-level @type annotation instead of an ExprTypes entry).
@@ -418,18 +437,28 @@ func nodeTypeFromTokens(u *analysis.Unit, n *parser.Node) *types.Type {
 	if u == nil || u.Tree == nil || u.TypeInfo == nil || n == nil {
 		return nil
 	}
-	toks := n.Tokens()
+	var toks []int
+	collectNodeTokenIndices(n, &toks)
 	for i := len(toks) - 1; i >= 0; i-- {
 		idx := toks[i]
 		if idx < 0 || idx >= len(u.Tree.Tokens) {
 			continue
 		}
 		tok := u.Tree.Tokens[idx]
-		if tok.Kind != lexer.TokenIdentifier && tok.Kind != lexer.TokenString && tok.Kind != lexer.TokenLongString {
-			continue
-		}
-		if info := u.TypeInfo.TypeAt(tok.Span.Start); info != nil && info.Type != nil {
-			return info.Type
+		switch tok.Kind {
+		case lexer.TokenString, lexer.TokenLongString:
+			if openLen, _, ok := types.StringLiteralContentBounds(tok.Text); ok {
+				if info := u.TypeInfo.TypeAt(tok.Span.Start + openLen); info != nil && info.Type != nil {
+					return info.Type
+				}
+			}
+			if info := u.TypeInfo.TypeAt(tok.Span.Start); info != nil && info.Type != nil {
+				return info.Type
+			}
+		case lexer.TokenIdentifier:
+			if info := u.TypeInfo.TypeAt(tok.Span.Start); info != nil && info.Type != nil {
+				return info.Type
+			}
 		}
 	}
 	return nil
@@ -612,21 +641,94 @@ func annotationTagLike(args string) bool {
 	return false
 }
 
+func annotationProseWords(src string) bool {
+	prevIdent := false
+	for i := 0; i < len(src); {
+		c := src[i]
+		if c == ' ' || c == '\t' {
+			i++
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote := c
+			i++
+			for i < len(src) {
+				if src[i] == '\\' {
+					i += 2
+					continue
+				}
+				if src[i] == quote {
+					i++
+					break
+				}
+				i++
+			}
+			prevIdent = false
+			continue
+		}
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' {
+			if prevIdent {
+				return true
+			}
+			prevIdent = true
+			i++
+			for i < len(src) {
+				d := src[i]
+				if (d >= 'a' && d <= 'z') || (d >= 'A' && d <= 'Z') || (d >= '0' && d <= '9') || d == '_' || d == '.' {
+					i++
+					continue
+				}
+				break
+			}
+			continue
+		}
+		prevIdent = false
+		i++
+	}
+	return false
+}
+
+func annotationTrailingAfterType(src string) bool {
+	src = strings.TrimSpace(src)
+	if src == "" {
+		return false
+	}
+	_, rest, err := luacats.ParseTypePrefix(src)
+	if err != nil {
+		return annotationProseWords(src)
+	}
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return false
+	}
+	// Comma-separated type-like fragments are a malformed type annotation,
+	// not prose; reject only if a fragment leaves prose behind or is itself
+	// prose-shaped.
+	for strings.HasPrefix(rest, ",") {
+		rest = strings.TrimSpace(rest[1:])
+		if rest == "" {
+			return false
+		}
+		_, after, err := luacats.ParseTypePrefix(rest)
+		if err != nil {
+			return annotationProseWords(rest)
+		}
+		rest = strings.TrimSpace(after)
+	}
+	if rest == "" {
+		return false
+	}
+	return true
+}
+
 func annotationTagTrailingProse(tagName, args string) bool {
 	args = strings.TrimSpace(args)
 	if args == "" {
 		return false
 	}
-	hasTrailingAfterType := func(src string) bool {
-		if src == "" {
-			return false
-		}
-		_, rest, err := luacats.ParseTypePrefix(src)
-		return err == nil && strings.TrimSpace(rest) != ""
-	}
 	switch tagName {
 	case "type", "overload":
-		return hasTrailingAfterType(args)
+		return annotationTrailingAfterType(args)
 	case "alias", "cast", "enum":
 		sp := strings.IndexAny(args, " \t")
 		if sp < 0 {
@@ -636,7 +738,7 @@ func annotationTagTrailingProse(tagName, args string) bool {
 		if tagName == "enum" {
 			rest = strings.TrimSpace(strings.TrimPrefix(rest, ":"))
 		}
-		return hasTrailingAfterType(rest)
+		return annotationTrailingAfterType(rest)
 	case "class":
 		doc := luacats.ParseDocText([]string{"---@" + tagName + " " + args}, source.Span{})
 		if len(doc.Tags) == 1 {

@@ -380,6 +380,38 @@ func TestFormatDirectiveBOMUnterminatedAndCartSafety(t *testing.T) {
 	if len(NewLayout([]byte(got), true).Cart.Tabs) != 1 {
 		t.Fatalf("marker guard changed cart tabs: %q", got)
 	}
+
+	// Bare-CR loader normalization consumes the next line's first byte, which
+	// must not expose a #include directive or a loader tab marker.
+	bareCR := "local x = y +\r(# include + 1)\n"
+	res, err = FormatDocument([]byte(bareCR), false, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("bare-CR directive format: %v", err)
+	}
+	got = applyEdits(bareCR, res.Edits)
+	if got != "local x = y +\r(# include + 1)\n" {
+		t.Fatalf("bare-CR directive safeguard = %q", got)
+	}
+
+	nulCart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\n  -->8\x00junk\nb=2\n"
+	res, err = FormatDocument([]byte(nulCart), true, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("NUL marker format: %v", err)
+	}
+	got = applyEdits(nulCart, res.Edits)
+	if !strings.Contains(got, "\n  -->8\x00junk\n") || len(NewLayout([]byte(got), true).Cart.Tabs) != 1 {
+		t.Fatalf("NUL marker safeguard failed: %q", got)
+	}
+
+	bareCRCart := "pico-8 cartridge // http://www.pico-8.com\rversion 43\r__lua__\rif x then\r  -->8\ry=1\rend\r"
+	res, err = FormatDocument([]byte(bareCRCart), true, Options{TabSize: 1, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("bare-CR cart marker format: %v", err)
+	}
+	got = applyEdits(bareCRCart, res.Edits)
+	if len(NewLayout([]byte(got), true).Cart.Tabs) != 1 {
+		t.Fatalf("bare-CR marker safeguard changed tabs: %q", got)
+	}
 }
 
 func TestFormatLongTokensAreByteUntouched(t *testing.T) {

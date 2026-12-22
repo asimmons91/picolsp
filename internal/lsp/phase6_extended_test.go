@@ -806,7 +806,7 @@ func TestLSPPhase6ReviewFixes(t *testing.T) {
 		s := startSession(t)
 		defer s.close()
 		s.initialize(root, nil, false, false, false)
-		code := "---@class C\n---@field health number\n---@type C\nlocal c\n---@type number\nc.helth = 1\n"
+		code := "---@class C\n---@field health number\n---@class H\n---@field map C\n---@type H\nlocal h\n---@type C\nlocal c\n---@type number\nc.helth = 1\n---@type number\nh[\"map\"].helth = 1\n"
 		docURI, diag := openLuaDoc(t, s, root, "target.lua", code)
 		actions, err := s.srv.CodeAction(s.ctx, &protocol.CodeActionParams{
 			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
@@ -816,12 +816,42 @@ func TestLSPPhase6ReviewFixes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		typo := findAction(codeActionsFrom(t, actions), "Replace 'helth' with 'health'")
-		if typo == nil {
-			t.Fatalf("annotated assignment typo action missing: %+v", actions)
+		acts := codeActionsFrom(t, actions)
+		count := 0
+		for _, a := range acts {
+			if a.Title == "Replace 'helth' with 'health'" {
+				count++
+			}
 		}
-		if got := applyCodeAction(t, code, typo, docURI, EncodingUTF16); !strings.Contains(got, "c.health = 1\n") {
-			t.Fatalf("annotated assignment typo edit = %q", got)
+		if count != 2 {
+			t.Fatalf("annotated assignment typo actions = %d, want 2: %+v", count, actions)
+		}
+		for _, action := range acts {
+			if action.Title != "Replace 'helth' with 'health'" {
+				continue
+			}
+			got := applyCodeAction(t, code, action, docURI, EncodingUTF16)
+			if !strings.Contains(got, "c.health = 1\n") && !strings.Contains(got, "h[\"map\"].health = 1\n") {
+				t.Fatalf("annotated assignment typo edit = %q", got)
+			}
+		}
+		// Long-string static keys replace only the inner identifier.
+		longCode := "---@class C\n---@field health number\n---@type C\nlocal c\nlocal a = c[ [[helth]] ]\n"
+		longURI, longDiag := openLuaDoc(t, s, root, "longkey.lua", longCode)
+		longActions, err := s.srv.CodeAction(s.ctx, &protocol.CodeActionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(longURI)},
+			Range:        longDiag.Diagnostics[0].Range,
+			Context:      protocol.CodeActionContext{Diagnostics: longDiag.Diagnostics, Only: []protocol.CodeActionKind{protocol.CodeActionKindQuickFix}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		longTypo := findAction(codeActionsFrom(t, longActions), "Replace 'helth' with 'health'")
+		if longTypo == nil {
+			t.Fatalf("long-string key typo action missing: %+v", longActions)
+		}
+		if got := applyCodeAction(t, longCode, longTypo, longURI, EncodingUTF16); !strings.Contains(got, "c[ [[health]] ]") {
+			t.Fatalf("long-string key typo edit = %q", got)
 		}
 	})
 }
@@ -829,6 +859,7 @@ func TestLSPPhase6ReviewFixes(t *testing.T) {
 func TestIsSingleAnnotationLineMixedContent(t *testing.T) {
 	for _, line := range []string{
 		"---@type string extra prose",
+		"---@type ??? extra prose",
 		"---@type string,@param x number",
 		"---@field broken -- prose",
 		"---@param x number @return number",
@@ -840,6 +871,7 @@ func TestIsSingleAnnotationLineMixedContent(t *testing.T) {
 	for _, line := range []string{
 		"---@field broken",
 		"---@type string",
+		"---@type string, number",
 		"---@param x number description",
 		"---@alias Mode \"a\"|\"b\"",
 		"---@class C : Base",

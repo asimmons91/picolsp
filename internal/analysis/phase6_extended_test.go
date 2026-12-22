@@ -754,6 +754,126 @@ f(1)
 	}
 }
 
+func paramHintLabels(u *Unit, uri string) []string {
+	var out []string
+	for _, h := range u.InlayHintsFor(uri, config.Default().InlayHints) {
+		if h.Kind == "parameter" {
+			out = append(out, h.Label)
+		}
+	}
+	return out
+}
+
+func TestReviewRound2AnalysisRegressions(t *testing.T) {
+	// Table/string-call inner arguments still expand multiple returns.
+	callCode := `---@overload fun(a: number)
+---@overload fun(b: number, c: number)
+---@param x number
+---@param y string
+local function f(x, y) end
+local function g(s) return 1, 2 end
+f(g"hi")
+f(g{1})
+`
+	cu, curi := analyzeLua(t, callCode)
+	if got := paramHintLabels(cu, curi); !reflect.DeepEqual(got, []string{"b:", "b:"}) {
+		t.Fatalf("table/string-call multi-return hints = %v, want [b: b:]", got)
+	}
+
+	// Unknown-length vararg tails make overloads ambiguous.
+	varargCode := `---@overload fun(a: number)
+---@overload fun(b: number, c: number)
+---@param x number
+---@param y string
+local function f(x, y) end
+---@vararg number
+local function h(...)
+  f(...)
+end
+`
+	vu, vuri := analyzeLua(t, varargCode)
+	for _, label := range paramHintLabels(vu, vuri) {
+		if label == "a:" || label == "b:" {
+			t.Fatalf("vararg overload produced misleading hint %q", label)
+		}
+	}
+
+	// Positional required-count and alias-expanded nilability match the
+	// checker's overload applicability.
+	posCode := `---@overload fun(a: number)
+---@param x number?
+---@param y string
+local function f(x, y) end
+f(1)
+`
+	pu, puri := analyzeLua(t, posCode)
+	if got := paramHintLabels(pu, puri); !reflect.DeepEqual(got, []string{"a:"}) {
+		t.Fatalf("positional arity hints = %v, want [a:]", got)
+	}
+	aliasCode := `---@alias Maybe number|nil
+---@overload fun(a: number)
+---@param x number
+---@param y Maybe
+local function f(x, y) end
+f(1)
+`
+	au, auri := analyzeLua(t, aliasCode)
+	if got := paramHintLabels(au, auri); !reflect.DeepEqual(got, []string{"x:"}) {
+		t.Fatalf("alias-nilable overload hints = %v, want [x:]", got)
+	}
+
+	// Directives in unselected tabs of an included .p8 are not classified.
+	dir := t.TempDir()
+	libCode := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nlocal x = 1\n-->8\n#include missing.lua\nlocal y = 2\n"
+	libPath := filepath.Join(dir, "lib.p8")
+	if err := writeFileBytes(libPath, []byte(libCode)); err != nil {
+		t.Fatal(err)
+	}
+	mainCode := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include lib.p8:0\nlocal z = 9\n"
+	mainPath := filepath.Join(dir, "main.p8")
+	if err := writeFileBytes(mainPath, []byte(mainCode)); err != nil {
+		t.Fatal(err)
+	}
+	mainURI := source.FileURI(mainPath)
+	libURI := source.FileURI(libPath)
+	du := Analyze(assembly.Root{Kind: assembly.RootCart, URI: mainURI, Path: mainPath, Data: []byte(mainCode)}, assembly.OSResolver{}, config.Default())
+	tab1 := strings.Index(libCode, "-->8")
+	for _, tok := range du.SemanticTokensFor(libURI) {
+		if tok.Span.Start >= tab1 {
+			t.Fatalf("unselected-tab token leaked: %+v", tok)
+		}
+	}
+
+	// A NUL-truncated line's dropped byte must not be included in a token span.
+	nulCode := "local s = [[abc\x00\ndef]]\n"
+	nu, nuri := analyzeLua(t, nulCode)
+	nulIdx := strings.IndexByte(nulCode, 0)
+	for _, tok := range nu.SemanticTokensFor(nuri) {
+		if tok.Span.Start <= nulIdx && tok.Span.End > nulIdx {
+			t.Fatalf("token mapped over dropped NUL byte: %+v", tok)
+		}
+	}
+
+	// A leading BOM does not break doc attachment or become a token.
+	bomCode := "\xEF\xBB\xBF---@type number\nlocal x = 1\n"
+	bu, buri := analyzeLua(t, bomCode)
+	for _, d := range bu.Diagnostics {
+		if d.Code == "syntax-error" {
+			t.Fatalf("leading BOM produced syntax error: %+v", d)
+		}
+	}
+	for _, h := range bu.InlayHintsFor(buri, config.Default().InlayHints) {
+		if h.Kind == "type" {
+			t.Fatalf("annotated BOM-doc variable still received type hint: %+v", h)
+		}
+	}
+	for _, tok := range bu.SemanticTokensFor(buri) {
+		if tok.Span.Start < 3 {
+			t.Fatalf("BOM bytes tokenized: %+v", tok)
+		}
+	}
+}
+
 func TestFoldingBOMRegionMarker(t *testing.T) {
 	code := "\xEF\xBB\xBF-- #region bom\nlocal x = 1\n-- #endregion\n"
 	p := filepath.Join(t.TempDir(), "bom.lua")

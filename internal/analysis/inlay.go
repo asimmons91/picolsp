@@ -262,14 +262,14 @@ func hintParamRequired(p types.Param) bool {
 	if p.Vararg || p.Optional {
 		return false
 	}
-	t := p.Type
-	if t == nil || t.IsAnyLike() || t.ContainsAnyLike() || t.ContainsNil() {
+	rest, hasNil := types.SplitOptional(p.Type)
+	if hasNil || rest == nil || rest.IsAnyLike() || rest.ContainsAnyLike() || rest.ContainsNil() {
 		return false
 	}
 	return true
 }
 
-func (u *Unit) paramHintApplicable(sig *types.Signature, argTypes []*types.Type, colon bool) bool {
+func (u *Unit) paramHintApplicable(sig *types.Signature, argTypes []*types.Type, colon, unknownTail bool) bool {
 	if sig == nil {
 		return false
 	}
@@ -280,22 +280,24 @@ func (u *Unit) paramHintApplicable(sig *types.Signature, argTypes []*types.Type,
 		params = params[1:]
 	}
 	argc := len(argTypes)
-	required := 0
 	hasVararg := false
 	for _, p := range params {
 		if p.Vararg {
 			hasVararg = true
-			continue
-		}
-		if hintParamRequired(p) {
-			required++
 		}
 	}
-	if argc < required {
-		return false
-	}
-	if !hasVararg && argc > len(params) {
-		return false
+	if !unknownTail {
+		if !hasVararg && argc > len(params) {
+			return false
+		}
+		for i := argc; i < len(params); i++ {
+			if params[i].Vararg {
+				continue
+			}
+			if hintParamRequired(params[i]) {
+				return false
+			}
+		}
 	}
 	for i := 0; i < argc && i < len(params); i++ {
 		p := params[i]
@@ -312,8 +314,23 @@ func (u *Unit) paramHintApplicable(sig *types.Signature, argTypes []*types.Type,
 	return true
 }
 
-func (u *Unit) chooseParamSignature(calleeType *types.Type, sig *types.Signature, argTypes []*types.Type, colon bool) *types.Signature {
-	if sig == nil || calleeType == nil || calleeType.IsAnyLike() || calleeType.Dynamic {
+func signatureHasOpenParams(sig *types.Signature) bool {
+	if sig == nil {
+		return true
+	}
+	for _, p := range sig.Params {
+		if p.Vararg {
+			continue
+		}
+		if p.Type == nil || p.Type.IsAnyLike() || p.Type.ContainsAnyLike() || p.Type.Dynamic {
+			return true
+		}
+	}
+	return false
+}
+
+func (u *Unit) selectParamSignature(calleeType *types.Type, resolved *types.Signature, argTypes []*types.Type, colon, unknownTail bool) *types.Signature {
+	if calleeType == nil || calleeType.IsAnyLike() || calleeType.Dynamic {
 		return nil
 	}
 	calleeType = expandSemanticAlias(calleeType)
@@ -327,7 +344,7 @@ func (u *Unit) chooseParamSignature(calleeType *types.Type, sig *types.Signature
 	var match *types.Signature
 	count := 0
 	for _, candidate := range sigs {
-		if u.paramHintApplicable(candidate, argTypes, colon) {
+		if u.paramHintApplicable(candidate, argTypes, colon, unknownTail) {
 			match = candidate
 			count++
 		}
@@ -335,7 +352,21 @@ func (u *Unit) chooseParamSignature(calleeType *types.Type, sig *types.Signature
 	if count == 1 {
 		return match
 	}
+	if count > 1 && resolved != nil && !signatureHasOpenParams(resolved) {
+		for _, candidate := range sigs {
+			if candidate == resolved && u.paramHintApplicable(candidate, argTypes, colon, unknownTail) {
+				return resolved
+			}
+		}
+	}
 	return nil
+}
+
+func (u *Unit) chooseParamSignature(calleeType *types.Type, sig *types.Signature, argTypes []*types.Type, colon, unknownTail bool) *types.Signature {
+	if sig == nil {
+		return nil
+	}
+	return u.selectParamSignature(calleeType, sig, argTypes, colon, unknownTail)
 }
 
 func expandSemanticAlias(t *types.Type) *types.Type {
@@ -360,20 +391,123 @@ func callOpenParenTokenIdx(tree *parser.Tree, n *parser.Node) int {
 	return -1
 }
 
+func (u *Unit) innerCallSignature(n *parser.Node) *types.Signature {
+	if u == nil || u.Tree == nil || u.TypeInfo == nil || n == nil {
+		return nil
+	}
+	if n.Kind != parser.NodeCallExpr && n.Kind != parser.NodeMethodCallExpr {
+		return nil
+	}
+	if openIdx := callOpenParenTokenIdx(u.Tree, n); openIdx >= 0 {
+		if sig := u.TypeInfo.ResolvedCallAt(u.Tree.Tokens[openIdx].Span.Start); sig != nil {
+			return sig
+		}
+	}
+	children := n.Children()
+	if len(children) == 0 {
+		return nil
+	}
+	var calleeType *types.Type
+	if n.Kind == parser.NodeMethodCallExpr {
+		colonIdx := -1
+		methodName := ""
+		seenColon := false
+		for _, part := range n.Parts {
+			if part.Node != nil || part.Token < 0 {
+				continue
+			}
+			tok := u.Tree.Tokens[part.Token]
+			if tok.Kind == lexer.TokenOperator && tok.Text == ":" && !seenColon {
+				seenColon = true
+				colonIdx = part.Token
+				continue
+			}
+			if seenColon && tok.Kind == lexer.TokenIdentifier {
+				methodName = tok.Text
+				break
+			}
+		}
+		if colonIdx < 0 || methodName == "" {
+			return nil
+		}
+		receiverType := u.TypeInfo.ReceiverType(u.Tree.Tokens[colonIdx].Span.Start)
+		if receiverType == nil {
+			receiverType = u.TypeInfo.ExprType(children[0])
+		}
+		if receiverType == nil || receiverType.IsAnyLike() || receiverType.Dynamic {
+			return nil
+		}
+		mem, st := types.LookupMember(receiverType, methodName)
+		if st != types.LookupFound || mem.Type == nil {
+			return nil
+		}
+		calleeType = mem.Type
+	} else {
+		calleeType = u.TypeInfo.ExprType(children[0])
+		if calleeType == nil {
+			if idx := firstTokenIdxNode(children[0]); idx >= 0 {
+				if info := u.tokenInfoAt(u.Tree.Tokens[idx].Span.Start); info != nil {
+					calleeType = info.Type
+				}
+			}
+		}
+	}
+	calleeType = expandSemanticAlias(calleeType)
+	if calleeType == nil || calleeType.IsAnyLike() || calleeType.Dynamic ||
+		calleeType.Kind != types.KindFunction || calleeType.Func == nil || len(calleeType.Func.Sigs) == 0 {
+		return nil
+	}
+	if len(calleeType.Func.Sigs) == 1 {
+		return calleeType.Func.Sigs[0]
+	}
+	innerArgs := children[1:]
+	innerTypes := make([]*types.Type, 0, len(innerArgs))
+	unknown := false
+	for i, a := range innerArgs {
+		if i == len(innerArgs)-1 && a != nil && a.Kind == parser.NodeVarargExpr {
+			unknown = true
+			innerTypes = append(innerTypes, u.TypeInfo.ExprType(a))
+			continue
+		}
+		if a != nil {
+			innerTypes = append(innerTypes, u.TypeInfo.ExprType(a))
+		} else {
+			innerTypes = append(innerTypes, nil)
+		}
+	}
+	return u.selectParamSignature(calleeType, nil, innerTypes, n.Kind == parser.NodeMethodCallExpr, unknown)
+}
+
 // expandedCallArgTypes returns the argument-slot types passed to overload
 // applicability checks. Only the final call/vararg argument can expand to
 // multiple return values under Lua semantics; hints still map to the AST
-// argument expression's starting parameter index.
-func (u *Unit) expandedCallArgTypes(args []*parser.Node) []*types.Type {
+// argument expression's starting parameter index. The second result marks an
+// unknown-length tail (vararg expression or variadic-return call).
+func (u *Unit) expandedCallArgTypes(args []*parser.Node) ([]*types.Type, bool) {
 	out := make([]*types.Type, 0, len(args))
+	unknownTail := false
 	for i, arg := range args {
-		if i == len(args)-1 && arg != nil &&
-			(arg.Kind == parser.NodeCallExpr || arg.Kind == parser.NodeMethodCallExpr) {
-			if openIdx := callOpenParenTokenIdx(u.Tree, arg); openIdx >= 0 {
-				sig := u.TypeInfo.ResolvedCallAt(u.Tree.Tokens[openIdx].Span.Start)
-				if sig != nil && !sig.ReturnsPending && !sig.VarargReturns && len(sig.Returns) != 1 {
-					out = append(out, sig.Returns...)
-					continue
+		if i == len(args)-1 && arg != nil {
+			if arg.Kind == parser.NodeVarargExpr {
+				unknownTail = true
+				out = append(out, u.TypeInfo.ExprType(arg))
+				continue
+			}
+			if arg.Kind == parser.NodeCallExpr || arg.Kind == parser.NodeMethodCallExpr {
+				if sig := u.innerCallSignature(arg); sig != nil && !sig.ReturnsPending {
+					if sig.VarargReturns {
+						if len(sig.Returns) > 0 {
+							out = append(out, sig.Returns...)
+						} else {
+							out = append(out, u.TypeInfo.ExprType(arg))
+						}
+						unknownTail = true
+						continue
+					}
+					if len(sig.Returns) != 1 {
+						out = append(out, sig.Returns...)
+						continue
+					}
 				}
 			}
 		}
@@ -383,7 +517,7 @@ func (u *Unit) expandedCallArgTypes(args []*parser.Node) []*types.Type {
 		}
 		out = append(out, u.TypeInfo.ExprType(arg))
 	}
-	return out
+	return out, unknownTail
 }
 
 func (u *Unit) collectParamHints(uri string, cfg config.InlayHintsConfig, errSpans []source.Span) []InlayHint {
@@ -423,7 +557,7 @@ func (u *Unit) collectParamHints(uri string, cfg config.InlayHintsConfig, errSpa
 			return true
 		}
 		args := children[1:]
-		argTypes := u.expandedCallArgTypes(args)
+		argTypes, unknownTail := u.expandedCallArgTypes(args)
 		colon := n.Kind == parser.NodeMethodCallExpr
 		var calleeType *types.Type
 		if colon {
@@ -472,7 +606,7 @@ func (u *Unit) collectParamHints(uri string, cfg config.InlayHintsConfig, errSpa
 				}
 			}
 		}
-		chosen := u.chooseParamSignature(calleeType, sig, argTypes, colon)
+		chosen := u.chooseParamSignature(calleeType, sig, argTypes, colon, unknownTail)
 		if chosen == nil {
 			return true
 		}

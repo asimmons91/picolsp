@@ -8,6 +8,23 @@ import (
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
+func TestSnapshotRootResolverCaseFoldLookup(t *testing.T) {
+	root := t.TempDir()
+	actual := canonicalFolderPath(filepath.Join(root, "lib.lua"))
+	res := &snapshotRootResolver{
+		files: map[string][]byte{actual: []byte("x")},
+		uris:  map[string]string{actual: source.FileURI(actual)},
+	}
+	other := filepath.Join(root, "Lib.lua")
+	if _, _, ok := res.lookupFold(other, false); ok {
+		t.Fatal("case-sensitive lookup matched a differently-cased key")
+	}
+	key, data, ok := res.lookupFold(other, true)
+	if !ok || key != actual || string(data) != "x" {
+		t.Fatalf("case-folded lookup = %q %q %v", key, data, ok)
+	}
+}
+
 func TestHypotheticalCharCountsUsesSnapshotBytesOnly(t *testing.T) {
 	root := t.TempDir()
 	cartPath := filepath.Join(root, "main.p8")

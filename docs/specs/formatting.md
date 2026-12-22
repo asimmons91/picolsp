@@ -181,9 +181,10 @@ goldens live under `testdata/semantic-tokens/`, `testdata/inlay-hints/`, and
   CRLF/LF/bare-CR endings are preserved per line.
 - Formatting never creates a recognized `#include` directive from a unary `#`
   expression, nor turns a code line into a cart section delimiter or
-  loader-recognized `-->8` marker; it leaves that line's spacing/indentation
-  safe rather than changing cart structure. Unterminated string/long-comment
-  token text, including trailing spaces, is preserved as token bytes.
+  loader-recognized `-->8` marker (accounting for NUL truncation and bare-CR
+  byte consumption); it leaves that line's spacing/indentation safe rather
+  than changing cart structure. Unterminated string/long-comment token text,
+  including trailing spaces, is preserved as token bytes.
 - Carts whose formatting would cross the character limit only in a parent
   including unit are refused using the parent's assembled count; unsupported
   `.p8.png`/`.p8.rom` documents are never formatted.
