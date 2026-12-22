@@ -1,6 +1,6 @@
 # Configuration Specification
 
-**Status:** Stable (Phase 2 implemented; Phase 4 activates `metaFiles`/type severities; Phase 5 activates folder-scoped standalone globs/excludes and watcher reload)
+**Status:** Stable (Phases 2–6 implemented; Phase 4 activates `metaFiles`/type severities; Phase 5 activates folder-scoped standalone globs/excludes and watcher reload; Phase 6 activates `inlayHints`)
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [PHASE_2.md](PHASE_2.md),
 [PHASE_6.md](PHASE_6.md), [PHASE_7.md](PHASE_7.md)
@@ -57,8 +57,8 @@ workspace/LSP layers; later phases add keys alongside these.
 | `budget.codeLens` | boolean | `true` | Active Phase 2 (hides cart, standalone, and included-file budget lenses; hover stays available) |
 | `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2/4 (four budget codes plus all 14 type codes: `param-type-mismatch`, `missing-parameter`, `redundant-parameter`, `return-type-mismatch`, `assign-type-mismatch`, `operator-type-mismatch`, `not-callable`, `not-indexable`, `unknown-field`, `undefined-global`, `cast-type-mismatch`, `deprecated` [off default], `type-declaration-conflict`, `malformed-annotation`; unknown keys/values warn and are ignored) |
 | `metaFiles` | string[] | `[]` | Active Phase 4 (validated POSIX-style globs relative to workspace folder; explicit meta stub files loaded outside cart budgets) |
-| `inlayHints.types` | boolean | `true` | Active Phase 6 (inactive in Phase 2: unknown key warns until then) |
-| `inlayHints.parameterNames` | boolean | `true` | Active Phase 6 (inactive in Phase 2: unknown key warns until then) |
+| `inlayHints.types` | boolean | `true` | Active Phase 6 (type inlay hints toggle; unknown key warns in earlier phases) |
+| `inlayHints.parameterNames` | boolean | `true` | Active Phase 6 (parameter-name inlay hints toggle; unknown key warns in earlier phases) |
 | `experimental.budgetNotifications` | boolean | `true` | Reserved; active Phase 7 (toggles the optional custom budget protocol; `false` sends no custom messages/capabilities, standard LSP only) |
 
 ## Normative validation rules
@@ -85,6 +85,10 @@ workspace/LSP layers; later phases add keys alongside these.
 - Budget diagnostics default severities apply when no override is present;
   `off` suppresses a diagnostic; `budget.warnings = false` additionally
   suppresses the threshold codes (limit diagnostics remain).
+- `inlayHints.types` and `inlayHints.parameterNames` must be booleans; the
+  defaults are `true` for each. Invalid values warn and fall back per key;
+  disabling inlay hints has no effect on diagnostics, formatting, or
+  `budget.codeLens`.
 
 ## Examples
 
@@ -109,6 +113,10 @@ Workspace-root `.picolsp.json`:
       "token-threshold": "information",
       "char-limit": "error"
     }
+  },
+  "inlayHints": {
+    "types": true,
+    "parameterNames": false
   }
 }
 ```
@@ -157,9 +165,8 @@ nested-root ownership.
 
 ## Open unknowns / probe tasks
 
-- Additional keys added by later phases (`inlayHints`,
-  `experimental.budgetNotifications` activation) must update this spec and
-  `docs/schemas/picolsp.schema.json` together.
+- `experimental.budgetNotifications` activation remains a Phase 7 task and
+  must update this spec and `docs/schemas/picolsp.schema.json` together.
 - Editor `$schema` association/documentation wording beyond the checked-in
   schema file is deferred to Phase 7 plugin/docs work.
 
@@ -170,3 +177,5 @@ nested-root ownership.
   artifact, examples, and contract tests recorded.
 - 2026-12-21: Phase 4 activates `metaFiles` glob validation/loading and
   all type/annotation codes in `diagnostics.severities`; schema updated.
+- 2026-12-22: Phase 6 activates `inlayHints.types` and
+  `inlayHints.parameterNames` (boolean defaults true); schema updated.

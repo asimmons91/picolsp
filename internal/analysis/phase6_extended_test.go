@@ -1,0 +1,663 @@
+package analysis
+
+import (
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/asimmons91/picolsp/internal/assembly"
+	"github.com/asimmons91/picolsp/internal/config"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+func tokenByText(t *testing.T, toks []SemanticToken, code, text string, nth int) SemanticToken {
+	t.Helper()
+	n := 0
+	for _, tok := range toks {
+		if tok.Span.Start >= 0 && tok.Span.End <= len(code) && code[tok.Span.Start:tok.Span.End] == text {
+			if n == nth {
+				return tok
+			}
+			n++
+		}
+	}
+	t.Fatalf("token %q[%d] not found in %+v", text, nth, toks)
+	return SemanticToken{}
+}
+
+func TestSemanticLegendAndClassificationTable(t *testing.T) {
+	wantTypes := []string{"keyword", "comment", "string", "number", "operator", "function", "method", "variable", "parameter", "property", "type", "class", "enum", "enumMember", "typeParameter", "label", "macro"}
+	wantMods := []string{"declaration", "defaultLibrary", "deprecated", "documentation"}
+	if !reflect.DeepEqual(SemanticTokenTypes, wantTypes) {
+		t.Fatalf("types = %v", SemanticTokenTypes)
+	}
+	if !reflect.DeepEqual(SemanticTokenModifiers, wantMods) {
+		t.Fatalf("mods = %v", SemanticTokenModifiers)
+	}
+	code := `---@generic T: Base
+---@param x T
+---@return T
+local function id(x) return x end
+---@class Base
+---@field hp number
+---@class Child : Base
+---@field item Child
+---@alias Mode "a"|"b"
+---@enum State
+---@field idle number
+State = {idle = 0}
+---@type State
+local s
+local cur = State.idle
+local v = s.idle
+local q = {anon = 2}
+local f = function() end
+---@deprecated old
+local function old() end
+print(id(cur), old())
+local t = {hp = 1}
+local h = t.hp
+function Base:heal(amount)
+  self.hp = self.hp + amount
+end
+local b = t
+b:heal(1)
+?cur
+::again::
+goto again
+--- plain doc
+---- not doc
+--[[ long comment ]]
+// slash comment
+local st = 0x1.8
+`
+	u, uri := analyzeLua(t, code)
+	toks := u.SemanticTokensFor(uri)
+	if len(toks) == 0 {
+		t.Fatal("no semantic tokens")
+	}
+	check := func(text string, nth int, typ string, mods ...string) {
+		t.Helper()
+		tok := tokenByText(t, toks, code, text, nth)
+		if tok.Type != typ {
+			t.Errorf("%q[%d] type = %q, want %q (token %+v)", text, nth, tok.Type, typ, tok)
+		}
+		if len(mods) == 0 {
+			if len(tok.Modifiers) != 0 {
+				t.Errorf("%q[%d] mods = %v, want none", text, nth, tok.Modifiers)
+			}
+			return
+		}
+		if !reflect.DeepEqual(tok.Modifiers, mods) {
+			t.Errorf("%q[%d] mods = %v, want %v", text, nth, tok.Modifiers, mods)
+		}
+	}
+	check("---", 0, "comment", "documentation")
+	check("@generic", 0, "keyword", "documentation")
+	check("T", 0, "typeParameter", "declaration", "documentation")
+	check("Base", 0, "class", "documentation") // generic constraint use
+	check("@param", 0, "keyword", "documentation")
+	check("T", 1, "typeParameter", "documentation")
+	check("@return", 0, "keyword", "documentation")
+	check("T", 2, "typeParameter", "documentation")
+	check("id", 0, "function", "declaration")
+	check("local", 0, "keyword")
+	check("x", 0, "parameter", "declaration")
+	check("Base", 1, "class", "declaration", "documentation")
+	check("Child", 0, "class", "declaration", "documentation")
+	check("Base", 2, "class", "documentation")
+	check("Child", 1, "class", "documentation")
+	check("Mode", 0, "type", "declaration", "documentation")
+	check("State", 0, "enum", "declaration", "documentation")
+	check("State", 1, "variable", "declaration")
+	check("idle", 0, "property", "declaration")
+	check("s", 0, "variable", "declaration")
+	check("cur", 0, "variable", "declaration")
+	check("State", 2, "enum", "documentation")
+	check("State", 3, "variable")
+	check("idle", 1, "enumMember")
+	check("v", 0, "variable", "declaration")
+	check("s", 1, "variable")
+	check("idle", 2, "enumMember")
+	check("q", 0, "variable", "declaration")
+	check("anon", 0, "property", "declaration")
+	check("f", 0, "function", "declaration")
+	check("old", 0, "function", "declaration", "deprecated")
+	check("print", 0, "function", "defaultLibrary")
+	check("id", 1, "function")
+	check("old", 1, "function", "deprecated")
+	check("t", 0, "variable", "declaration")
+	check("hp", 0, "property", "declaration")
+	check("h", 0, "variable", "declaration")
+	check("hp", 1, "property")
+	check("heal", 0, "method", "declaration")
+	check("amount", 0, "parameter", "declaration")
+	check("self", 0, "parameter")
+	if tok := tokenByText(t, toks, code, "hp", 2); tok.Type != "property" {
+		t.Errorf("hp[2] type = %q", tok.Type)
+	}
+	check("b", 0, "variable", "declaration")
+	check("heal", 1, "method")
+	check("?", 0, "keyword")
+	check("::", 0, "operator")
+	check("again", 0, "label")
+	check("again", 1, "label")
+	commentLine := func(lineText string) SemanticToken {
+		t.Helper()
+		idx := strings.Index(code, lineText)
+		if idx < 0 {
+			t.Fatalf("comment line %q missing", lineText)
+		}
+		for _, tok := range toks {
+			if tok.Span.Start == idx {
+				return tok
+			}
+		}
+		t.Fatalf("no token starts comment line %q (all=%+v)", lineText, toks)
+		return SemanticToken{}
+	}
+	if tok := commentLine("--- plain doc"); tok.Type != "comment" || !reflect.DeepEqual(tok.Modifiers, []string{"documentation"}) {
+		t.Errorf("plain doc token = %+v", tok)
+	}
+	if tok := commentLine("---- not doc"); tok.Type != "comment" || len(tok.Modifiers) != 0 {
+		t.Errorf("four-dash comment token = %+v", tok)
+	}
+	if tok := commentLine("--[[ long comment ]]"); tok.Type != "comment" || len(tok.Modifiers) != 0 {
+		t.Errorf("long comment token = %+v", tok)
+	}
+	if tok := commentLine("// slash comment"); tok.Type != "comment" || len(tok.Modifiers) != 0 {
+		t.Errorf("slash comment token = %+v", tok)
+	}
+	check("0x1.8", 0, "number")
+
+	// Sorted, non-overlapping, non-empty, and modifier order fixed.
+	lastEnd := -1
+	for i, tok := range toks {
+		if tok.Span.Start >= tok.Span.End {
+			t.Fatalf("empty token %+v", tok)
+		}
+		if tok.Span.Start < lastEnd {
+			t.Fatalf("overlapping token %d %+v after end %d", i, tok, lastEnd)
+		}
+		lastEnd = tok.Span.End
+		if tok.URI != uri {
+			t.Fatalf("token URI = %q, want %q", tok.URI, uri)
+		}
+	}
+}
+
+func TestSemanticDirectivesMultilineAndCartMapping(t *testing.T) {
+	dir := t.TempDir()
+	libPath := filepath.Join(dir, "lib.lua")
+	libCode := "  #include nested.lua\nlocal nested = {x = 1}\n"
+	write := func(p, c string) {
+		t.Helper()
+		if err := writeFileBytes(p, []byte(c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(libPath, libCode)
+	write(filepath.Join(dir, "nested.lua"), "local n = 2\n")
+	cartPath := filepath.Join(dir, "main.p8")
+	cartCode := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include lib.lua\nlocal s = [[a\r\nb]]\r\nlocal z = 1\r\n__gfx__\n00\n"
+	write(cartPath, cartCode)
+	cartURI := source.FileURI(cartPath)
+	cu := Analyze(assembly.Root{Kind: assembly.RootCart, URI: cartURI, Path: cartPath, Data: []byte(cartCode)}, assembly.OSResolver{}, config.Default())
+
+	ctoks := cu.SemanticTokensFor(cartURI)
+	macro := tokenByText(t, ctoks, cartCode, "#include", 0)
+	wantKwStart := strings.Index(cartCode, "#include")
+	if macro.Type != "macro" || macro.Span.Start != wantKwStart || macro.Span.End != wantKwStart+len("#include") {
+		t.Fatalf("directive macro = %+v", macro)
+	}
+	fn := tokenByText(t, ctoks, cartCode, "lib.lua", 0)
+	if fn.Type != "string" {
+		t.Fatalf("directive filename = %+v", fn)
+	}
+	if strings.Contains(cartCode[:len(cartCode)], "__gfx__") {
+		for _, tok := range ctoks {
+			if tok.Span.Start >= strings.Index(cartCode, "__gfx__") {
+				t.Fatalf("non-code section tokenized: %+v", tok)
+			}
+		}
+	}
+	// Multiline long string split per line; CRLF not included in token spans.
+	parts := 0
+	for _, tok := range ctoks {
+		if tok.Type == "string" && tok.Span.Start >= strings.Index(cartCode, "[[a") && tok.Span.End <= strings.Index(cartCode, "b]]")+3 {
+			parts++
+			if strings.ContainsAny(cartCode[tok.Span.Start:tok.Span.End], "\r\n") {
+				t.Fatalf("multiline split token contains line ending: %+v", tok)
+			}
+		}
+	}
+	if parts < 2 {
+		t.Fatalf("long string line tokens = %d (all=%+v)", parts, ctoks)
+	}
+	// Included .lua gets its own origin-level directive tokens (nested include).
+	libURI := source.FileURI(libPath)
+	ltoks := cu.SemanticTokensFor(libURI)
+	lm := tokenByText(t, ltoks, libCode, "#include", 0)
+	if lm.Type != "macro" || lm.Span.Start != 2 {
+		t.Fatalf("nested directive macro = %+v", lm)
+	}
+	ln := tokenByText(t, ltoks, libCode, "nested.lua", 0)
+	if ln.Type != "string" {
+		t.Fatalf("nested directive filename = %+v", ln)
+	}
+	// No token duplicates from the flat lexical stream on directive lines.
+	for _, tok := range ltoks {
+		if tok.Span.Start < 22 {
+			if tok.Type != "macro" && tok.Type != "string" {
+				t.Fatalf("lexical token leaked on directive line: %+v", tok)
+			}
+		}
+	}
+}
+
+func TestSemanticCartTabsAndSourceMapFiltering(t *testing.T) {
+	cartCode := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nlocal a = 1\n-->8\nlocal b = 2\n"
+	p := filepath.Join(t.TempDir(), "tabs.p8")
+	uri := source.FileURI(p)
+	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: uri, Path: p, Data: []byte(cartCode)}, assembly.OSResolver{}, config.Default())
+	toks := u.SemanticTokensFor(uri)
+	tokB := tokenByText(t, toks, cartCode, "b", 0)
+	if tokB.Type != "variable" || tokB.Span.Start != strings.LastIndex(cartCode, "b") {
+		t.Fatalf("tab1 token = %+v", tokB)
+	}
+	for _, tok := range toks {
+		if tok.Span.Start < len("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n") {
+			t.Fatalf("header token emitted: %+v", tok)
+		}
+	}
+	// "-->8" marker line is a plain comment, not documentation.
+	for _, tok := range toks {
+		if cartCode[tok.Span.Start:tok.Span.End] == "-->8" && (tok.Type != "comment" || len(tok.Modifiers) != 0) {
+			t.Fatalf("marker token = %+v", tok)
+		}
+	}
+}
+
+func TestFoldingRangesBlocksRegionsAndLongTokens(t *testing.T) {
+	code := `-- #region top
+function f(a)
+  if a then
+    return {
+      x = 1,
+      y = {
+        z = 2,
+      },
+    }
+  elseif a == nil then
+    print("no")
+  else
+    do
+      local x = 1
+    end
+  end
+end
+-- #endregion
+// #region slash
+local a = 1
+-- #endregion
+-- #region unmatched
+local b = 2
+local s = [[multi
+line]]
+single = 1
+`
+	u, uri := analyzeLua(t, code)
+	got := u.FoldingRangesFor(uri)
+	want := []FoldingRange{
+		{0, 16, "region"},
+		{1, 15, "region"},
+		{2, 14, "region"},
+		{3, 7, "region"},
+		{5, 6, "region"},
+		{12, 13, "region"},
+		{18, 19, "region"},
+		{21, 25, "region"},
+		{23, 24, "comment"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("folding ranges = %+v, want %+v", got, want)
+	}
+}
+
+func TestFoldingCartSectionsTabsAndRegionBoundaries(t *testing.T) {
+	cart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n-- #region r1\nlocal a=1\n-->8\n-- #region r2\nlocal b=2\n-- #endregion\n__gfx__\n00\n__map__\n\n__lua__\nlocal c=3\n"
+	p := filepath.Join(t.TempDir(), "folds.p8")
+	uri := source.FileURI(p)
+	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: uri, Path: p, Data: []byte(cart)}, assembly.OSResolver{}, config.Default())
+	got := u.FoldingRangesFor(uri)
+	contains := func(r FoldingRange) bool {
+		for _, g := range got {
+			if g == r {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range []FoldingRange{
+		{2, 8, "region"},   // __lua__ section 1
+		{3, 4, "region"},   // tab0 and unmatched #region r1
+		{5, 8, "region"},   // tab1 clipped at next section
+		{6, 7, "region"},   // matched #region r2
+		{9, 10, "region"},  // __gfx__ section
+		{13, 13, "region"}, // duplicate __lua__ single-line section? omitted
+	} {
+		if r == (FoldingRange{13, 13, "region"}) {
+			if contains(r) {
+				t.Fatalf("single-line section should be omitted: %+v", got)
+			}
+			continue
+		}
+		if !contains(r) {
+			t.Errorf("missing fold %+v in %+v", r, got)
+		}
+	}
+	// Empty __map__ section (line 11 delimiter, line 12 blank body: non-empty
+	// line counts as a line before next section? next delimiter line13 -> end 12)
+	// The marker does not pair across tabs/sections; unmatched #region r1
+	// folded to end of tab0 rather than pairing with an endregion in tab1.
+	if contains(FoldingRange{3, 7, "region"}) {
+		t.Fatalf("region paired across tab boundary: %+v", got)
+	}
+}
+
+func indexIdentifierInLine(line, ident string) int {
+	for start := 0; start < len(line); {
+		idx := strings.Index(line[start:], ident)
+		if idx < 0 {
+			return -1
+		}
+		abs := start + idx
+		beforeOK := abs == 0 || !isIdentChar(line[abs-1])
+		after := abs + len(ident)
+		afterOK := after >= len(line) || !isIdentChar(line[after])
+		if beforeOK && afterOK {
+			return abs
+		}
+		start = abs + 1
+	}
+	return -1
+}
+
+func isIdentChar(b byte) bool {
+	return b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+func TestInlayHintsTypesHidingLoopsAndPlacement(t *testing.T) {
+	code := `---@type number
+local annotated = 1
+---@class Player
+local Player = {}
+local a, b = 1, "s"
+local n = nil
+local u
+u = 2
+local reassigned = 1
+reassigned = 2
+for i = 1, 3 do end
+---@type number
+for j = 1, 3 do end
+for k, v in pairs({1, 2}) do end
+local t = {field = 1}
+t.other = 2
+local function f(p) return p end
+local missing = unknown_global
+---@return number|string
+local function pick() end
+local union = pick()
+local crlf = 1
+`
+	u, uri := analyzeLua(t, code)
+	hints := u.InlayHintsFor(uri, config.Default().InlayHints)
+	byOffset := map[int]InlayHint{}
+	for _, h := range hints {
+		if h.Kind == "type" {
+			byOffset[h.Offset] = h
+			if h.PaddingLeft || h.PaddingRight {
+				t.Errorf("type hint padding = %+v", h)
+			}
+		}
+	}
+	lines := strings.Split(code, "\n")
+	hasAfter := func(line int, ident string, wantLabel string) {
+		t.Helper()
+		if line < 0 || line >= len(lines) {
+			t.Fatalf("bad line %d", line)
+		}
+		lineStart := 0
+		for i := 0; i < line; i++ {
+			lineStart += len(lines[i]) + 1
+		}
+		pos := indexIdentifierInLine(lines[line], ident)
+		if pos < 0 {
+			t.Fatalf("identifier %q not in line %d %q", ident, line, lines[line])
+		}
+		off := lineStart + pos + len(ident)
+		h, ok := byOffset[off]
+		if !ok {
+			t.Errorf("no hint after %q on line %d (all=%+v)", ident, line, hints)
+			return
+		}
+		if h.Label != wantLabel {
+			t.Errorf("hint after %q line %d = %q, want %q", ident, line, h.Label, wantLabel)
+		}
+	}
+	hasAfter(4, "a", ": number")
+	hasAfter(4, "b", ": string")
+	hasAfter(5, "n", ": nil")
+	hasAfter(6, "u", ": number")
+	hasAfter(8, "reassigned", ": number")
+	hasAfter(10, "i", ": number")
+	hasAfter(14, "t", ": {field: number, other: number}")
+	hasAfter(20, "union", ": number|string")
+	hasAfter(21, "crlf", ": number")
+	// Hidden lines/tokens: annotated local (1), Player class table (3),
+	// annotated for var (12), k/v any (13), table field assignment (15),
+	// reassigner (9), function params/local function (16), missing unknown (17).
+	for _, h := range hints {
+		if h.Kind != "type" {
+			continue
+		}
+		line := strings.Count(code[:h.Offset], "\n")
+		switch line {
+		case 1, 3, 9, 12, 13, 15, 16, 17:
+			t.Errorf("unexpected type hint on hidden line %d: %+v", line, h)
+		}
+		if h.Label == ": any" || h.Label == ": unknown" || h.Label == ": error" {
+			t.Errorf("non-concrete type hint: %+v", h)
+		}
+	}
+	noTypes := u.InlayHintsFor(uri, config.InlayHintsConfig{Types: false, ParameterNames: true})
+	for _, h := range noTypes {
+		if h.Kind == "type" {
+			t.Fatalf("type hint with types toggle off: %+v", h)
+		}
+	}
+	noParams := u.InlayHintsFor(uri, config.InlayHintsConfig{Types: true, ParameterNames: false})
+	for _, h := range noParams {
+		if h.Kind == "parameter" {
+			t.Fatalf("parameter hint with toggle off: %+v", h)
+		}
+	}
+	if len(u.InlayHintsFor(uri, config.InlayHintsConfig{})) != 0 {
+		t.Fatal("hints emitted with both toggles off")
+	}
+}
+
+func TestInlayHintsParametersOverloadsMethodsAndHiding(t *testing.T) {
+	code := `---@class Player
+---@field hp number
+function Player:heal(amount)
+  self.hp = self.hp + amount
+end
+---@type Player
+local p
+---@param a number
+---@param b? string
+local function fn(a, b) end
+fn(1, "x")
+fn(1)
+---@overload fun(x: number): number
+---@overload fun(x: string): string
+local function both(x) return x end
+both(1)
+both("s")
+both(true)
+local function var(a, ...) end
+var(1, 2, 3)
+local function ret() return 1, 2 end
+local function take(a, b) end
+take(ret())
+---@type any
+local dyn
+dyn(1)
+---@type fun(a: number, b: number)
+local typed
+typed(1, 2)
+p:heal(5)
+local function nn(n) end
+nn(n)
+local strcall = fn"x"
+local tblcall = fn{1}
+`
+	u, uri := analyzeLua(t, code)
+	hints := u.InlayHintsFor(uri, config.Default().InlayHints)
+	lineOf := func(off int) int { return strings.Count(code[:off], "\n") }
+	paramLines := map[int][]string{}
+	for _, h := range hints {
+		if h.Kind == "parameter" {
+			if h.PaddingLeft || !h.PaddingRight {
+				t.Errorf("parameter hint padding = %+v", h)
+			}
+			paramLines[lineOf(h.Offset)] = append(paramLines[lineOf(h.Offset)], h.Label)
+		}
+	}
+	expectLine := func(line int, labels ...string) {
+		t.Helper()
+		if !reflect.DeepEqual(paramLines[line], labels) {
+			t.Errorf("line %d param hints = %v, want %v (all=%+v)", line, paramLines[line], labels, paramLines)
+		}
+	}
+	expectLine(10, "a:", "b:")
+	expectLine(11, "a:")
+	expectLine(15) // ambiguous overload
+	expectLine(16) // ambiguous overload
+	expectLine(17, "x:")
+	expectLine(19, "a:")
+	expectLine(22, "a:")
+	expectLine(25) // any target
+	expectLine(28, "a:", "b:")
+	expectLine(29, "amount:")
+	// nn(n) has argument text equal to param name; fn"x" and fn{1} are
+	// table/string calls and produce no hints.
+	expectLine(31)
+	expectLine(33)
+	expectLine(34)
+	for i := 1; i < len(hints); i++ {
+		if hints[i].Offset < hints[i-1].Offset {
+			t.Fatalf("hints unsorted: %+v", hints)
+		}
+	}
+}
+
+func TestInlayHintsCartIncludesOriginOffsets(t *testing.T) {
+	dir := t.TempDir()
+	libPath := filepath.Join(dir, "lib.lua")
+	libCode := "local function add(a, b) end\nlocal result = 1\n"
+	if err := writeFileBytes(libPath, []byte(libCode)); err != nil {
+		t.Fatal(err)
+	}
+	cartPath := filepath.Join(dir, "main.p8")
+	cartCode := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include lib.lua\nlocal x = 1\n-->8\nadd(1, 2)\n__gfx__\n00\n"
+	if err := writeFileBytes(cartPath, []byte(cartCode)); err != nil {
+		t.Fatal(err)
+	}
+	cartURI := source.FileURI(cartPath)
+	libURI := source.FileURI(libPath)
+	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: cartURI, Path: cartPath, Data: []byte(cartCode)}, assembly.OSResolver{}, config.Default())
+	ch := u.InlayHintsFor(cartURI, config.Default().InlayHints)
+	if len(ch) == 0 {
+		t.Fatal("no cart hints")
+	}
+	for _, h := range ch {
+		if h.URI != cartURI || h.Offset < 0 || h.Offset > len(cartCode) {
+			t.Fatalf("bad cart hint %+v", h)
+		}
+		if h.Offset >= strings.Index(cartCode, "__gfx__") {
+			t.Fatalf("hint mapped to non-code region: %+v", h)
+		}
+	}
+	foundParam := false
+	for _, h := range ch {
+		if h.Kind == "parameter" && h.Label == "a:" || h.Label == "b:" {
+			foundParam = true
+		}
+	}
+	if !foundParam {
+		t.Fatalf("cart call hints missing: %+v", ch)
+	}
+	lh := u.InlayHintsFor(libURI, config.Default().InlayHints)
+	foundResult := false
+	for _, h := range lh {
+		if h.URI == libURI && h.Kind == "type" && h.Label == ": number" && h.Offset == strings.Index(libCode, "result")+len("result") {
+			foundResult = true
+		}
+	}
+	if !foundResult {
+		t.Fatalf("included lua type hint missing: %+v", lh)
+	}
+}
+
+func TestFoldingBOMRegionMarker(t *testing.T) {
+	code := "\xEF\xBB\xBF-- #region bom\nlocal x = 1\n-- #endregion\n"
+	p := filepath.Join(t.TempDir(), "bom.lua")
+	if err := writeFileBytes(p, []byte(code)); err != nil {
+		t.Fatal(err)
+	}
+	uri := source.FileURI(p)
+	u := Analyze(assembly.Root{Kind: assembly.RootStandalone, URI: uri, Path: p, Data: []byte(code)}, assembly.OSResolver{}, config.Default())
+	ranges := u.FoldingRangesFor(uri)
+	found := false
+	for _, r := range ranges {
+		if r.StartLine == 0 && r.EndLine == 1 && r.Kind == "region" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("BOM region fold missing: %+v", ranges)
+	}
+}
+
+func TestSemanticSelfOnlyParameterAndFoldingCartWithoutLua(t *testing.T) {
+	code := "local self = 1\nlocal function f(self) return self end\n"
+	u, uri := analyzeLua(t, code)
+	toks := u.SemanticTokensFor(uri)
+	// The first local self is a variable, not a parameter.
+	selfTok := tokenByText(t, toks, code, "self", 0)
+	if selfTok.Type != "variable" {
+		t.Fatalf("local self type = %q", selfTok.Type)
+	}
+	paramTok := tokenByText(t, toks, code, "self", 1)
+	if paramTok.Type != "parameter" {
+		t.Fatalf("parameter self type = %q", paramTok.Type)
+	}
+	// Cart sections still fold when there is no __lua__ code region.
+	cart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__gfx__\n00\n11\n"
+	p := filepath.Join(t.TempDir(), "nogfx.p8")
+	cu := Analyze(assembly.Root{Kind: assembly.RootCart, URI: source.FileURI(p), Path: p, Data: []byte(cart)}, assembly.OSResolver{}, config.Default())
+	ranges := cu.FoldingRangesFor(source.FileURI(p))
+	found := false
+	for _, r := range ranges {
+		if r.StartLine == 2 && r.EndLine == 4 && r.Kind == "region" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("cart section fold without lua missing: %+v", ranges)
+	}
+}

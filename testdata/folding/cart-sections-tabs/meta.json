@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "cart-sections-tabs",
+  "description": "Golden line-based folding ranges for cart sections, tabs, and per-tab region markers.",
+  "tags": [
+    "folding",
+    "cart",
+    "tabs"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "ranges": "folding.golden.json"
+  },
+  "notes": "Header stays unfolded; empty __map__ section omitted; markers do not pair across tabs or sections."
+}

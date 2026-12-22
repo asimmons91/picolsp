@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "name": "budget-refusal",
+  "description": "Formatting a near-limit standalone unit that would exceed the PICO-8 character limit is refused.",
+  "tags": [
+    "formatting",
+    "budget",
+    "refusal"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "options": {
+      "tabSize": 2,
+      "insertSpaces": true
+    },
+    "refused": true,
+    "error": "formatting would exceed PICO-8 character limit: 65536 / 65535",
+    "charLimit": 65535
+  },
+  "notes": "Before formatting the unit has 65534 characters; adding spaces around = would raise it to 65536 > 65535, so no edits are returned."
+}

@@ -1,0 +1,59 @@
+[
+  {
+    "title": "Suppress assign-type-mismatch with ---@diagnostic",
+    "kind": "quickfix",
+    "diagnosticCode": "assign-type-mismatch",
+    "edits": [
+      {
+        "startLine": 1,
+        "startCharacter": 0,
+        "endLine": 1,
+        "endCharacter": 0,
+        "newText": "---@diagnostic disable-next-line: assign-type-mismatch\n"
+      }
+    ]
+  },
+  {
+    "title": "Suppress undefined-global with ---@diagnostic",
+    "kind": "quickfix",
+    "diagnosticCode": "undefined-global",
+    "edits": [
+      {
+        "startLine": 3,
+        "startCharacter": 0,
+        "endLine": 3,
+        "endCharacter": 0,
+        "newText": "  ---@diagnostic disable-next-line: undefined-global\n"
+      }
+    ]
+  },
+  {
+    "title": "Suppress malformed-annotation with ---@diagnostic",
+    "kind": "quickfix",
+    "diagnosticCode": "malformed-annotation",
+    "edits": [
+      {
+        "startLine": 5,
+        "startCharacter": 0,
+        "endLine": 5,
+        "endCharacter": 0,
+        "newText": "---@diagnostic disable-next-line: malformed-annotation\n"
+      }
+    ]
+  },
+  {
+    "title": "Remove malformed annotation",
+    "kind": "quickfix",
+    "isPreferred": false,
+    "diagnosticCode": "malformed-annotation",
+    "edits": [
+      {
+        "startLine": 5,
+        "startCharacter": 0,
+        "endLine": 6,
+        "endCharacter": 0,
+        "newText": ""
+      }
+    ]
+  }
+]

@@ -1,0 +1,1002 @@
+[
+  {
+    "line": 0,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 0,
+    "startChar": 3,
+    "length": 6,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 0,
+    "startChar": 9,
+    "length": 1,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 0,
+    "startChar": 10,
+    "length": 6,
+    "type": "class",
+    "modifiers": [
+      "declaration",
+      "documentation"
+    ]
+  },
+  {
+    "line": 1,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 1,
+    "startChar": 3,
+    "length": 6,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 1,
+    "startChar": 9,
+    "length": 10,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 3,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 3,
+    "startChar": 3,
+    "length": 6,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 3,
+    "startChar": 9,
+    "length": 1,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 3,
+    "startChar": 10,
+    "length": 4,
+    "type": "type",
+    "modifiers": [
+      "declaration",
+      "documentation"
+    ]
+  },
+  {
+    "line": 3,
+    "startChar": 14,
+    "length": 13,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 5,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 5,
+    "startChar": 3,
+    "length": 8,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 5,
+    "startChar": 11,
+    "length": 1,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 5,
+    "startChar": 12,
+    "length": 1,
+    "type": "typeParameter",
+    "modifiers": [
+      "declaration",
+      "documentation"
+    ]
+  },
+  {
+    "line": 6,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 6,
+    "startChar": 3,
+    "length": 6,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 6,
+    "startChar": 9,
+    "length": 7,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 6,
+    "startChar": 16,
+    "length": 1,
+    "type": "typeParameter",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 7,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 7,
+    "startChar": 3,
+    "length": 7,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 7,
+    "startChar": 10,
+    "length": 1,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 7,
+    "startChar": 11,
+    "length": 1,
+    "type": "typeParameter",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 8,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 8,
+    "startChar": 6,
+    "length": 8,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 8,
+    "startChar": 15,
+    "length": 8,
+    "type": "function",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 8,
+    "startChar": 23,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 8,
+    "startChar": 24,
+    "length": 5,
+    "type": "parameter",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 8,
+    "startChar": 29,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 9,
+    "startChar": 2,
+    "length": 6,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 9,
+    "startChar": 9,
+    "length": 5,
+    "type": "parameter",
+    "modifiers": []
+  },
+  {
+    "line": 10,
+    "startChar": 0,
+    "length": 3,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 11,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 11,
+    "startChar": 3,
+    "length": 11,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 12,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 12,
+    "startChar": 6,
+    "length": 8,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 12,
+    "startChar": 15,
+    "length": 3,
+    "type": "function",
+    "modifiers": [
+      "declaration",
+      "deprecated"
+    ]
+  },
+  {
+    "line": 12,
+    "startChar": 18,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 12,
+    "startChar": 19,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 12,
+    "startChar": 21,
+    "length": 3,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 13,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 13,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 13,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 13,
+    "startChar": 10,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 13,
+    "startChar": 11,
+    "length": 2,
+    "type": "property",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 13,
+    "startChar": 14,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 13,
+    "startChar": 16,
+    "length": 1,
+    "type": "number",
+    "modifiers": []
+  },
+  {
+    "line": 13,
+    "startChar": 17,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 14,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 14,
+    "startChar": 6,
+    "length": 8,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 14,
+    "startChar": 15,
+    "length": 4,
+    "type": "function",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 14,
+    "startChar": 19,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 14,
+    "startChar": 20,
+    "length": 6,
+    "type": "parameter",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 14,
+    "startChar": 26,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 2,
+    "length": 1,
+    "type": "variable",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 3,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 4,
+    "length": 2,
+    "type": "property",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 7,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 9,
+    "length": 1,
+    "type": "variable",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 10,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 11,
+    "length": 2,
+    "type": "property",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 14,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 15,
+    "startChar": 16,
+    "length": 6,
+    "type": "parameter",
+    "modifiers": []
+  },
+  {
+    "line": 16,
+    "startChar": 0,
+    "length": 3,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 17,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 17,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 17,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 17,
+    "startChar": 10,
+    "length": 6,
+    "type": "string",
+    "modifiers": []
+  },
+  {
+    "line": 18,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 18,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 18,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 18,
+    "startChar": 10,
+    "length": 5,
+    "type": "number",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 0,
+    "length": 5,
+    "type": "function",
+    "modifiers": [
+      "defaultLibrary"
+    ]
+  },
+  {
+    "line": 19,
+    "startChar": 5,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 6,
+    "length": 8,
+    "type": "function",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 14,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 15,
+    "length": 1,
+    "type": "variable",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 16,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 17,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 19,
+    "length": 3,
+    "type": "function",
+    "modifiers": [
+      "deprecated"
+    ]
+  },
+  {
+    "line": 19,
+    "startChar": 22,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 23,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 24,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 26,
+    "length": 1,
+    "type": "variable",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 27,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 29,
+    "length": 1,
+    "type": "variable",
+    "modifiers": []
+  },
+  {
+    "line": 19,
+    "startChar": 30,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 20,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 20,
+    "startChar": 3,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 20,
+    "startChar": 8,
+    "length": 1,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 20,
+    "startChar": 9,
+    "length": 5,
+    "type": "enum",
+    "modifiers": [
+      "declaration",
+      "documentation"
+    ]
+  },
+  {
+    "line": 21,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 21,
+    "startChar": 3,
+    "length": 6,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 21,
+    "startChar": 9,
+    "length": 12,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 22,
+    "startChar": 0,
+    "length": 5,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 22,
+    "startChar": 6,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 22,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 22,
+    "startChar": 9,
+    "length": 4,
+    "type": "property",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 22,
+    "startChar": 14,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 22,
+    "startChar": 16,
+    "length": 1,
+    "type": "number",
+    "modifiers": []
+  },
+  {
+    "line": 22,
+    "startChar": 17,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 23,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 23,
+    "startChar": 6,
+    "length": 3,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 23,
+    "startChar": 10,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 23,
+    "startChar": 12,
+    "length": 5,
+    "type": "variable",
+    "modifiers": []
+  },
+  {
+    "line": 23,
+    "startChar": 17,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 23,
+    "startChar": 18,
+    "length": 4,
+    "type": "enumMember",
+    "modifiers": []
+  },
+  {
+    "line": 24,
+    "startChar": 0,
+    "length": 3,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 24,
+    "startChar": 3,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 24,
+    "startChar": 8,
+    "length": 1,
+    "type": "comment",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 24,
+    "startChar": 9,
+    "length": 5,
+    "type": "enum",
+    "modifiers": [
+      "documentation"
+    ]
+  },
+  {
+    "line": 25,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 25,
+    "startChar": 6,
+    "length": 5,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 26,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 26,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 26,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 26,
+    "startChar": 10,
+    "length": 5,
+    "type": "variable",
+    "modifiers": []
+  },
+  {
+    "line": 26,
+    "startChar": 15,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 26,
+    "startChar": 16,
+    "length": 4,
+    "type": "enumMember",
+    "modifiers": []
+  },
+  {
+    "line": 27,
+    "startChar": 0,
+    "length": 1,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 27,
+    "startChar": 1,
+    "length": 3,
+    "type": "variable",
+    "modifiers": []
+  },
+  {
+    "line": 28,
+    "startChar": 0,
+    "length": 2,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 28,
+    "startChar": 2,
+    "length": 5,
+    "type": "label",
+    "modifiers": []
+  },
+  {
+    "line": 28,
+    "startChar": 7,
+    "length": 2,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 29,
+    "startChar": 0,
+    "length": 4,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 29,
+    "startChar": 5,
+    "length": 5,
+    "type": "label",
+    "modifiers": []
+  }
+]

@@ -23,6 +23,7 @@ type Config struct {
 	Workspace    WorkspaceConfig
 	Budget       BudgetConfig
 	Diagnostics  DiagnosticsConfig
+	InlayHints   InlayHintsConfig
 	MetaFiles    []string
 	Experimental ExperimentalConfig
 }
@@ -45,6 +46,11 @@ type DiagnosticsConfig struct {
 	Severities map[string]string
 }
 
+type InlayHintsConfig struct {
+	Types          bool
+	ParameterNames bool
+}
+
 type ExperimentalConfig struct {
 	BudgetNotifications bool
 }
@@ -56,6 +62,7 @@ func Default() Config {
 		Workspace:    WorkspaceConfig{Exclude: []string{}},
 		Budget:       BudgetConfig{WarningThreshold: 90, Warnings: true, CodeLens: true},
 		Diagnostics:  DiagnosticsConfig{Severities: map[string]string{}},
+		InlayHints:   InlayHintsConfig{Types: true, ParameterNames: true},
 		MetaFiles:    []string{},
 		Experimental: ExperimentalConfig{BudgetNotifications: true},
 	}
@@ -67,6 +74,7 @@ type Layer struct {
 	Workspace    *WorkspaceLayer
 	Budget       *BudgetLayer
 	Diagnostics  *DiagnosticsLayer
+	InlayHints   *InlayHintsLayer
 	MetaFiles    *[]string
 	Experimental *ExperimentalLayer
 	Warnings     []string
@@ -89,6 +97,11 @@ type BudgetLayer struct {
 type DiagnosticsLayer struct {
 	Severities map[string]string
 	HasMap     bool
+}
+
+type InlayHintsLayer struct {
+	Types          *bool
+	ParameterNames *bool
 }
 
 type ExperimentalLayer struct {
@@ -185,6 +198,12 @@ func parseObject(obj map[string]any, l *Layer) {
 				l.parseDiagnostics(m)
 			} else {
 				l.warn("unknown configuration key %q: must be an object", "diagnostics")
+			}
+		case "inlayHints":
+			if m, ok := v.(map[string]any); ok {
+				l.parseInlayHints(m)
+			} else {
+				l.warn("unknown configuration key %q: must be an object", "inlayHints")
 			}
 		case "metaFiles":
 			arr, ok := stringArray(v)
@@ -388,6 +407,37 @@ func (l *Layer) parseDiagnostics(m map[string]any) {
 	}
 }
 
+func (l *Layer) parseInlayHints(m map[string]any) {
+	il := &InlayHintsLayer{}
+	parsed := false
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		switch k {
+		case "types":
+			b, ok := v.(bool)
+			if !ok {
+				l.warn("unknown configuration key %q: expected boolean", "inlayHints.types")
+				continue
+			}
+			il.Types = &b
+			parsed = true
+		case "parameterNames":
+			b, ok := v.(bool)
+			if !ok {
+				l.warn("unknown configuration key %q: expected boolean", "inlayHints.parameterNames")
+				continue
+			}
+			il.ParameterNames = &b
+			parsed = true
+		default:
+			l.warn("unknown configuration key %q", "inlayHints."+k)
+		}
+	}
+	if parsed {
+		l.InlayHints = il
+	}
+}
+
 func (l *Layer) parseExperimental(m map[string]any) {
 	el := &ExperimentalLayer{}
 	parsed := false
@@ -446,6 +496,14 @@ func Merge(base Config, layer Layer) Config {
 		}
 		for k, v := range layer.Diagnostics.Severities {
 			out.Diagnostics.Severities[k] = v
+		}
+	}
+	if layer.InlayHints != nil {
+		if layer.InlayHints.Types != nil {
+			out.InlayHints.Types = *layer.InlayHints.Types
+		}
+		if layer.InlayHints.ParameterNames != nil {
+			out.InlayHints.ParameterNames = *layer.InlayHints.ParameterNames
 		}
 	}
 	if layer.Experimental != nil && layer.Experimental.BudgetNotifications != nil {

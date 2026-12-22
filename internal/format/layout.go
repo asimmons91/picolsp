@@ -1,0 +1,365 @@
+// Package format implements the Phase 6 whitespace/indentation-only PICO-8 Lua
+// formatter and document layout helpers shared with editor features.
+package format
+
+import (
+	"bytes"
+	"sort"
+	"strings"
+
+	"github.com/asimmons91/picolsp/internal/assembly"
+	"github.com/asimmons91/picolsp/internal/cart"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+// Line is one origin line with exact byte offsets. Content excludes the line
+// ending; End includes it. A trailing line ending yields a final empty line.
+type Line struct {
+	Start      int
+	ContentEnd int
+	End        int
+}
+
+// Content returns the line bytes without the ending.
+func (l Line) Content(text []byte) []byte {
+	if l.Start < 0 || l.ContentEnd < l.Start || l.ContentEnd > len(text) {
+		return nil
+	}
+	return text[l.Start:l.ContentEnd]
+}
+
+// SplitLines splits text into lines preserving exact line-ending bytes,
+// including a final empty line when text ends with a line ending (matching LSP
+// line numbering).
+func SplitLines(text []byte) []Line {
+	var lines []Line
+	start := 0
+	for i := 0; i < len(text); {
+		switch text[i] {
+		case '\r':
+			contentEnd := i
+			if i+1 < len(text) && text[i+1] == '\n' {
+				i += 2
+			} else {
+				i++
+			}
+			lines = append(lines, Line{Start: start, ContentEnd: contentEnd, End: i})
+			start = i
+		case '\n':
+			contentEnd := i
+			i++
+			lines = append(lines, Line{Start: start, ContentEnd: contentEnd, End: i})
+			start = i
+		default:
+			i++
+		}
+	}
+	if len(lines) == 0 || start < len(text) || start == len(text) && len(text) > 0 {
+		lines = append(lines, Line{Start: start, ContentEnd: len(text), End: len(text)})
+	}
+	return lines
+}
+
+// CodeLine is one line of the root code stream mapped to an origin line.
+type CodeLine struct {
+	Index      int
+	OriginLine int
+	Start      int
+	ContentEnd int
+	End        int
+}
+
+// DirectiveLine describes one recognized #include directive in origin
+// coordinates.
+type DirectiveLine struct {
+	LineIndex      int
+	KeywordStart   int
+	KeywordEnd     int
+	FilenameStart  int
+	FilenameEnd    int
+	LineStart      int
+	LineContentEnd int
+	// CodeStart and CodeEnd are offsets in the root code stream (used when
+	// sanitizing directives before parsing); origin offsets above are used for
+	// origin-level semantic token and formatter spans.
+	CodeStart int
+	CodeEnd   int
+}
+
+// CodeView is the root code view of a formatted/classified document.
+type CodeView struct {
+	Text                []byte // original root code bytes
+	ParseText           []byte // root code for lexing/parsing (BOM bytes blanked)
+	Lines               []CodeLine
+	LineByOrigin        map[int]int // origin line index -> code line index
+	Directives          []DirectiveLine
+	DirectiveLineSet    map[int]bool // origin line index
+	MarkerLines         map[int]bool // origin line index
+	MultiLineTokenLines map[int]bool // origin line index
+}
+
+// Layout is the origin document layout for a .p8 cart or .lua file.
+type Layout struct {
+	Text   []byte
+	IsCart bool
+	Cart   *cart.Cart
+	Lines  []Line
+	BOM    []byte
+	Code   *CodeView
+}
+
+// NewLayout builds origin/code line mapping, directive spans, marker lines and
+// multi-line token line sets for a document.
+func NewLayout(text []byte, isCart bool) *Layout {
+	l := &Layout{Text: text, IsCart: isCart, Lines: SplitLines(text)}
+	if len(text) >= 3 && bytes.Equal(text[:3], []byte{0xEF, 0xBB, 0xBF}) {
+		l.BOM = append([]byte(nil), text[:3]...)
+	}
+	if isCart {
+		l.Cart = cart.Parse(text)
+		code := l.Cart.RootCode()
+		view := &CodeView{
+			Text: code, ParseText: append([]byte(nil), code...),
+			LineByOrigin: map[int]int{}, DirectiveLineSet: map[int]bool{},
+			MarkerLines: map[int]bool{}, MultiLineTokenLines: map[int]bool{},
+		}
+		codeLines := SplitLines(code)
+		// Drop the synthetic final empty line when the root code ends in a line
+		// ending so code line indices map to actual code lines.
+		if len(codeLines) > 0 && codeLines[len(codeLines)-1].Start == len(code) &&
+			codeLines[len(codeLines)-1].End == len(code) && len(code) > 0 && len(codeLines) > 1 {
+			codeLines = codeLines[:len(codeLines)-1]
+		}
+		for i, cl := range codeLines {
+			originOff, ok := codeOffsetToCartOrigin(l.Cart, cl.Start)
+			if !ok {
+				continue
+			}
+			originLine := lineIndexContaining(l.Lines, originOff)
+			if originLine < 0 {
+				continue
+			}
+			view.Lines = append(view.Lines, CodeLine{
+				Index: i, OriginLine: originLine,
+				Start: cl.Start, ContentEnd: cl.ContentEnd, End: cl.End,
+			})
+			view.LineByOrigin[originLine] = len(view.Lines) - 1
+		}
+		l.Code = view
+	} else {
+		parseText := append([]byte(nil), text...)
+		for i := 0; i < len(l.BOM) && i < len(parseText); i++ {
+			parseText[i] = ' '
+		}
+		view := &CodeView{
+			Text: text, ParseText: parseText,
+			LineByOrigin: map[int]int{}, DirectiveLineSet: map[int]bool{},
+			MarkerLines: map[int]bool{}, MultiLineTokenLines: map[int]bool{},
+		}
+		for i, ln := range l.Lines {
+			view.Lines = append(view.Lines, CodeLine{
+				Index: i, OriginLine: i,
+				Start: ln.Start, ContentEnd: ln.ContentEnd, End: ln.End,
+			})
+			view.LineByOrigin[i] = i
+		}
+		l.Code = view
+	}
+	if l.Code != nil {
+		l.discoverDirectives()
+		l.discoverMarkers()
+	}
+	return l
+}
+
+func codeOffsetToCartOrigin(c *cart.Cart, off int) (int, bool) {
+	if c == nil {
+		return 0, false
+	}
+	base := 0
+	var last *cart.CodeRegion
+	for i := range c.CodeRegions {
+		r := &c.CodeRegions[i]
+		n := r.PayloadSpan.Len()
+		if n == 0 {
+			continue
+		}
+		if off >= base && off < base+n {
+			return r.PayloadSpan.Start + (off - base), true
+		}
+		base += n
+		last = r
+	}
+	if last != nil && off == base {
+		return last.PayloadSpan.End, true
+	}
+	return 0, false
+}
+
+func lineIndexContaining(lines []Line, off int) int {
+	if len(lines) == 0 {
+		return -1
+	}
+	i := sort.Search(len(lines), func(i int) bool { return lines[i].End > off })
+	if i >= len(lines) {
+		i = len(lines) - 1
+	}
+	if off >= lines[i].Start && off <= lines[i].ContentEnd {
+		return i
+	}
+	if i > 0 && off >= lines[i-1].Start && off <= lines[i-1].ContentEnd {
+		return i - 1
+	}
+	// Empty final line / boundary.
+	if i < len(lines) && lines[i].Start == off {
+		return i
+	}
+	return -1
+}
+
+func (l *Layout) discoverDirectives() {
+	cv := l.Code
+	if cv == nil || len(cv.Lines) == 0 {
+		return
+	}
+	var norm bytes.Buffer
+	lineStarts := make([]int, len(cv.Lines))
+	for i, cl := range cv.Lines {
+		lineStarts[i] = norm.Len()
+		content := cv.Text[cl.Start:cl.ContentEnd]
+		// Blank a UTF-8 BOM on the first line for directive scanning while
+		// keeping byte offsets aligned with origin content.
+		if i == 0 && len(l.BOM) > 0 && bytes.HasPrefix(content, l.BOM) {
+			content = append(append([]byte(nil), content[:len(l.BOM)]...), content[len(l.BOM):]...)
+			for j := 0; j < len(l.BOM); j++ {
+				content[j] = ' '
+			}
+		}
+		norm.Write(content)
+		norm.WriteByte('\n')
+	}
+	sites := assembly.NestedDirectiveSites(norm.Bytes())
+	for _, site := range sites {
+		idx := sort.Search(len(lineStarts), func(i int) bool { return lineStarts[i] > site.LineStart }) - 1
+		if idx < 0 || idx >= len(cv.Lines) {
+			continue
+		}
+		cl := cv.Lines[idx]
+		ol := l.Lines[cl.OriginLine]
+		normBase := lineStarts[idx]
+		rel := site.LineStart - normBase
+		content := l.Text[ol.Start:ol.ContentEnd]
+		lead := 0
+		if idx == 0 && len(l.BOM) > 0 && bytes.HasPrefix(content, l.BOM) {
+			lead += len(l.BOM)
+		}
+		for lead < len(content) && (content[lead] == ' ' || content[lead] == '\t') {
+			lead++
+		}
+		kwRel := rel + lead
+		if kwRel < 0 || kwRel+len("#include") > len(content) {
+			continue
+		}
+		fnameStart := site.FilenameStart - normBase
+		fnameEnd := site.FilenameEnd - normBase
+		cv.Directives = append(cv.Directives, DirectiveLine{
+			LineIndex:      cl.OriginLine,
+			KeywordStart:   ol.Start + kwRel,
+			KeywordEnd:     ol.Start + kwRel + len("#include"),
+			FilenameStart:  ol.Start + fnameStart,
+			FilenameEnd:    ol.Start + fnameEnd,
+			LineStart:      ol.Start,
+			LineContentEnd: ol.ContentEnd,
+			CodeStart:      cl.Start,
+			CodeEnd:        cl.ContentEnd,
+		})
+		cv.DirectiveLineSet[cl.OriginLine] = true
+	}
+}
+
+func (l *Layout) discoverMarkers() {
+	cv := l.Code
+	if cv == nil || !l.IsCart || l.Cart == nil {
+		return
+	}
+	// Only markers recognized by the cart tab loader introduce tabs and reset
+	// indentation; ordinary "-->8" comment lines remain formatter input.
+	for _, tab := range l.Cart.Tabs {
+		if tab.Ordinal <= 0 {
+			continue
+		}
+		ln := lineIndexContaining(l.Lines, tab.AnchorSpan.Start)
+		if ln >= 0 && ln < len(l.Lines) {
+			cv.MarkerLines[ln] = true
+		}
+	}
+}
+
+// OriginForCodeOffset maps a root-code byte offset to origin bytes.
+func (l *Layout) OriginForCodeOffset(off int) (int, bool) {
+	if l == nil || l.Code == nil || len(l.Code.Lines) == 0 || off < 0 {
+		return 0, false
+	}
+	cv := l.Code
+	i := sort.Search(len(cv.Lines), func(i int) bool { return cv.Lines[i].Start > off }) - 1
+	if i < 0 {
+		i = 0
+	}
+	if i >= len(cv.Lines) {
+		return 0, false
+	}
+	cl := cv.Lines[i]
+	if off < cl.Start || off > cl.End {
+		return 0, false
+	}
+	ol := l.Lines[cl.OriginLine]
+	delta := off - cl.Start
+	if delta > ol.ContentEnd-ol.Start {
+		delta = ol.ContentEnd - ol.Start
+	}
+	if delta < 0 {
+		delta = 0
+	}
+	return ol.Start + delta, true
+}
+
+// OriginForCodeSpan maps a flat/code span to an origin span (best effort for
+// tokens crossing lines or tab boundaries).
+func (l *Layout) OriginForCodeSpan(span source.Span) (source.Span, bool) {
+	if span.End <= span.Start {
+		off, ok := l.OriginForCodeOffset(span.Start)
+		if !ok {
+			return source.Span{}, false
+		}
+		return source.Span{Start: off, End: off}, true
+	}
+	start, ok1 := l.OriginForCodeOffset(span.Start)
+	endBase, ok2 := l.OriginForCodeOffset(span.End - 1)
+	if !ok1 || !ok2 {
+		return source.Span{}, false
+	}
+	end := endBase + 1
+	if end < start {
+		end = start
+	}
+	return source.Span{Start: start, End: end}, true
+}
+
+// CodeLineByOrigin returns the code line for an origin line.
+func (c *CodeView) CodeLineByOrigin(originLine int) (CodeLine, bool) {
+	if c == nil {
+		return CodeLine{}, false
+	}
+	idx, ok := c.LineByOrigin[originLine]
+	if !ok || idx < 0 || idx >= len(c.Lines) {
+		return CodeLine{}, false
+	}
+	return c.Lines[idx], true
+}
+
+// NormalizedLineText returns the line content with CR/LF stripped (already
+// content-only) for directive scanning.
+func NormalizeDirectiveText(s string) string {
+	s = strings.TrimRight(s, "\r\n")
+	return s
+}

@@ -966,8 +966,10 @@ support.
 
 ## Phase 6 — Editor experience features
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-spec details, tests, and real-editor verification pending.
+**Status:** Implemented — formatting, code actions, semantic tokens, inlay
+hints, folding ranges, fixtures, tests, config/schema, benchmarks, docs, and
+Neovim 0.13.0 headless verification complete (see
+[PHASE_6.md](specs/PHASE_6.md) §10).
 
 **Goal:** Complete the remaining broad-LSP editing features: semantic tokens,
 folding ranges, inlay hints, formatting, and code actions.
@@ -1091,26 +1093,22 @@ folding ranges, inlay hints, formatting, and code actions.
   line-based, stable, computed from the lossless CST.
 
 ### Remaining open items
-- Final formatting style table and formatting tests (spacing edge cases,
-  shorthand spacing, indentation with LSP `FormattingOptions`, range
-  selections across tab/code boundaries, budget-refusal message/fixtures,
-  preserved CRLF/mixed line endings/BOM).
-- Quick-fix details: similarity/edit-distance threshold and candidate ranking
-  for typo replacement, malformed-annotation removal rules, snapshot tests for
-  code action edits, and regression tests ensuring code-only/non-overlapping
-  edits.
-- Semantic-token details: final legend/modifier subset and classification
-  table (doc-comment tokenization, `?`/operators, include directives),
-  range/delta decisions revisited with benchmarks, and real-editor theme
-  verification.
-- Inlay-hint details: label/padding formatting, type-hint display for literal
-  initializers, parameter hint mapping for varargs/overloads/table-call
-  syntax, config schema additions, and snapshot tests.
-- Folding details: exact `#region` marker syntax and unmatched-marker
-  behavior, long-string/comment edge cases, nested block handling, and
-  real-editor verification.
-- Test/integration coverage for every Phase 6 capability, config toggles,
-  and regression benchmarks against Phases 3–5.
+- Resolved during Phase 6 implementation (see
+  [PHASE_6.md](specs/PHASE_6.md) §§8–10 and
+  [formatting.md](specs/formatting.md)): final spacing/indent table, range
+  and line-ending/BOM/budget-refusal fixtures, suppress-code combination
+  policy, typo distance thresholds/candidate rules, malformed cleanup rules,
+  semantic legend/classification (including enum members/generic/tag spans
+  and directives), inlay label/padding/parameter mapping (`self`,
+  optional/vararg, overloads, table/string calls), folding block/tab/section/
+  `#region` semantics, config/schema keys, fixtures under
+  `testdata/{formatting,semantic-tokens,inlay-hints,folding,code-actions,
+  byte-invariants}/`, unit/LSP/config tests, benchmark baselines, and Neovim
+  headless real-editor verification.
+- Deferred beyond Phase 6: delta semantic tokens, additional quick fixes/
+  refactors beyond suppress/typo/malformed cleanup, graphical editor theme
+  snapshots, plugins/custom budget protocol (Phase 7), and release/CI
+  benchmark gating (Phase 8).
 
 ---
 

@@ -1,0 +1,663 @@
+package format
+
+import (
+	"bytes"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/asimmons91/picolsp/internal/cart"
+	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/parser"
+	"github.com/asimmons91/picolsp/internal/source"
+)
+
+// Options controls indentation output.
+type Options struct {
+	TabSize      int
+	InsertSpaces bool
+}
+
+func (o Options) normalized() (tabSize int, insertSpaces bool) {
+	tabSize = o.TabSize
+	insertSpaces = o.InsertSpaces
+	if tabSize <= 0 {
+		tabSize = 2
+		if !insertSpaces {
+			insertSpaces = true
+		}
+	}
+	return tabSize, insertSpaces
+}
+
+// Edit is one origin byte-span replacement (line content only; line endings
+// are never included).
+type Edit struct {
+	Span    source.Span
+	NewText string
+}
+
+// Result is a formatted document plan.
+type Result struct {
+	Edits   []Edit
+	NewText []byte
+}
+
+// FormatError indicates a formatter refusal (token safety or invalid input).
+type FormatError struct {
+	Message string
+}
+
+func (e *FormatError) Error() string { return e.Message }
+
+// BudgetError returns the fixed characters-limit refusal error.
+func BudgetError(newUsed, limit int) error {
+	return &FormatError{Message: fmt.Sprintf("formatting would exceed PICO-8 character limit: %d / %d", newUsed, limit)}
+}
+
+type treeInfo struct {
+	unary  map[int]bool
+	binary map[int]bool
+	open   map[int]bool
+	close  map[int]bool
+	branch map[int]bool
+}
+
+func analyzeTree(tree *parser.Tree) *treeInfo {
+	ti := &treeInfo{
+		unary: map[int]bool{}, binary: map[int]bool{},
+		open: map[int]bool{}, close: map[int]bool{}, branch: map[int]bool{},
+	}
+	if tree == nil || tree.Root == nil {
+		return ti
+	}
+	tokens := tree.Tokens
+	direct := func(n *parser.Node) []int {
+		if n == nil {
+			return nil
+		}
+		var out []int
+		for _, part := range n.Parts {
+			if part.Node == nil && part.Token >= 0 {
+				out = append(out, part.Token)
+			}
+		}
+		return out
+	}
+	tree.Walk(func(n *parser.Node) bool {
+		if n == nil {
+			return true
+		}
+		switch n.Kind {
+		case parser.NodeUnaryExpr:
+			for _, idx := range direct(n) {
+				tok := tokens[idx]
+				if tok.Kind == lexer.TokenOperator || (tok.Kind == lexer.TokenKeyword && tok.Text == "not") {
+					if tok.Text != "not" {
+						ti.unary[idx] = true
+					}
+					break
+				}
+			}
+		case parser.NodeBinaryExpr:
+			for _, idx := range direct(n) {
+				tok := tokens[idx]
+				if tok.Kind == lexer.TokenOperator || (tok.Kind == lexer.TokenKeyword && (tok.Text == "and" || tok.Text == "or" || tok.Text == "in")) {
+					ti.binary[idx] = true
+				}
+			}
+		case parser.NodeCompoundAssignStmt:
+			for _, idx := range direct(n) {
+				tok := tokens[idx]
+				if tok.Kind == lexer.TokenOperator && tok.Text != "(" && tok.Text != ")" && tok.Text != "," && tok.Text != ";" {
+					if strings.HasSuffix(tok.Text, "=") {
+						ti.binary[idx] = true
+					}
+				}
+			}
+		case parser.NodeFunctionStmt, parser.NodeLocalFunctionStmt, parser.NodeFunctionExpr:
+			dt := direct(n)
+			if len(dt) > 0 {
+				for _, idx := range dt {
+					if tokens[idx].Text == "function" {
+						ti.open[idx] = true
+						break
+					}
+				}
+				for i := len(dt) - 1; i >= 0; i-- {
+					if tokens[dt[i]].Text == "end" {
+						ti.close[dt[i]] = true
+						break
+					}
+				}
+			}
+		case parser.NodeIfStmt:
+			dt := direct(n)
+			if len(dt) > 0 {
+				for _, idx := range dt {
+					switch tokens[idx].Text {
+					case "if":
+						ti.open[idx] = true
+					case "elseif", "else":
+						ti.branch[idx] = true
+					case "end":
+						ti.close[idx] = true
+					}
+				}
+			}
+		case parser.NodeWhileStmt:
+			dt := direct(n)
+			for _, idx := range dt {
+				switch tokens[idx].Text {
+				case "while":
+					ti.open[idx] = true
+				case "end":
+					ti.close[idx] = true
+				}
+			}
+		case parser.NodeNumericForStmt, parser.NodeGenericForStmt:
+			dt := direct(n)
+			for _, idx := range dt {
+				switch tokens[idx].Text {
+				case "for":
+					ti.open[idx] = true
+				case "end":
+					ti.close[idx] = true
+				}
+			}
+		case parser.NodeDoStmt:
+			dt := direct(n)
+			for _, idx := range dt {
+				switch tokens[idx].Text {
+				case "do":
+					ti.open[idx] = true
+				case "end":
+					ti.close[idx] = true
+				}
+			}
+		case parser.NodeRepeatStmt:
+			dt := direct(n)
+			for _, idx := range dt {
+				switch tokens[idx].Text {
+				case "repeat":
+					ti.open[idx] = true
+				case "until":
+					ti.close[idx] = true
+				}
+			}
+		}
+		return true
+	})
+	return ti
+}
+
+func isCommentKind(k lexer.TokenKind) bool {
+	return k == lexer.TokenLineComment || k == lexer.TokenLongComment
+}
+
+func isWordLike(k lexer.TokenKind) bool {
+	return k == lexer.TokenIdentifier || k == lexer.TokenKeyword || k == lexer.TokenNumber ||
+		k == lexer.TokenString || k == lexer.TokenLongString
+}
+
+func isExprEnd(tok lexer.Token) bool {
+	switch tok.Kind {
+	case lexer.TokenIdentifier, lexer.TokenNumber, lexer.TokenString, lexer.TokenLongString:
+		return true
+	case lexer.TokenKeyword:
+		return tok.Text == "nil" || tok.Text == "true" || tok.Text == "false"
+	case lexer.TokenOperator:
+		return tok.Text == ")" || tok.Text == "]" || tok.Text == "}" || tok.Text == "..."
+	case lexer.TokenQuestion:
+		return true
+	}
+	return false
+}
+
+func isUnarySymbol(tok lexer.Token, idx int, ti *treeInfo) bool {
+	if tok.Kind != lexer.TokenOperator {
+		return false
+	}
+	switch tok.Text {
+	case "#", "@", "$":
+		return true
+	case "-", "~", "%":
+		if ti != nil && ti.binary[idx] {
+			return false
+		}
+		return true
+	}
+	return ti != nil && ti.unary[idx]
+}
+
+func isBinaryOp(tok lexer.Token, idx int, ti *treeInfo) bool {
+	if tok.Kind == lexer.TokenKeyword {
+		return tok.Text == "and" || tok.Text == "or" || tok.Text == "in"
+	}
+	if tok.Kind != lexer.TokenOperator {
+		return false
+	}
+	switch tok.Text {
+	case "(", ")", "[", "]", "{", "}", ",", ";", ".", ":", "::", "...":
+		return false
+	}
+	if ti != nil && ti.binary[idx] {
+		return true
+	}
+	if ti != nil && ti.unary[idx] {
+		return false
+	}
+	if tok.Text == "-" || tok.Text == "~" || tok.Text == "%" {
+		return false
+	}
+	return true
+}
+
+func lineGap(prev, next lexer.Token, prevIdx, nextIdx int, ti *treeInfo) bool {
+	if isCommentKind(next.Kind) {
+		return true
+	}
+	p, n := prev.Text, next.Text
+	if n == "," || n == ";" || n == ")" || n == "]" || n == "}" {
+		return false
+	}
+	if p == "(" || p == "[" || p == "{" {
+		return false
+	}
+	if p == "." || p == ":" || p == "::" || n == "." || n == ":" || n == "::" {
+		if (p == "." && strings.HasPrefix(n, ".")) || (p == ":" && strings.HasPrefix(n, ":")) {
+			return true
+		}
+		return false
+	}
+	if p == "?" {
+		return false
+	}
+	if isUnarySymbol(prev, prevIdx, ti) {
+		if (p == "-" && strings.HasPrefix(n, "-")) || (p == "~" && (strings.HasPrefix(n, "~") || strings.HasPrefix(n, "="))) ||
+			(p == "/" && strings.HasPrefix(n, "/")) {
+			return true
+		}
+		return false
+	}
+	if isBinaryOp(prev, prevIdx, ti) || isBinaryOp(next, nextIdx, ti) {
+		return true
+	}
+	if p == "," || p == ";" {
+		return true
+	}
+	if n == "(" || n == "[" || n == "{" {
+		if prev.Kind == lexer.TokenKeyword {
+			return p != "function"
+		}
+		if isExprEnd(prev) || prev.Kind == lexer.TokenIdentifier {
+			return false
+		}
+		if isCommentKind(prev.Kind) {
+			return true
+		}
+		return false
+	}
+	if (next.Kind == lexer.TokenString || next.Kind == lexer.TokenLongString) && isExprEnd(prev) && prev.Kind != lexer.TokenKeyword {
+		return false
+	}
+	if prev.Kind == lexer.TokenKeyword {
+		return true
+	}
+	if next.Kind == lexer.TokenKeyword {
+		return true
+	}
+	if isExprEnd(prev) && isExprEnd(next) {
+		return true
+	}
+	return true
+}
+
+func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
+	cv := layout.Code
+	if cv == nil || len(cv.Lines) == 0 {
+		return map[int]string{}, nil
+	}
+	tabSize, insertSpaces := opts.normalized()
+	// Blank directive lines in ParseText for parser state/roles.
+	sanitized := append([]byte(nil), cv.ParseText...)
+	for _, dl := range cv.Directives {
+		start, end := dl.CodeStart, dl.CodeEnd
+		if start < 0 || end > len(sanitized) || start > end {
+			continue
+		}
+		for i := start; i < end; i++ {
+			sanitized[i] = ' '
+		}
+	}
+	tree := parser.Parse(sanitized)
+	ti := analyzeTree(tree)
+	tokens := tree.Tokens
+	lineTokens := make([][]int, len(cv.Lines))
+	// Assign each token to its starting code line.
+	li := 0
+	for idx, tok := range tokens {
+		if tok.Kind == lexer.TokenEOF || tok.Kind == lexer.TokenWhitespace || tok.Kind == lexer.TokenNewline {
+			continue
+		}
+		off := tok.Span.Start
+		for li < len(cv.Lines) && off >= cv.Lines[li].ContentEnd && off >= cv.Lines[li].End {
+			li++
+		}
+		if li >= len(cv.Lines) {
+			// token at EOF
+			continue
+		}
+		// If token starts on a line ending boundary treat as previous line.
+		if off < cv.Lines[li].Start {
+			continue
+		}
+		lineTokens[li] = append(lineTokens[li], idx)
+	}
+	// Identify multi-line tokens and mark covered origin lines untouched.
+	originLines := layout.Lines
+	lineOfCodeOffset := func(off int) int {
+		i := sort.Search(len(cv.Lines), func(i int) bool { return cv.Lines[i].Start > off }) - 1
+		if i < 0 {
+			i = 0
+		}
+		if i >= len(cv.Lines) {
+			return -1
+		}
+		return i
+	}
+	for _, tok := range tokens {
+		if tok.Kind == lexer.TokenEOF || tok.Kind == lexer.TokenWhitespace || tok.Kind == lexer.TokenNewline {
+			continue
+		}
+		if tok.Span.End <= tok.Span.Start {
+			continue
+		}
+		if !bytes.ContainsAny(cv.ParseText[tok.Span.Start:tok.Span.End], "\r\n") {
+			continue
+		}
+		startLine := lineOfCodeOffset(tok.Span.Start)
+		endLine := lineOfCodeOffset(tok.Span.End - 1)
+		if startLine < 0 || endLine < 0 {
+			continue
+		}
+		for i := startLine; i <= endLine && i < len(cv.Lines); i++ {
+			cv.MultiLineTokenLines[cv.Lines[i].OriginLine] = true
+		}
+	}
+	outputs := map[int]string{}
+	depth := 0
+	groupDepth := 0
+	indentStr := func(level int) string {
+		if level < 0 {
+			level = 0
+		}
+		if insertSpaces {
+			return strings.Repeat(" ", level*tabSize)
+		}
+		return strings.Repeat("\t", level)
+	}
+	trimTrailing := func(s string) string { return strings.TrimRight(s, " \t") }
+	for ci, cl := range cv.Lines {
+		originLine := cl.OriginLine
+		if originLine < 0 || originLine >= len(originLines) {
+			continue
+		}
+		ol := originLines[originLine]
+		originalContent := layout.Text[ol.Start:ol.ContentEnd]
+		// Tab marker resets context and is never edited.
+		if cv.MarkerLines[originLine] {
+			depth = 0
+			groupDepth = 0
+			continue
+		}
+		if cv.DirectiveLineSet[originLine] {
+			continue
+		}
+		_ = originalContent
+		idxs := lineTokens[ci]
+		var codeIdxs, commentIdxs []int
+		for _, tiIdx := range idxs {
+			tok := tokens[tiIdx]
+			if isCommentKind(tok.Kind) {
+				commentIdxs = append(commentIdxs, tiIdx)
+			} else {
+				codeIdxs = append(codeIdxs, tiIdx)
+			}
+		}
+		// Find first code token for indentation dedent/closing-delimiter checks.
+		firstCode := -1
+		if len(codeIdxs) > 0 {
+			firstCode = codeIdxs[0]
+		}
+		groupBefore := groupDepth
+		indentLevel := depth
+		if firstCode >= 0 && (ti.close[firstCode] || ti.branch[firstCode]) {
+			indentLevel = depth - 1
+		}
+		if groupBefore > 0 {
+			closingDelim := false
+			if firstCode >= 0 {
+				tok := tokens[firstCode]
+				closingDelim = tok.Kind == lexer.TokenOperator &&
+					(tok.Text == ")" || tok.Text == "]" || tok.Text == "}")
+			}
+			if !closingDelim {
+				indentLevel++
+			}
+		}
+		indent := indentStr(indentLevel)
+		bomPrefix := ""
+		if originLine == 0 && len(layout.BOM) > 0 && len(originalContent) >= len(layout.BOM) && bytes.Equal(originalContent[:len(layout.BOM)], layout.BOM) {
+			bomPrefix = string(layout.BOM)
+		}
+		untouched := cv.MultiLineTokenLines[originLine]
+		if !untouched {
+			var newContent string
+			if len(codeIdxs) == 0 && len(commentIdxs) == 0 {
+				newContent = ""
+			} else if len(codeIdxs) == 0 {
+				var cb strings.Builder
+				for _, ciIdx := range commentIdxs {
+					cb.WriteString(tokens[ciIdx].Text)
+				}
+				newContent = indent + cb.String()
+				if bomPrefix != "" {
+					newContent = bomPrefix + newContent
+				}
+			} else {
+				var sb strings.Builder
+				sb.WriteString(bomPrefix)
+				sb.WriteString(indent)
+				var prevTok lexer.Token
+				prevIdx := -1
+				havePrev := false
+				lastWasLineComment := false
+				for _, tiIdx := range idxs {
+					tok := tokens[tiIdx]
+					if tok.Kind == lexer.TokenWhitespace || tok.Kind == lexer.TokenNewline {
+						continue
+					}
+					if havePrev {
+						if lineGap(prevTok, tok, prevIdx, tiIdx, ti) {
+							sb.WriteByte(' ')
+						}
+					}
+					sb.WriteString(tok.Text)
+					prevTok, prevIdx, havePrev = tok, tiIdx, true
+					lastWasLineComment = tok.Kind == lexer.TokenLineComment
+					if isCommentKind(tok.Kind) && tok.Kind == lexer.TokenLineComment {
+						break
+					}
+				}
+				if lastWasLineComment {
+					newContent = sb.String()
+				} else {
+					newContent = trimTrailing(sb.String())
+				}
+			}
+			current := string(originalContent)
+			if newContent != current {
+				outputs[originLine] = newContent
+			}
+		}
+		// Update block/group state from tokens on this line regardless of edits.
+		for _, tiIdx := range codeIdxs {
+			tok := tokens[tiIdx]
+			if ti.open[tiIdx] {
+				depth++
+			}
+			if ti.close[tiIdx] {
+				if depth > 0 {
+					depth--
+				}
+			}
+			switch tok.Text {
+			case "(", "[", "{":
+				groupDepth++
+			case ")", "]", "}":
+				if groupDepth > 0 {
+					groupDepth--
+				}
+			}
+		}
+	}
+	return outputs, nil
+}
+
+func applyLineEdits(layout *Layout, outputs map[int]string, startLine, endLine int) ([]Edit, []byte, error) {
+	var edits []Edit
+	for originLine, newContent := range outputs {
+		if startLine >= 0 && (originLine < startLine || originLine > endLine) {
+			continue
+		}
+		if originLine < 0 || originLine >= len(layout.Lines) {
+			continue
+		}
+		ol := layout.Lines[originLine]
+		if ol.ContentEnd < ol.Start {
+			continue
+		}
+		orig := layout.Text[ol.Start:ol.ContentEnd]
+		if string(orig) == newContent {
+			continue
+		}
+		edits = append(edits, Edit{
+			Span:    source.Span{Start: ol.Start, End: ol.ContentEnd},
+			NewText: newContent,
+		})
+	}
+	sort.SliceStable(edits, func(i, j int) bool {
+		if edits[i].Span.Start != edits[j].Span.Start {
+			return edits[i].Span.Start < edits[j].Span.Start
+		}
+		return edits[i].Span.End < edits[j].Span.End
+	})
+	newSize := len(layout.Text)
+	pos := 0
+	for _, e := range edits {
+		if e.Span.Start < pos || e.Span.Start > e.Span.End || e.Span.End > len(layout.Text) {
+			return nil, nil, &FormatError{Message: "internal formatter edit out of range"}
+		}
+		newSize += len(e.NewText) - e.Span.Len()
+		pos = e.Span.End
+	}
+	newText := make([]byte, 0, newSize)
+	pos = 0
+	for _, e := range edits {
+		newText = append(newText, layout.Text[pos:e.Span.Start]...)
+		newText = append(newText, e.NewText...)
+		pos = e.Span.End
+	}
+	newText = append(newText, layout.Text[pos:]...)
+	// Verify token stream invariance on code text.
+	if err := verifyTokenInvariant(layout.Text, newText, layout.IsCart); err != nil {
+		return nil, nil, err
+	}
+	return edits, newText, nil
+}
+
+func codeTextForDocument(text []byte, isCart bool, keepDirectives bool) []byte {
+	if isCart {
+		c := cart.Parse(text)
+		if c == nil {
+			return nil
+		}
+		code := c.RootCode()
+		if keepDirectives {
+			return code
+		}
+		return code
+	}
+	return text
+}
+
+func tokenSignature(src []byte) [][2]string {
+	// Replace BOM bytes with spaces to align with parse text behavior.
+	parse := append([]byte(nil), src...)
+	if len(parse) >= 3 && bytes.Equal(parse[:3], []byte{0xEF, 0xBB, 0xBF}) {
+		for i := 0; i < 3; i++ {
+			parse[i] = ' '
+		}
+	}
+	res := lexer.Lex(parse)
+	out := make([][2]string, 0, len(res.Tokens))
+	for _, tok := range res.Tokens {
+		if tok.Kind == lexer.TokenWhitespace || tok.Kind == lexer.TokenNewline || tok.Kind == lexer.TokenEOF {
+			continue
+		}
+		out = append(out, [2]string{tok.Kind.String(), tok.Text})
+	}
+	return out
+}
+
+func verifyTokenInvariant(original, formatted []byte, isCart bool) error {
+	origCode := codeTextForDocument(original, isCart, true)
+	newCode := codeTextForDocument(formatted, isCart, true)
+	a := tokenSignature(origCode)
+	b := tokenSignature(newCode)
+	if len(a) != len(b) {
+		return &FormatError{Message: fmt.Sprintf("formatted token stream differs from input (%d tokens vs %d)", len(b), len(a))}
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return &FormatError{Message: "formatted token stream differs from input at token " + fmt.Sprint(i)}
+		}
+	}
+	return nil
+}
+
+func FormatDocument(text []byte, isCart bool, opts Options) (*Result, error) {
+	layout := NewLayout(text, isCart)
+	outputs, err := formatCodeLines(layout, opts)
+	if err != nil {
+		return nil, err
+	}
+	edits, newText, err := applyLineEdits(layout, outputs, -1, -1)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Edits: edits, NewText: newText}, nil
+}
+
+func FormatRange(text []byte, isCart bool, opts Options, startLine, endLine int) (*Result, error) {
+	layout := NewLayout(text, isCart)
+	if startLine > endLine {
+		startLine, endLine = endLine, startLine
+	}
+	if startLine < 0 {
+		startLine = 0
+	}
+	if endLine >= len(layout.Lines) {
+		endLine = len(layout.Lines) - 1
+	}
+	outputs, err := formatCodeLines(layout, opts)
+	if err != nil {
+		return nil, err
+	}
+	edits, newText, err := applyLineEdits(layout, outputs, startLine, endLine)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Edits: edits, NewText: newText}, nil
+}

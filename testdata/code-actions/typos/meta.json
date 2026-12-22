@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "typos",
+  "description": "Golden typo-replacement actions for undefined globals and unknown fields, with tie refusal and quoted static-key preservation.",
+  "tags": [
+    "code-actions",
+    "quickfix",
+    "typo"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "actions": "actions.golden.json",
+    "encoding": "utf-16"
+  },
+  "notes": "Tie candidates produce no typo action; quoted-key edits replace only the inner key text."
+}

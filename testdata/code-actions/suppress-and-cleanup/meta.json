@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "name": "suppress-and-cleanup",
+  "description": "Golden quick-fix actions for suppressing diagnostics and removing a malformed annotation-only line.",
+  "tags": [
+    "code-actions",
+    "quickfix",
+    "suppress",
+    "malformed-annotation"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "actions": "actions.golden.json",
+    "encoding": "utf-16"
+  },
+  "notes": "Suppress inserts a disable-next-line directive with CRLF-agnostic dominant EOL; cleanup deletes the full annotation line."
+}

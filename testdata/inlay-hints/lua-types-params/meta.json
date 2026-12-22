@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "lua-types-params",
+  "description": "Golden type and parameter-name inlay hints with annotation hiding, optional/vararg mapping, overload ambiguity, and argument-equals-name hiding.",
+  "tags": [
+    "inlay-hints",
+    "lua",
+    "parameters"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "hints": "inlay-hints.golden.json",
+    "encoding": "utf-16"
+  },
+  "notes": "Hints are sorted by position; type hints use \": T\", parameter hints use \"name:\". Overloaded calls hide when more than one signature applies."
+}

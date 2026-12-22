@@ -203,7 +203,7 @@ fixture slugs rather than duplicating evidence.
 | `docs/specs/config.md` | Outline: schema namespaces, precedence, active/reserved keys from Phase 2 decisions, open schema details | outline (`draft`) |
 | `docs/specs/types.md` | Outline: LuaCATS subset, type model, inference/diagnostic/metadata decisions from Phase 4 | outline (`draft`) |
 | `docs/specs/workspace.md` | Outline: index membership, refactoring boundaries, multi-root/perf decisions from Phase 5 | outline (`draft`) |
-| `docs/specs/formatting.md` | Outline: formatting, semantic tokens, inlay hints, folding, code actions decisions from Phase 6 | outline (`draft`) |
+| `docs/specs/formatting.md` | Formatting, semantic tokens, inlay hints, folding, code actions decisions and normative rules from Phase 6 | stable (`Phase 6`) |
 | `docs/PROTOCOL.md` | Outline: budget protocol decisions/capability/versioning questions from Phases 4/7 | outline (`draft`) |
 
 - "Sanity-checked" means: every known normative rule cites the manual/z8lua

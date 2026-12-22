@@ -211,11 +211,26 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 				TriggerCharacters:   []string{"(", ","},
 				RetriggerCharacters: []string{","},
 			},
-			DefinitionProvider:      protocol.Boolean(true),
-			DocumentSymbolProvider:  protocol.Boolean(true),
-			ReferencesProvider:      protocol.Boolean(true),
-			RenameProvider:          &protocol.RenameOptions{PrepareProvider: ptrBool(true)},
-			WorkspaceSymbolProvider: protocol.Boolean(true),
+			DefinitionProvider:              protocol.Boolean(true),
+			DocumentSymbolProvider:          protocol.Boolean(true),
+			ReferencesProvider:              protocol.Boolean(true),
+			RenameProvider:                  &protocol.RenameOptions{PrepareProvider: ptrBool(true)},
+			WorkspaceSymbolProvider:         protocol.Boolean(true),
+			DocumentFormattingProvider:      protocol.Boolean(true),
+			DocumentRangeFormattingProvider: protocol.Boolean(true),
+			CodeActionProvider: &protocol.CodeActionOptions{
+				CodeActionKinds: []protocol.CodeActionKind{protocol.CodeActionKindQuickFix},
+			},
+			SemanticTokensProvider: &protocol.SemanticTokensOptions{
+				Legend: protocol.SemanticTokensLegend{
+					TokenTypes:     analysis.SemanticTokenTypes,
+					TokenModifiers: analysis.SemanticTokenModifiers,
+				},
+				Full:  protocol.Boolean(true),
+				Range: protocol.Boolean(true),
+			},
+			InlayHintProvider:    protocol.Boolean(true),
+			FoldingRangeProvider: protocol.Boolean(true),
 			Workspace: &protocol.WorkspaceOptions{
 				WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{
 					Supported: ptrBool(true), ChangeNotifications: protocol.Boolean(true),

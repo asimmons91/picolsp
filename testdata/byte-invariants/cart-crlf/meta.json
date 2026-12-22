@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "name": "cart-crlf",
+  "description": "Formatting and quick-fix suppression preserve cart header, non-code sections, raw asset bytes, and CRLF line endings.",
+  "tags": [
+    "byte-invariants",
+    "formatting",
+    "code-actions",
+    "cart"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "formatted": "expected.formatted.p8",
+    "suppressed": "expected.suppressed.p8",
+    "options": {
+      "tabSize": 2,
+      "insertSpaces": true
+    },
+    "suppressCode": "assign-type-mismatch"
+  },
+  "notes": "The __gfx__ raw bytes include control bytes and trailing spaces; header/version/__label__ and every line ending remain byte-for-byte identical after both operations."
+}

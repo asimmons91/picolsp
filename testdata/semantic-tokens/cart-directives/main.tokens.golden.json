@@ -1,0 +1,150 @@
+[
+  {
+    "line": 3,
+    "startChar": 0,
+    "length": 8,
+    "type": "macro",
+    "modifiers": []
+  },
+  {
+    "line": 3,
+    "startChar": 9,
+    "length": 7,
+    "type": "string",
+    "modifiers": []
+  },
+  {
+    "line": 4,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 4,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 4,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 4,
+    "startChar": 10,
+    "length": 1,
+    "type": "number",
+    "modifiers": []
+  },
+  {
+    "line": 5,
+    "startChar": 0,
+    "length": 4,
+    "type": "comment",
+    "modifiers": []
+  },
+  {
+    "line": 6,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 6,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 6,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 6,
+    "startChar": 10,
+    "length": 7,
+    "type": "string",
+    "modifiers": []
+  },
+  {
+    "line": 7,
+    "startChar": 0,
+    "length": 6,
+    "type": "string",
+    "modifiers": []
+  },
+  {
+    "line": 8,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 8,
+    "startChar": 6,
+    "length": 5,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 8,
+    "startChar": 12,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 8,
+    "startChar": 14,
+    "length": 3,
+    "type": "string",
+    "modifiers": []
+  },
+  {
+    "line": 9,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 9,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 9,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 9,
+    "startChar": 10,
+    "length": 1,
+    "type": "number",
+    "modifiers": []
+  }
+]

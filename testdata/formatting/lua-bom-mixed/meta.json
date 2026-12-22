@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "lua-bom-mixed",
+  "description": "BOM and mixed line endings/final-newline are preserved exactly.",
+  "tags": [
+    "formatting",
+    "bom",
+    "line-endings"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "formatted": "expected.lua",
+    "options": {
+      "tabSize": 2,
+      "insertSpaces": true
+    }
+  },
+  "notes": "Edits replace line content only; BOM, CRLF, LF, and missing final newline bytes remain unchanged."
+}
