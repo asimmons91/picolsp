@@ -441,7 +441,7 @@ func (idx *Index) resolveRawIdentifier(uri string, offset int) *Resolved {
 }
 
 func (idx *Index) occurrenceIndicesForTarget(r *Resolved) []int {
-	if r == nil || r.Unresolved || r.IsBuiltin {
+	if r == nil || r.Unresolved {
 		return nil
 	}
 	var out []int
@@ -450,6 +450,17 @@ func (idx *Index) occurrenceIndicesForTarget(r *Resolved) []int {
 		if !seen[i] {
 			seen[i] = true
 			out = append(out, i)
+		}
+	}
+	if r.IsBuiltin {
+		for i := range idx.occurrences {
+			occ := idx.occurrences[i]
+			if occ.Builtin != nil && !occ.Unresolved && occ.Builtin.Name == r.BuiltinName {
+				add(i)
+			}
+		}
+		if !r.Conflicting {
+			return out
 		}
 	}
 	if r.MetaKey != "" {
@@ -468,6 +479,15 @@ func (idx *Index) occurrenceIndicesForTarget(r *Resolved) []int {
 			for _, i := range idx.byUnit[cr.Unit] {
 				occ := idx.occurrences[i]
 				if occ.Binding == cr.Binding {
+					add(i)
+				}
+			}
+			continue
+		}
+		if cr.Builtin != nil {
+			for i := range idx.occurrences {
+				occ := idx.occurrences[i]
+				if occ.Builtin != nil && !occ.Unresolved && occ.Builtin.Name == cr.Builtin.Name {
 					add(i)
 				}
 			}
@@ -504,24 +524,7 @@ func (idx *Index) References(uri string, offset int, includeDeclaration bool) []
 	if r == nil || r.Unresolved {
 		return nil
 	}
-	var indices []int
-	if r.IsBuiltin {
-		seen := map[int]bool{}
-		for i := range idx.occurrences {
-			occ := idx.occurrences[i]
-			if occ.Builtin == nil || occ.Unresolved {
-				continue
-			}
-			if occ.Builtin.Name == r.BuiltinName {
-				if !seen[i] {
-					seen[i] = true
-					indices = append(indices, i)
-				}
-			}
-		}
-		return idx.occurrencesLocations(indices, true)
-	}
-	indices = idx.occurrenceIndicesForTarget(r)
+	indices := idx.occurrenceIndicesForTarget(r)
 	return idx.occurrencesLocations(indices, includeDeclaration)
 }
 

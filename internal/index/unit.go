@@ -22,7 +22,7 @@ func (idx *Index) buildUnitOccurrences(uc UnitContext) {
 	unitSpan := map[string]int{}
 	defSites := map[string]*analysis.Binding{}
 	for _, bind := range u.Symbols.Bindings {
-		if bind == nil {
+		if bind == nil || bind.ImplicitSelf {
 			continue
 		}
 		for _, loc := range bind.DefinitionSites {

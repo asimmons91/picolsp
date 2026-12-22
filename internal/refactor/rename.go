@@ -150,11 +150,11 @@ func PrepareRename(idx *index.Index, uri string, offset int) (*PrepareResult, er
 	if name == "" {
 		name = r.RawText
 	}
-	if r.IsBuiltin {
-		return nil, &RenameError{Kind: ErrKindBuiltin, Message: builtinMessage(name)}
-	}
 	if r.Conflicting {
 		return nil, &RenameError{Kind: ErrKindConflict, Message: conflictMessage(name, r.ConflictCarts)}
+	}
+	if r.IsBuiltin {
+		return nil, &RenameError{Kind: ErrKindBuiltin, Message: builtinMessage(name)}
 	}
 	if len(idx.RenameOccurrences(r)) == 0 {
 		return nil, &RenameError{Kind: ErrKindNoEditable, Message: noEditableMessage(name)}
@@ -467,11 +467,11 @@ func PlanRename(idx *index.Index, uri string, offset int, newName string) (map[s
 	if oldName == "" {
 		oldName = r.RawText
 	}
-	if r.IsBuiltin {
-		return nil, &RenameError{Kind: ErrKindBuiltin, Message: builtinMessage(oldName)}
-	}
 	if r.Conflicting {
 		return nil, &RenameError{Kind: ErrKindConflict, Message: conflictMessage(oldName, r.ConflictCarts)}
+	}
+	if r.IsBuiltin {
+		return nil, &RenameError{Kind: ErrKindBuiltin, Message: builtinMessage(oldName)}
 	}
 	if err := ValidateIdentifier(newName); err != nil {
 		return nil, err
