@@ -47,14 +47,16 @@ func (r *snapshotRootResolver) Stat(path string) (assembly.FileInfo, error) {
 	if _, _, ok := r.lookup(path); ok {
 		return assembly.FileInfo{IsRegular: true}, nil
 	}
-	return assembly.OSResolver{}.Stat(path)
+	// Reassembly for budget projections must use snapshot bytes only; a file
+	// created on disk after the snapshot must not appear in the projection.
+	return assembly.FileInfo{}, assembly.ErrNotFound
 }
 
 func (r *snapshotRootResolver) ReadFile(path string) ([]byte, error) {
 	if _, b, ok := r.lookup(path); ok {
 		return append([]byte(nil), b...), nil
 	}
-	return assembly.OSResolver{}.ReadFile(path)
+	return nil, assembly.ErrNotFound
 }
 
 func (r *snapshotRootResolver) IsMetaPath(path string) bool {

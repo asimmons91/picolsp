@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/cart"
 	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/parser"
@@ -313,6 +314,40 @@ func lineGap(prev, next lexer.Token, prevIdx, nextIdx int, ti *treeInfo) bool {
 	return true
 }
 
+// wouldBeDirective reports whether content (ignoring an optional leading BOM)
+// would be recognized as a #include directive line.
+func wouldBeDirective(content, bomPrefix string) bool {
+	check := content
+	if bomPrefix != "" && strings.HasPrefix(check, bomPrefix) {
+		check = check[len(bomPrefix):]
+	}
+	if !strings.Contains(check, "#include") {
+		return false
+	}
+	return len(assembly.NestedDirectiveSites(append([]byte(check), '\n'))) > 0
+}
+
+// avoidDirectiveCreation keeps code that formats to a #include-shaped line out
+// of directive recognition by separating the unary '#' from the identifier.
+// The token stream is unchanged; only a whitespace byte is inserted.
+func avoidDirectiveCreation(content, bomPrefix string) string {
+	if !wouldBeDirective(content, bomPrefix) {
+		return content
+	}
+	offset := 0
+	if bomPrefix != "" && strings.HasPrefix(content, bomPrefix) {
+		offset = len(bomPrefix)
+	}
+	i := offset
+	for i < len(content) && (content[i] == ' ' || content[i] == '\t') {
+		i++
+	}
+	if i < len(content) && content[i] == '#' && strings.HasPrefix(content[i:], "#include") {
+		return content[:i+1] + " " + content[i+1:]
+	}
+	return content
+}
+
 func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 	cv := layout.Code
 	if cv == nil || len(cv.Lines) == 0 {
@@ -356,35 +391,7 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 	}
 	// Identify multi-line tokens and mark covered origin lines untouched.
 	originLines := layout.Lines
-	lineOfCodeOffset := func(off int) int {
-		i := sort.Search(len(cv.Lines), func(i int) bool { return cv.Lines[i].Start > off }) - 1
-		if i < 0 {
-			i = 0
-		}
-		if i >= len(cv.Lines) {
-			return -1
-		}
-		return i
-	}
-	for _, tok := range tokens {
-		if tok.Kind == lexer.TokenEOF || tok.Kind == lexer.TokenWhitespace || tok.Kind == lexer.TokenNewline {
-			continue
-		}
-		if tok.Span.End <= tok.Span.Start {
-			continue
-		}
-		if !bytes.ContainsAny(cv.ParseText[tok.Span.Start:tok.Span.End], "\r\n") {
-			continue
-		}
-		startLine := lineOfCodeOffset(tok.Span.Start)
-		endLine := lineOfCodeOffset(tok.Span.End - 1)
-		if startLine < 0 || endLine < 0 {
-			continue
-		}
-		for i := startLine; i <= endLine && i < len(cv.Lines); i++ {
-			cv.MultiLineTokenLines[cv.Lines[i].OriginLine] = true
-		}
-	}
+	layout.markMultiLineTokens(tokens, cv.ParseText)
 	outputs := map[int]string{}
 	depth := 0
 	groupDepth := 0
@@ -397,7 +404,6 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 		}
 		return strings.Repeat("\t", level)
 	}
-	trimTrailing := func(s string) string { return strings.TrimRight(s, " \t") }
 	for ci, cl := range cv.Lines {
 		originLine := cl.OriginLine
 		if originLine < 0 || originLine >= len(originLines) {
@@ -455,7 +461,7 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 		if !untouched {
 			var newContent string
 			if len(codeIdxs) == 0 && len(commentIdxs) == 0 {
-				newContent = ""
+				newContent = bomPrefix
 			} else if len(codeIdxs) == 0 {
 				var cb strings.Builder
 				for _, ciIdx := range commentIdxs {
@@ -472,7 +478,6 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 				var prevTok lexer.Token
 				prevIdx := -1
 				havePrev := false
-				lastWasLineComment := false
 				for _, tiIdx := range idxs {
 					tok := tokens[tiIdx]
 					if tok.Kind == lexer.TokenWhitespace || tok.Kind == lexer.TokenNewline {
@@ -485,20 +490,32 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 					}
 					sb.WriteString(tok.Text)
 					prevTok, prevIdx, havePrev = tok, tiIdx, true
-					lastWasLineComment = tok.Kind == lexer.TokenLineComment
 					if isCommentKind(tok.Kind) && tok.Kind == lexer.TokenLineComment {
 						break
 					}
 				}
-				if lastWasLineComment {
-					newContent = sb.String()
-				} else {
-					newContent = trimTrailing(sb.String())
-				}
+				newContent = sb.String()
 			}
+			newContent = avoidDirectiveCreation(newContent, bomPrefix)
 			current := string(originalContent)
 			if newContent != current {
-				outputs[originLine] = newContent
+				skip := false
+				if layout.IsCart {
+					if cart.IsSectionDelimiter([]byte(newContent)) {
+						skip = true
+					}
+					if newContent == "-->8" && !cv.MarkerLines[originLine] {
+						if clIdx, ok := cv.LineByOrigin[originLine]; ok {
+							prevIsMarker := clIdx > 0 && cv.MarkerLines[cv.Lines[clIdx-1].OriginLine]
+							if clIdx > 0 && clIdx < len(cv.Lines)-1 && !prevIsMarker {
+								skip = true
+							}
+						}
+					}
+				}
+				if !skip {
+					outputs[originLine] = newContent
+				}
 			}
 		}
 		// Update block/group state from tokens on this line regardless of edits.

@@ -696,6 +696,160 @@ func TestLSPPhase6FoldingCartAndFoldingRangeShape(t *testing.T) {
 	}
 }
 
+func TestLSPPhase6ReviewFixes(t *testing.T) {
+	// Folding works for carts without a __lua__ section.
+	t.Run("cart folding without lua", func(t *testing.T) {
+		root := t.TempDir()
+		cartText := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__gfx__\n00\n11\n"
+		writeTestFile(t, filepath.Join(root, "nogfx.p8"), cartText)
+		docURI := source.FileURI(filepath.Join(root, "nogfx.p8"))
+		s := startSession(t)
+		defer s.close()
+		s.initialize(root, nil, false, false, false)
+		folds, err := s.srv.FoldingRanges(s.ctx, &protocol.FoldingRangeParams{TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, f := range folds {
+			if f.StartLine == 2 && f.EndLine == 4 && f.Kind == protocol.FoldingRangeKindRegion {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("cart section fold missing for cart without lua: %+v", folds)
+		}
+	})
+
+	// Suppression must not rewrite the closing line of a multi-line long token.
+	t.Run("suppress protects long token line", func(t *testing.T) {
+		root := t.TempDir()
+		code := "local s = [[\n---@diagnostic disable-next-line: assign-type-mismatch ]]\nlocal x = \"s\" + 1\n"
+		s := startSession(t)
+		defer s.close()
+		s.initialize(root, nil, false, false, false)
+		docURI, diag := openLuaDoc(t, s, root, "longstr.lua", code)
+		actions, err := s.srv.CodeAction(s.ctx, &protocol.CodeActionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+			Range:        diag.Diagnostics[0].Range,
+			Context: protocol.CodeActionContext{
+				Diagnostics: diag.Diagnostics,
+				Only:        []protocol.CodeActionKind{protocol.CodeActionKindQuickFix},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var suppress *protocol.CodeAction
+		for _, a := range codeActionsFrom(t, actions) {
+			if strings.HasPrefix(a.Title, "Suppress operator-type-mismatch") {
+				suppress = a
+				break
+			}
+		}
+		if suppress == nil {
+			t.Fatalf("suppress action missing for long-string fixture: %+v", actions)
+		}
+		got := applyCodeAction(t, code, suppress, docURI, EncodingUTF16)
+		want := "local s = [[\n---@diagnostic disable-next-line: assign-type-mismatch ]]\n---@diagnostic disable-next-line: operator-type-mismatch\nlocal x = \"s\" + 1\n"
+		if got != want {
+			t.Fatalf("suppress on long-string line = %q, want %q", got, want)
+		}
+	})
+
+	// Malformed cleanup on an unterminated final annotation line must not
+	// absorb a protected preceding line's ending.
+	t.Run("cleanup preserves protected previous line", func(t *testing.T) {
+		root := t.TempDir()
+		s := startSession(t)
+		defer s.close()
+		s.initialize(root, nil, false, false, false)
+		cart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n---@field broken"
+		writeTestFile(t, filepath.Join(root, "last.p8"), cart)
+		cartURI := source.FileURI(filepath.Join(root, "last.p8"))
+		if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+			URI: uri.URI(cartURI), LanguageID: "pico8", Version: 1, Text: cart,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		cartDiag := s.waitDiagWhere(cartURI, "cart malformed annotation", func(p *protocol.PublishDiagnosticsParams) bool {
+			for _, d := range p.Diagnostics {
+				if protocolDiagnosticCodeString(d) == "malformed-annotation" {
+					return true
+				}
+			}
+			return false
+		})
+		actions, err := s.srv.CodeAction(s.ctx, &protocol.CodeActionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(cartURI)},
+			Range:        cartDiag.Diagnostics[0].Range,
+			Context:      protocol.CodeActionContext{Diagnostics: cartDiag.Diagnostics, Only: []protocol.CodeActionKind{protocol.CodeActionKindQuickFix}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup := findAction(codeActionsFrom(t, actions), "Remove malformed annotation")
+		if cleanup == nil {
+			t.Fatalf("cart cleanup action missing: %+v", actions)
+		}
+		got := applyCodeAction(t, cart, cleanup, cartURI, EncodingUTF16)
+		want := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n"
+		if got != want {
+			t.Fatalf("cart cleanup changed protected delimiter ending: %q, want %q", got, want)
+		}
+	})
+
+	// Typo replacement resolves assignment targets with a statement @type
+	// annotation through token type info.
+	t.Run("typo assignment target", func(t *testing.T) {
+		root := t.TempDir()
+		s := startSession(t)
+		defer s.close()
+		s.initialize(root, nil, false, false, false)
+		code := "---@class C\n---@field health number\n---@type C\nlocal c\n---@type number\nc.helth = 1\n"
+		docURI, diag := openLuaDoc(t, s, root, "target.lua", code)
+		actions, err := s.srv.CodeAction(s.ctx, &protocol.CodeActionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+			Range:        diag.Diagnostics[0].Range,
+			Context:      protocol.CodeActionContext{Diagnostics: diag.Diagnostics, Only: []protocol.CodeActionKind{protocol.CodeActionKindQuickFix}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		typo := findAction(codeActionsFrom(t, actions), "Replace 'helth' with 'health'")
+		if typo == nil {
+			t.Fatalf("annotated assignment typo action missing: %+v", actions)
+		}
+		if got := applyCodeAction(t, code, typo, docURI, EncodingUTF16); !strings.Contains(got, "c.health = 1\n") {
+			t.Fatalf("annotated assignment typo edit = %q", got)
+		}
+	})
+}
+
+func TestIsSingleAnnotationLineMixedContent(t *testing.T) {
+	for _, line := range []string{
+		"---@type string extra prose",
+		"---@type string,@param x number",
+		"---@field broken -- prose",
+		"---@param x number @return number",
+	} {
+		if isSingleAnnotationLine(line) {
+			t.Errorf("isSingleAnnotationLine(%q) = true, want false", line)
+		}
+	}
+	for _, line := range []string{
+		"---@field broken",
+		"---@type string",
+		"---@param x number description",
+		"---@alias Mode \"a\"|\"b\"",
+		"---@class C : Base",
+	} {
+		if !isSingleAnnotationLine(line) {
+			t.Errorf("isSingleAnnotationLine(%q) = false, want true", line)
+		}
+	}
+}
+
 func TestTypoSimilarityThresholdsAndNormalization(t *testing.T) {
 	cases := []struct {
 		old   string

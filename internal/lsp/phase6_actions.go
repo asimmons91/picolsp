@@ -14,6 +14,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/format"
 	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/luacats"
 	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
 	"github.com/asimmons91/picolsp/internal/types"
@@ -87,6 +88,23 @@ func lineIndexContainingOffset(lines []format.Line, off int) int {
 	return -1
 }
 
+// editableCodeLine reports whether an origin line may be modified by a quick
+// fix: it must be code, not a directive/marker, and not part of a multi-line
+// token whose bytes are immutable.
+func editableCodeLine(layout *format.Layout, lineIdx int) bool {
+	if layout == nil || layout.Code == nil || lineIdx < 0 {
+		return false
+	}
+	if _, ok := layout.Code.LineByOrigin[lineIdx]; !ok {
+		return false
+	}
+	if layout.Code.DirectiveLineSet[lineIdx] || layout.Code.MarkerLines[lineIdx] ||
+		layout.Code.MultiLineTokenLines[lineIdx] {
+		return false
+	}
+	return true
+}
+
 func leadingWhitespace(content []byte) string {
 	i := 0
 	for i < len(content) && (content[i] == ' ' || content[i] == '\t') {
@@ -144,10 +162,7 @@ func suppressActionFor(s *Server, snap *workspace.Snapshot, docURI string, text 
 	}
 	lines := layout.Lines
 	lineIdx := lineIndexContainingOffset(lines, selected.Span.Start)
-	if lineIdx < 0 || lineIdx >= len(lines) || layout.Code == nil {
-		return nil
-	}
-	if _, ok := layout.Code.LineByOrigin[lineIdx]; !ok {
+	if lineIdx < 0 || lineIdx >= len(lines) || !editableCodeLine(layout, lineIdx) {
 		return nil
 	}
 	line := lines[lineIdx]
@@ -169,9 +184,14 @@ func suppressActionFor(s *Server, snap *workspace.Snapshot, docURI string, text 
 		bomLen = len(layout.BOM)
 	}
 	indent := leadingWhitespace(content[bomLen:])
-	if lineIdx > 0 {
+	if lineIdx > 0 && editableCodeLine(layout, lineIdx-1) {
 		prev := lines[lineIdx-1]
-		prevContent := strings.TrimSpace(string(text[prev.Start:prev.ContentEnd]))
+		prevRaw := string(text[prev.Start:prev.ContentEnd])
+		check := prevRaw
+		if lineIdx-1 == 0 && len(layout.BOM) > 0 && strings.HasPrefix(check, string(layout.BOM)) {
+			check = check[len(layout.BOM):]
+		}
+		prevContent := strings.TrimSpace(check)
 		if strings.HasPrefix(prevContent, "---@diagnostic disable-next-line:") {
 			rest := strings.TrimSpace(strings.TrimPrefix(prevContent, "---@diagnostic disable-next-line:"))
 			existing := map[string]bool{}
@@ -372,6 +392,9 @@ func receiverTypeForDiagnostic(u *analysis.Unit, docURI string, diagSpan source.
 		if t := u.TypeInfo.ExprType(base); t != nil {
 			return t
 		}
+		if t := nodeTypeFromTokens(u, base); t != nil {
+			return t
+		}
 		// Fallback to receiver type keyed by . or : trigger.
 		for _, part := range best.Parts {
 			if part.Node != nil || part.Token < 0 {
@@ -383,6 +406,30 @@ func receiverTypeForDiagnostic(u *analysis.Unit, docURI string, diagSpan source.
 					return t
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// nodeTypeFromTokens recovers an expression's inferred type from token info
+// when the checker only recorded tokens (for example assignment targets with
+// a statement-level @type annotation instead of an ExprTypes entry).
+func nodeTypeFromTokens(u *analysis.Unit, n *parser.Node) *types.Type {
+	if u == nil || u.Tree == nil || u.TypeInfo == nil || n == nil {
+		return nil
+	}
+	toks := n.Tokens()
+	for i := len(toks) - 1; i >= 0; i-- {
+		idx := toks[i]
+		if idx < 0 || idx >= len(u.Tree.Tokens) {
+			continue
+		}
+		tok := u.Tree.Tokens[idx]
+		if tok.Kind != lexer.TokenIdentifier && tok.Kind != lexer.TokenString && tok.Kind != lexer.TokenLongString {
+			continue
+		}
+		if info := u.TypeInfo.TypeAt(tok.Span.Start); info != nil && info.Type != nil {
+			return info.Type
 		}
 	}
 	return nil
@@ -530,6 +577,78 @@ func typoActionFor(s *Server, snap *workspace.Snapshot, docURI string, text []by
 	return s.makeCodeAction(docURI, title, protoDiag, tokenSpan, candidate, &preferred, codec)
 }
 
+func annotationTagLike(args string) bool {
+	for i := 0; i < len(args); i++ {
+		if args[i] == '"' || args[i] == '\'' {
+			quote := args[i]
+			i++
+			for i < len(args) {
+				if args[i] == '\\' {
+					i += 2
+					continue
+				}
+				if args[i] == quote {
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if args[i] != '@' || i+1 >= len(args) {
+			continue
+		}
+		next := args[i+1]
+		if !((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z')) {
+			continue
+		}
+		if i == 0 {
+			return true
+		}
+		switch args[i-1] {
+		case ' ', '\t', ',', ';', '|', '&', '(', '[', '{':
+			return true
+		}
+	}
+	return false
+}
+
+func annotationTagTrailingProse(tagName, args string) bool {
+	args = strings.TrimSpace(args)
+	if args == "" {
+		return false
+	}
+	hasTrailingAfterType := func(src string) bool {
+		if src == "" {
+			return false
+		}
+		_, rest, err := luacats.ParseTypePrefix(src)
+		return err == nil && strings.TrimSpace(rest) != ""
+	}
+	switch tagName {
+	case "type", "overload":
+		return hasTrailingAfterType(args)
+	case "alias", "cast", "enum":
+		sp := strings.IndexAny(args, " \t")
+		if sp < 0 {
+			return false
+		}
+		rest := strings.TrimSpace(args[sp:])
+		if tagName == "enum" {
+			rest = strings.TrimSpace(strings.TrimPrefix(rest, ":"))
+		}
+		return hasTrailingAfterType(rest)
+	case "class":
+		doc := luacats.ParseDocText([]string{"---@" + tagName + " " + args}, source.Span{})
+		if len(doc.Tags) == 1 {
+			_, err := luacats.ParseClassTag(doc.Tags[0])
+			return err != nil && strings.Contains(err.Error(), "unexpected trailing text")
+		}
+	case "meta":
+		return true
+	}
+	return false
+}
+
 func isSingleAnnotationLine(trimmed string) bool {
 	if !strings.HasPrefix(trimmed, "---@") {
 		return false
@@ -550,21 +669,15 @@ func isSingleAnnotationLine(trimmed string) bool {
 	if i == 0 {
 		return false
 	}
+	tagName := rest[:i]
 	args := rest[i:]
-	// Reject mixed content: an inline comment marker or another @tag on the
-	// same line is not a single annotation line.
-	if strings.Contains(args, "--") {
+	// Reject mixed content: an inline comment marker, another @tag, or
+	// trailing prose that the annotation grammar does not accept.
+	if strings.Contains(args, "--") || annotationTagLike(args) {
 		return false
 	}
-	for j := 0; j < len(args); j++ {
-		if args[j] == '@' && j > 0 && (args[j-1] == ' ' || args[j-1] == '\t') {
-			// Allow no second annotation-like token: a whitespace-preceded '@'
-			// followed by an identifier letter indicates mixed tags.
-			k := j + 1
-			if k < len(args) && ((args[k] >= 'a' && args[k] <= 'z') || (args[k] >= 'A' && args[k] <= 'Z')) {
-				return false
-			}
-		}
+	if annotationTagTrailingProse(tagName, args) {
+		return false
 	}
 	return true
 }
@@ -575,10 +688,7 @@ func malformedCleanupActionFor(s *Server, docURI string, text []byte, layout *fo
 	}
 	lines := layout.Lines
 	lineIdx := lineIndexContainingOffset(lines, diag.Span.Start)
-	if lineIdx < 0 || lineIdx >= len(lines) || layout.Code == nil {
-		return nil
-	}
-	if _, ok := layout.Code.LineByOrigin[lineIdx]; !ok {
+	if lineIdx < 0 || lineIdx >= len(lines) || !editableCodeLine(layout, lineIdx) {
 		return nil
 	}
 	line := lines[lineIdx]
@@ -595,7 +705,7 @@ func malformedCleanupActionFor(s *Server, docURI string, text []byte, layout *fo
 	start := contentStart
 	end := line.End
 	if line.End == line.ContentEnd {
-		if lineIdx > 0 {
+		if lineIdx > 0 && editableCodeLine(layout, lineIdx-1) {
 			start = lines[lineIdx-1].ContentEnd
 		}
 	}
@@ -631,6 +741,7 @@ func (s *Server) CodeAction(ctx context.Context, params *protocol.CodeActionPara
 	}
 	codec := NewPositionCodec(text, s.encoding)
 	layout := format.NewLayout(text, analysis.DocumentIsCart(docURI))
+	layout.MarkMultiLineTokenLines()
 	allCurrent := currentDiagnosticsFor(snap, docURI)
 	units := s.unitsForDocument(snap, docURI)
 

@@ -16,7 +16,7 @@ func (s *Server) phase6Unit(snap *workspace.Snapshot, docURI string) *analysis.U
 		return nil
 	}
 	for _, u := range s.unitsForDocument(snap, docURI) {
-		if u == nil || u.Tree == nil || u.Assembled == nil || u.Assembled.Map == nil {
+		if u == nil || u.Assembled == nil || u.Assembled.Map == nil {
 			continue
 		}
 		if _, ok := u.OriginSources[docURI]; !ok {

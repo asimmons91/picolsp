@@ -2,10 +2,32 @@ package workspace
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/asimmons91/picolsp/internal/source"
 )
+
+func TestHypotheticalCharCountsUsesSnapshotBytesOnly(t *testing.T) {
+	root := t.TempDir()
+	cartPath := filepath.Join(root, "main.p8")
+	writeFile(t, cartPath, cartContent("#include late.lua\nlocal x=1\n"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	cartURI := source.FileURI(cartPath)
+	formatted := []byte(cartContent("#include late.lua\nlocal x=1\n"))
+	before := snap.HypotheticalCharCounts(cartURI, formatted)
+	if len(before) != 1 {
+		t.Fatalf("projections = %+v", before)
+	}
+	// A file created on disk after the snapshot must not affect reassembly.
+	writeFile(t, filepath.Join(root, "late.lua"), strings.Repeat("a", 70000))
+	after := snap.HypotheticalCharCounts(cartURI, formatted)
+	if len(after) != 1 || after[0].BeforeChars != after[0].AfterChars {
+		t.Fatalf("post-snapshot file leaked into projection: before=%+v after=%+v", before, after)
+	}
+}
 
 func TestHypotheticalCharCountsRootIncludeAndShared(t *testing.T) {
 	root := t.TempDir()

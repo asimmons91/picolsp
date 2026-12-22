@@ -613,6 +613,147 @@ func TestInlayHintsCartIncludesOriginOffsets(t *testing.T) {
 	}
 }
 
+func TestReviewRegressionsSemanticTokenAndInlayFixes(t *testing.T) {
+	// A multi-line token spanning duplicate __lua__ sections must not emit
+	// tokens over non-code cart sections or fold across them.
+	cart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nlocal s = [[abc\n__gfx__\n00\n__lua__\ndef]]\n"
+	p := filepath.Join(t.TempDir(), "dup.p8")
+	uri := source.FileURI(p)
+	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: uri, Path: p, Data: []byte(cart)}, assembly.OSResolver{}, config.Default())
+	gfxStart := strings.Index(cart, "__gfx__")
+	lastLua := strings.Index(cart, "__lua__\ndef]]")
+	for _, tok := range u.SemanticTokensFor(uri) {
+		if tok.Span.Start >= gfxStart && tok.Span.End <= lastLua+len("__lua__") {
+			t.Fatalf("semantic token leaked into non-code cart bytes: %+v", tok)
+		}
+	}
+	for _, r := range u.FoldingRangesFor(uri) {
+		if r.Kind == "comment" && r.StartLine == 3 && r.EndLine > 5 {
+			t.Fatalf("long-token fold crossed non-code cart sections: %+v", r)
+		}
+	}
+
+	// Included .p8 all-tabs marker stripping leaves origin gaps; token mapping
+	// must not synthesize a bogus identifier over the stripped marker line.
+	incDir := t.TempDir()
+	incCode := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nlocal a\n-->8\nlocal b = 2\n"
+	incPath := filepath.Join(incDir, "inc.p8")
+	if err := writeFileBytes(incPath, []byte(incCode)); err != nil {
+		t.Fatal(err)
+	}
+	mainPath := filepath.Join(incDir, "main.p8")
+	mainCode := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include inc.p8\nlocal z = 9\n"
+	if err := writeFileBytes(mainPath, []byte(mainCode)); err != nil {
+		t.Fatal(err)
+	}
+	mainURI := source.FileURI(mainPath)
+	incURI := source.FileURI(incPath)
+	incUnit := Analyze(assembly.Root{Kind: assembly.RootCart, URI: mainURI, Path: mainPath, Data: []byte(mainCode)}, assembly.OSResolver{}, config.Default())
+	markerLineStart := strings.Index(incCode, "-->8")
+	markerLineEnd := markerLineStart + len("-->8")
+	for _, tok := range incUnit.SemanticTokensFor(incURI) {
+		if tok.Span.Start < markerLineEnd && tok.Span.End > markerLineStart {
+			t.Fatalf("token overlaps stripped tab marker: %+v", tok)
+		}
+	}
+
+	// Colon calls skip their receiver parameter even when spelled explicitly
+	// or when the receiver is a LuaCATS method function type.
+	colonCode := `local Obj = {}
+function Obj.foo(self, x) end
+function Obj.bar(x) end
+Obj:foo(5)
+Obj:bar(7)
+---@class C
+---@field f fun(self: C, x: number)
+---@type C
+local c
+c:f(1)
+`
+	cu, curi := analyzeLua(t, colonCode)
+	lineOf := func(off int) int { return strings.Count(colonCode[:off], "\n") }
+	hintsByLine := map[int][]string{}
+	for _, h := range cu.InlayHintsFor(curi, config.Default().InlayHints) {
+		if h.Kind == "parameter" {
+			hintsByLine[lineOf(h.Offset)] = append(hintsByLine[lineOf(h.Offset)], h.Label)
+		}
+	}
+	if got := hintsByLine[3]; !reflect.DeepEqual(got, []string{"x:"}) {
+		t.Fatalf("Obj:foo hints = %v, want [x:]", got)
+	}
+	if got := hintsByLine[4]; len(got) != 0 {
+		t.Fatalf("Obj:bar hints = %v, want none", got)
+	}
+	if got := hintsByLine[9]; !reflect.DeepEqual(got, []string{"x:"}) {
+		t.Fatalf("c:f hints = %v, want [x:]", got)
+	}
+
+	// Overload selection accounts for a final call argument that expands to
+	// multiple return values.
+	multiCode := `---@overload fun(a: number)
+---@overload fun(b: number, c: number)
+---@param x number
+---@param y string
+local function f(x, y) end
+local function pair() return 1, 2 end
+f(pair())
+`
+	mu, muri := analyzeLua(t, multiCode)
+	var multiLabels []string
+	for _, h := range mu.InlayHintsFor(muri, config.Default().InlayHints) {
+		if h.Kind == "parameter" {
+			multiLabels = append(multiLabels, h.Label)
+		}
+	}
+	if !reflect.DeepEqual(multiLabels, []string{"b:"}) {
+		t.Fatalf("multi-return overload hints = %v, want [b:]", multiLabels)
+	}
+
+	// Function-valued table constructor keys stay properties, and a
+	// parenthesized field callee is still a function call.
+	semanticCode := `local t = { fn = function(a) return a end, val = 1 }
+local x = t.fn
+local y = (t.fn)(1)
+t.fn(1)
+`
+	su, suri := analyzeLua(t, semanticCode)
+	stoks := su.SemanticTokensFor(suri)
+	fnTok := tokenByText(t, stoks, semanticCode, "fn", 0)
+	if fnTok.Type != "property" {
+		t.Fatalf("table constructor function key type = %q, want property", fnTok.Type)
+	}
+	fnRef := tokenByText(t, stoks, semanticCode, "fn", 1)
+	if fnRef.Type != "property" {
+		t.Fatalf("non-call field reference type = %q, want property", fnRef.Type)
+	}
+	parenCall := tokenByText(t, stoks, semanticCode, "fn", 2)
+	if parenCall.Type != "function" {
+		t.Fatalf("parenthesized field callee type = %q, want function", parenCall.Type)
+	}
+	directCall := tokenByText(t, stoks, semanticCode, "fn", 3)
+	if directCall.Type != "function" {
+		t.Fatalf("direct field callee type = %q, want function", directCall.Type)
+	}
+
+	// Alias chains to function types still produce parameter hints.
+	aliasCode := `---@alias F2 fun(a: number)
+---@alias F1 F2
+---@type F1
+local f
+f(1)
+`
+	au, auri := analyzeLua(t, aliasCode)
+	var aliasLabels []string
+	for _, h := range au.InlayHintsFor(auri, config.Default().InlayHints) {
+		if h.Kind == "parameter" {
+			aliasLabels = append(aliasLabels, h.Label)
+		}
+	}
+	if !reflect.DeepEqual(aliasLabels, []string{"a:"}) {
+		t.Fatalf("alias-chain hints = %v, want [a:]", aliasLabels)
+	}
+}
+
 func TestFoldingBOMRegionMarker(t *testing.T) {
 	code := "\xEF\xBB\xBF-- #region bom\nlocal x = 1\n-- #endregion\n"
 	p := filepath.Join(t.TempDir(), "bom.lua")

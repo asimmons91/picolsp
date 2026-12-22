@@ -64,8 +64,13 @@ func (u *Unit) exactFlatOrigin(span source.Span) (string, source.Span, bool) {
 	if span.End > first.FlatEnd {
 		for k := i + 1; k < len(segs); k++ {
 			seg := segs[k]
+			// Segments within one origin can be split by normalization (a
+			// dropped CR byte leaves a one-byte origin gap for CRLF). Larger
+			// gaps cross non-code cart sections or stripped tab markers and
+			// must not let a token span into them.
 			if seg.FlatStart != last.FlatEnd || seg.Kind == assembly.SegmentSynthetic ||
-				seg.OriginURI != uri || seg.OriginStart < last.OriginEnd {
+				seg.OriginURI != uri || seg.OriginStart < last.OriginEnd ||
+				seg.OriginStart > last.OriginEnd+1 {
 				return "", source.Span{}, false
 			}
 			last = seg
@@ -254,14 +259,23 @@ func (u *Unit) buildSemanticContext() *semanticContext {
 			ch := n.Children()
 			if len(ch) > 0 {
 				callee := ch[0]
-				switch callee.Kind {
-				case parser.NodeNameExpr:
-					if idx := firstTokenIdxOf(callee); idx >= 0 {
-						ctx.callCallee[idx] = true
+				for callee != nil && callee.Kind == parser.NodeParenExpr {
+					inner := callee.Children()
+					if len(inner) == 0 {
+						break
 					}
-				case parser.NodeFieldExpr:
-					if idx := directFieldTokenIndex(tokens, callee); idx >= 0 {
-						ctx.callCallee[idx] = true
+					callee = inner[0]
+				}
+				if callee != nil {
+					switch callee.Kind {
+					case parser.NodeNameExpr:
+						if idx := firstTokenIdxOf(callee); idx >= 0 {
+							ctx.callCallee[idx] = true
+						}
+					case parser.NodeFieldExpr:
+						if idx := directFieldTokenIndex(tokens, callee); idx >= 0 {
+							ctx.callCallee[idx] = true
+						}
 					}
 				}
 			}
@@ -330,6 +344,10 @@ func (u *Unit) classifyIdentifierToken(tok lexer.Token, tokIdx int, ref *Ref, in
 		bind := ref.Binding
 		typ := "variable"
 		switch {
+		case ctx.isTableKey(tokIdx):
+			// Static table constructor keys are field definitions even when
+			// their value is a function.
+			typ = "property"
 		case bind.IsType:
 			switch bind.TypeTag {
 			case "class":

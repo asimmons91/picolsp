@@ -9,6 +9,7 @@ import (
 
 	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/cart"
+	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
@@ -291,6 +292,63 @@ func (l *Layout) discoverMarkers() {
 		ln := lineIndexContaining(l.Lines, tab.AnchorSpan.Start)
 		if ln >= 0 && ln < len(l.Lines) {
 			cv.MarkerLines[ln] = true
+		}
+	}
+}
+
+// MarkMultiLineTokenLines records every origin line touched by a token that
+// spans multiple lines (long strings/comments). Callers that need byte-level
+// safety for quick fixes call this before inspecting line editability.
+func (l *Layout) MarkMultiLineTokenLines() {
+	if l == nil || l.Code == nil || len(l.Code.Lines) == 0 {
+		return
+	}
+	cv := l.Code
+	parseText := append([]byte(nil), cv.ParseText...)
+	for _, dl := range cv.Directives {
+		start, end := dl.CodeStart, dl.CodeEnd
+		if start < 0 || end > len(parseText) || start > end {
+			continue
+		}
+		for i := start; i < end; i++ {
+			parseText[i] = ' '
+		}
+	}
+	l.markMultiLineTokens(lexer.Lex(parseText).Tokens, parseText)
+}
+
+func (l *Layout) markMultiLineTokens(tokens []lexer.Token, source []byte) {
+	if l == nil || l.Code == nil || len(l.Code.Lines) == 0 {
+		return
+	}
+	cv := l.Code
+	lineOfCodeOffset := func(off int) int {
+		i := sort.Search(len(cv.Lines), func(i int) bool { return cv.Lines[i].Start > off }) - 1
+		if i < 0 {
+			i = 0
+		}
+		if i >= len(cv.Lines) {
+			return -1
+		}
+		return i
+	}
+	for _, tok := range tokens {
+		if tok.Kind == lexer.TokenEOF || tok.Kind == lexer.TokenWhitespace || tok.Kind == lexer.TokenNewline {
+			continue
+		}
+		if tok.Span.End <= tok.Span.Start || tok.Span.End > len(source) {
+			continue
+		}
+		if !bytes.ContainsAny(source[tok.Span.Start:tok.Span.End], "\r\n") {
+			continue
+		}
+		startLine := lineOfCodeOffset(tok.Span.Start)
+		endLine := lineOfCodeOffset(tok.Span.End - 1)
+		if startLine < 0 || endLine < 0 {
+			continue
+		}
+		for i := startLine; i <= endLine && i < len(cv.Lines); i++ {
+			cv.MultiLineTokenLines[cv.Lines[i].OriginLine] = true
 		}
 	}
 }

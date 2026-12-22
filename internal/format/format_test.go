@@ -304,6 +304,84 @@ func TestFormatMixedLineEndingsRangeAndBOM(t *testing.T) {
 	}
 }
 
+func TestFormatDirectiveBOMUnterminatedAndCartSafety(t *testing.T) {
+	// Formatting must not turn code into a #include directive line.
+	for _, in := range []string{
+		"f(\n  # include + 1\n)\n",
+		"f(\n  #include+1\n)\n",
+		"local t = {\n  # include .. lib,\n}\n",
+	} {
+		res, err := FormatDocument([]byte(in), false, Options{TabSize: 2, InsertSpaces: true})
+		if err != nil {
+			t.Fatalf("directive safeguard format %q: %v", in, err)
+		}
+		got := applyEdits(in, res.Edits)
+		if layout := NewLayout([]byte(got), false); len(layout.Code.Directives) != 0 {
+			t.Fatalf("formatting created directive from %q: %q", in, got)
+		}
+		if !strings.Contains(got, "# include") {
+			t.Fatalf("unary # spacing safeguard missing in %q", got)
+		}
+	}
+	// BOM is preserved even on blank/whitespace-only or BOM-only files.
+	for _, tc := range []struct{ in, want string }{
+		{"\xEF\xBB\xBF\nlocal x=1\n", "\xEF\xBB\xBF\nlocal x = 1\n"},
+		{"\xEF\xBB\xBF   \n-- c\n", "\xEF\xBB\xBF\n-- c\n"},
+		{"\xEF\xBB\xBF", "\xEF\xBB\xBF"},
+	} {
+		res, err := FormatDocument([]byte(tc.in), false, Options{TabSize: 2, InsertSpaces: true})
+		if err != nil {
+			t.Fatalf("BOM format: %v", err)
+		}
+		if got := applyEdits(tc.in, res.Edits); got != tc.want {
+			t.Fatalf("BOM format = %q, want %q", got, tc.want)
+		}
+	}
+	// Trailing spaces inside unterminated tokens are token bytes, not
+	// removable line whitespace.
+	for _, tc := range []struct{ in, want string }{
+		{"local s=\"abc   \nnext=1\n", "local s = \"abc   \nnext = 1\n"},
+		{"local s=[[abc   ", "local s = [[abc   "},
+		{"local x=1--[[unfinished   \nnext=1\n", "local x = 1 --[[unfinished   \nnext = 1\n"},
+	} {
+		res, err := FormatDocument([]byte(tc.in), false, Options{TabSize: 2, InsertSpaces: true})
+		if err != nil {
+			t.Fatalf("unterminated token format %q: %v", tc.in, err)
+		}
+		if got := applyEdits(tc.in, res.Edits); got != tc.want {
+			t.Fatalf("unterminated token format = %q, want %q", got, tc.want)
+		}
+	}
+	// Cart code lines must not become section delimiters or tab markers.
+	delimCart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nlocal x = y ..\n  __lua__\n"
+	res, err := FormatDocument([]byte(delimCart), true, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("delimiter guard format: %v", err)
+	}
+	got := applyEdits(delimCart, res.Edits)
+	want := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nlocal x = y ..\n  __lua__\n"
+	if got != want {
+		t.Fatalf("delimiter guard = %q, want %q", got, want)
+	}
+	if len(NewLayout([]byte(got), true).Cart.CodeRegions) != 1 {
+		t.Fatalf("delimiter guard changed cart regions: %q", got)
+	}
+
+	markerCart := "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\n  -->8\nb=2\n"
+	res, err = FormatDocument([]byte(markerCart), true, Options{TabSize: 2, InsertSpaces: true})
+	if err != nil {
+		t.Fatalf("marker guard format: %v", err)
+	}
+	got = applyEdits(markerCart, res.Edits)
+	want = "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na = 1\n  -->8\nb = 2\n"
+	if got != want {
+		t.Fatalf("marker guard = %q, want %q", got, want)
+	}
+	if len(NewLayout([]byte(got), true).Cart.Tabs) != 1 {
+		t.Fatalf("marker guard changed cart tabs: %q", got)
+	}
+}
+
 func TestFormatLongTokensAreByteUntouched(t *testing.T) {
 	in := "local s=[[multi\n  line   keep]]\nlocal c=--[[ long\n   comment ]]x\nlocal y=2--[[ inline ]]+3\n"
 	res, err := FormatDocument([]byte(in), false, Options{TabSize: 2, InsertSpaces: true})

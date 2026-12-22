@@ -434,6 +434,17 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
   - Semantic enum member *references* use `enumMember`; enum table literal
     entries remain `property` with `declaration` at the definition site.
     Generic parameter definitions include `declaration`+`documentation`.
+  - Review edge safeguards: formatting preserves a separation between a
+    line-leading unary `#` and `include` when collapsing them would create a
+    recognized `#include` directive, and skips indentation changes that would
+    turn a code line into a cart section delimiter or loader-recognized `-->8`
+    marker; unterminated token text (including trailing spaces) is preserved.
+    Quick fixes treat multi-line token lines, directives, markers, and
+    non-code lines as immutable; hypothetical budget projections reassemble
+    from snapshot bytes only (no disk fallback); colon inlay parameter hints
+    always skip the receiver parameter and overload applicability expands
+    final multi-return call arguments; semantic/folding source-map mapping
+    rejects origin gaps larger than a dropped CR byte.
   - Fixture golden schemas: formatting fixtures use `expected.formatted`
     (or `expected.refused`/`expected.error`) and `expected.includedFormatting`;
     semantic-token goldens are bare arrays of

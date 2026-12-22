@@ -274,7 +274,9 @@ func (u *Unit) paramHintApplicable(sig *types.Signature, argTypes []*types.Type,
 		return false
 	}
 	params := sig.Params
-	if colon && len(params) > 0 && params[0].ImplicitSelf {
+	if colon && len(params) > 0 {
+		// A colon call always passes its receiver as positional argument 0,
+		// whether the signature spells that parameter implicitly or explicitly.
 		params = params[1:]
 	}
 	argc := len(argTypes)
@@ -337,10 +339,51 @@ func (u *Unit) chooseParamSignature(calleeType *types.Type, sig *types.Signature
 }
 
 func expandSemanticAlias(t *types.Type) *types.Type {
-	if t != nil && t.Kind == types.KindAlias && t.Alias != nil && t.Alias.Target != nil {
-		return t.Alias.Target
+	seen := map[*types.Type]bool{}
+	for t != nil && t.Kind == types.KindAlias && t.Alias != nil && t.Alias.Target != nil && !seen[t] {
+		seen[t] = true
+		t = t.Alias.Target
 	}
 	return t
+}
+
+func callOpenParenTokenIdx(tree *parser.Tree, n *parser.Node) int {
+	if tree == nil || n == nil {
+		return -1
+	}
+	for _, part := range n.Parts {
+		if part.Node == nil && part.Token >= 0 && part.Token < len(tree.Tokens) &&
+			tree.Tokens[part.Token].Text == "(" {
+			return part.Token
+		}
+	}
+	return -1
+}
+
+// expandedCallArgTypes returns the argument-slot types passed to overload
+// applicability checks. Only the final call/vararg argument can expand to
+// multiple return values under Lua semantics; hints still map to the AST
+// argument expression's starting parameter index.
+func (u *Unit) expandedCallArgTypes(args []*parser.Node) []*types.Type {
+	out := make([]*types.Type, 0, len(args))
+	for i, arg := range args {
+		if i == len(args)-1 && arg != nil &&
+			(arg.Kind == parser.NodeCallExpr || arg.Kind == parser.NodeMethodCallExpr) {
+			if openIdx := callOpenParenTokenIdx(u.Tree, arg); openIdx >= 0 {
+				sig := u.TypeInfo.ResolvedCallAt(u.Tree.Tokens[openIdx].Span.Start)
+				if sig != nil && !sig.ReturnsPending && !sig.VarargReturns && len(sig.Returns) != 1 {
+					out = append(out, sig.Returns...)
+					continue
+				}
+			}
+		}
+		if arg == nil {
+			out = append(out, nil)
+			continue
+		}
+		out = append(out, u.TypeInfo.ExprType(arg))
+	}
+	return out
 }
 
 func (u *Unit) collectParamHints(uri string, cfg config.InlayHintsConfig, errSpans []source.Span) []InlayHint {
@@ -380,10 +423,7 @@ func (u *Unit) collectParamHints(uri string, cfg config.InlayHintsConfig, errSpa
 			return true
 		}
 		args := children[1:]
-		argTypes := make([]*types.Type, len(args))
-		for i, arg := range args {
-			argTypes[i] = u.TypeInfo.ExprType(arg)
-		}
+		argTypes := u.expandedCallArgTypes(args)
 		colon := n.Kind == parser.NodeMethodCallExpr
 		var calleeType *types.Type
 		if colon {
@@ -437,13 +477,13 @@ func (u *Unit) collectParamHints(uri string, cfg config.InlayHintsConfig, errSpa
 			return true
 		}
 		params := chosen.Params
-		skipSelf := colon && len(params) > 0 && params[0].ImplicitSelf
+		skipReceiver := colon && len(params) > 0
 		for i, arg := range args {
-			if arg == nil {
+			if arg == nil || i >= len(argTypes) {
 				continue
 			}
 			paramIdx := i
-			if skipSelf {
+			if skipReceiver {
 				paramIdx++
 			}
 			if paramIdx < 0 || paramIdx >= len(chosen.Params) {
