@@ -17,7 +17,9 @@ for `1.0.0`.
 
 ### Neovim
 
-- No unreleased Neovim plugin changes yet.
+- Fixed default empty `setup({})` settings being sent as an empty JSON array
+  instead of an object, which caused an invalid workspace configuration
+  warning from the server.
 
 ### VS Code
 
