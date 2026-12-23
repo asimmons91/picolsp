@@ -1,0 +1,16 @@
+[
+  {
+    "title": "Suppress assign-type-mismatch with ---@diagnostic",
+    "kind": "quickfix",
+    "diagnosticCode": "assign-type-mismatch",
+    "edits": [
+      {
+        "startLine": 5,
+        "startCharacter": 0,
+        "endLine": 5,
+        "endCharacter": 0,
+        "newText": "---@diagnostic disable-next-line: assign-type-mismatch\n"
+      }
+    ]
+  }
+]

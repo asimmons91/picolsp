@@ -18,6 +18,7 @@ import (
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
+	"github.com/asimmons91/picolsp/internal/analysis"
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
@@ -292,10 +293,21 @@ func TestInitializeCapabilitiesAndConfigPull(t *testing.T) {
 		len(ws.FileOperations.DidRename.Filters) == 0 || len(ws.FileOperations.DidDelete.Filters) == 0 {
 		t.Errorf("workspace fileOperations = %+v", ws.FileOperations)
 	}
-	if res.Capabilities.DocumentFormattingProvider != nil || res.Capabilities.SemanticTokensProvider != nil ||
-		res.Capabilities.InlayHintProvider != nil || res.Capabilities.FoldingRangeProvider != nil ||
-		res.Capabilities.CodeActionProvider != nil {
-		t.Errorf("unexpected later-phase feature capabilities: %+v", res.Capabilities)
+	if res.Capabilities.DocumentFormattingProvider != protocol.Boolean(true) ||
+		res.Capabilities.DocumentRangeFormattingProvider != protocol.Boolean(true) ||
+		res.Capabilities.InlayHintProvider != protocol.Boolean(true) ||
+		res.Capabilities.FoldingRangeProvider != protocol.Boolean(true) {
+		t.Errorf("formatting/inlay/folding capabilities = %+v", res.Capabilities)
+	}
+	if ca, ok := res.Capabilities.CodeActionProvider.(*protocol.CodeActionOptions); !ok || len(ca.CodeActionKinds) != 1 ||
+		ca.CodeActionKinds[0] != protocol.CodeActionKindQuickFix {
+		t.Errorf("codeActionProvider = %#v", res.Capabilities.CodeActionProvider)
+	}
+	if st, ok := res.Capabilities.SemanticTokensProvider.(*protocol.SemanticTokensOptions); !ok ||
+		len(st.Legend.TokenTypes) != len(analysis.SemanticTokenTypes) ||
+		len(st.Legend.TokenModifiers) != len(analysis.SemanticTokenModifiers) ||
+		st.Full != protocol.Boolean(true) || st.Range != protocol.Boolean(true) {
+		t.Errorf("semanticTokensProvider = %#v", res.Capabilities.SemanticTokensProvider)
 	}
 	// Configuration request was issued with folder scope + section.
 	select {

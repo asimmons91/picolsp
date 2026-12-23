@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "syntax-refusal",
+  "description": "No quick fixes are offered for syntax diagnostics.",
+  "tags": [
+    "code-actions",
+    "quickfix",
+    "refusal"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "actions": "actions.golden.json",
+    "encoding": "utf-16"
+  },
+  "notes": "Syntax diagnostics are not suppressible and receive no typo/cleanup quick fix."
+}

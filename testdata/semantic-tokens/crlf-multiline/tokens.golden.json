@@ -1,0 +1,83 @@
+[
+  {
+    "line": 0,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 0,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 0,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 0,
+    "startChar": 10,
+    "length": 7,
+    "type": "string",
+    "modifiers": []
+  },
+  {
+    "line": 1,
+    "startChar": 0,
+    "length": 8,
+    "type": "string",
+    "modifiers": []
+  },
+  {
+    "line": 2,
+    "startChar": 0,
+    "length": 8,
+    "type": "comment",
+    "modifiers": []
+  },
+  {
+    "line": 3,
+    "startChar": 0,
+    "length": 9,
+    "type": "comment",
+    "modifiers": []
+  },
+  {
+    "line": 4,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 4,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 4,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 4,
+    "startChar": 10,
+    "length": 1,
+    "type": "number",
+    "modifiers": []
+  }
+]

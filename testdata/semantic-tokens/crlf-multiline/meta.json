@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "crlf-multiline",
+  "description": "CRLF multiline long strings/comments split into per-line tokens excluding line endings.",
+  "tags": [
+    "semantic-tokens",
+    "crlf",
+    "multiline"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "tokens": "tokens.golden.json",
+    "encoding": "utf-16"
+  },
+  "notes": "Per-line semantic token spans and lengths do not include CR or LF bytes."
+}

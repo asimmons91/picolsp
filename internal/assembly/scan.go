@@ -15,6 +15,13 @@ type normText struct {
 	origins []int // raw origin offset per output byte; -1 synthetic
 }
 
+// NormalizeRootCode returns loader-normalized root code bytes and the raw input
+// byte offset for each output byte (-1 for synthetic newlines).
+func NormalizeRootCode(data []byte) ([]byte, []int) {
+	nt := normalizeChunks([]rawChunk{{data: data, base: 0}}, true, true, false)
+	return nt.data, nt.origins
+}
+
 func normalizeChunks(chunks []rawChunk, truncateNUL, stripFinalNL, ensureFinalNL bool) normText {
 	var raw []byte
 	var rawOrig []int
@@ -223,11 +230,18 @@ func longBracketCloseAt(data []byte, i, level int) (int, bool) {
 // strings/comments and short strings so directive-like text inside strings or
 // comments is not recognized (INC-002 probe).
 func scanDirectiveSites(text []byte) []DirectiveSite {
-	lines := splitNormLines(text)
+	scanText := text
+	if len(scanText) >= 3 && bytes.Equal(scanText[:3], []byte{0xEF, 0xBB, 0xBF}) {
+		// Ignore a leading UTF-8 BOM when matching directives without shifting
+		// any byte offsets.
+		scanText = append([]byte(nil), text...)
+		scanText[0], scanText[1], scanText[2] = ' ', ' ', ' '
+	}
+	lines := splitNormLines(scanText)
 	var sites []DirectiveSite
 	st := scanState{mode: modeNormal}
 	for _, ln := range lines {
-		content := text[ln.start:ln.contentEnd]
+		content := scanText[ln.start:ln.contentEnd]
 		if st.mode == modeNormal {
 			if fn, fstart, fend, ok := parseDirectiveLineInfo(content); ok {
 				sites = append(sites, DirectiveSite{
@@ -237,7 +251,7 @@ func scanDirectiveSites(text []byte) []DirectiveSite {
 				continue
 			}
 		}
-		scanLineState(text, ln.start, content, &st)
+		scanLineState(scanText, ln.start, content, &st)
 		// Process newline for short strings / line comments.
 		if st.mode == modeShortString {
 			if st.escaped {

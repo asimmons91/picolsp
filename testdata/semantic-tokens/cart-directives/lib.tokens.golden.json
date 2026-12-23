@@ -1,0 +1,46 @@
+[
+  {
+    "line": 0,
+    "startChar": 0,
+    "length": 8,
+    "type": "macro",
+    "modifiers": []
+  },
+  {
+    "line": 0,
+    "startChar": 9,
+    "length": 10,
+    "type": "string",
+    "modifiers": []
+  },
+  {
+    "line": 1,
+    "startChar": 0,
+    "length": 5,
+    "type": "keyword",
+    "modifiers": []
+  },
+  {
+    "line": 1,
+    "startChar": 6,
+    "length": 1,
+    "type": "variable",
+    "modifiers": [
+      "declaration"
+    ]
+  },
+  {
+    "line": 1,
+    "startChar": 8,
+    "length": 1,
+    "type": "operator",
+    "modifiers": []
+  },
+  {
+    "line": 1,
+    "startChar": 10,
+    "length": 1,
+    "type": "number",
+    "modifiers": []
+  }
+]

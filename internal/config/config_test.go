@@ -13,12 +13,16 @@ func TestDefaultsAndMergePrecedence(t *testing.T) {
 	if d.Budget.WarningThreshold != 90 || !d.Budget.Warnings || !d.Budget.CodeLens || !d.Experimental.BudgetNotifications {
 		t.Fatalf("defaults = %+v", d)
 	}
+	if !d.InlayHints.Types || !d.InlayHints.ParameterNames {
+		t.Fatalf("inlay hint defaults = %+v", d.InlayHints)
+	}
 	file, err := ParseJSON([]byte(`{
 		"files":{"standaloneLuaGlobs":["src/**/*.lua"]},
 		"workspace":{"exclude":["vendor/**"]},
 		"budget":{"warningThreshold":80,"warnings":false},
 		"diagnostics":{"severities":{"token-limit":"warning","char-threshold":"off"}},
 		"metaFiles":["a.meta.lua"],
+		"inlayHints":{"types":false,"parameterNames":true},
 		"experimental":{"budgetNotifications":false}
 	}`))
 	if err != nil {
@@ -30,6 +34,7 @@ func TestDefaultsAndMergePrecedence(t *testing.T) {
 	settings, err := ParseJSON([]byte(`{
 		"budget":{"warningThreshold":70,"codeLens":false},
 		"diagnostics":{"severities":{"token-limit":"hint","token-threshold":"information"}},
+		"inlayHints":{"parameterNames":false},
 		"files":{"standaloneLuaGlobs":["**/*.lua"]}
 	}`))
 	if err != nil {
@@ -53,6 +58,9 @@ func TestDefaultsAndMergePrecedence(t *testing.T) {
 	}
 	if eff.Experimental.BudgetNotifications {
 		t.Fatal("reserved budgetNotifications false not preserved")
+	}
+	if eff.InlayHints.Types || eff.InlayHints.ParameterNames {
+		t.Fatalf("inlay hints merged = %+v", eff.InlayHints)
 	}
 	if len(eff.MetaFiles) != 1 || eff.MetaFiles[0] != "a.meta.lua" {
 		t.Fatalf("metaFiles = %v", eff.MetaFiles)
@@ -81,6 +89,7 @@ func TestParseValidationFallbackAndWarnings(t *testing.T) {
 		"workspace":{"exclude":["ok/**","[bad","**"]},
 		"budget":{"warningThreshold":0,"warnings":"yes","codeLens":false,"extra":1},
 		"diagnostics":{"severities":{"token-limit":"bogus","unknown-code":"error","char-limit":"warning"},"x":1},
+		"inlayHints":{"types":"false","parameterNames":false,"extra":1},
 		"experimental":{"budgetNotifications":"no"}
 	}`))
 	if err != nil {
@@ -101,12 +110,15 @@ func TestParseValidationFallbackAndWarnings(t *testing.T) {
 	if l.Experimental != nil {
 		t.Fatalf("invalid experimental accepted: %+v", l.Experimental)
 	}
+	if l.InlayHints == nil || l.InlayHints.Types != nil || l.InlayHints.ParameterNames == nil || *l.InlayHints.ParameterNames {
+		t.Fatalf("inlayHints validation = %+v", l.InlayHints)
+	}
 	joined := strings.Join(l.Warnings, "\n")
 	for _, want := range []string{
 		`unknown configuration key "unknown"`,
 		"files.standaloneLuaGlobs", `files.extra`, "invalid glob pattern", "workspace.exclude",
 		"budget.warningThreshold", "budget.warnings", "budget.extra",
-		"unknown diagnostic code", "invalid severity", "diagnostics.x", "experimental.budgetNotifications",
+		"unknown diagnostic code", "invalid severity", "diagnostics.x", "inlayHints.types", "inlayHints.extra", "experimental.budgetNotifications",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
@@ -193,7 +205,7 @@ func TestSchemaMatchesValidator(t *testing.T) {
 	if !ok {
 		t.Fatal("schema missing properties")
 	}
-	for _, key := range []string{"$schema", "files", "workspace", "budget", "diagnostics", "metaFiles", "experimental"} {
+	for _, key := range []string{"$schema", "files", "workspace", "budget", "diagnostics", "metaFiles", "inlayHints", "experimental"} {
 		if _, ok := props[key]; !ok {
 			t.Errorf("schema missing property %q", key)
 		}
@@ -210,7 +222,7 @@ func TestSchemaMatchesValidator(t *testing.T) {
 		}
 	}
 	// Canonical good config parses without warnings; bad key warns.
-	good, err := ParseJSON([]byte(`{"$schema":"./docs/schemas/picolsp.schema.json","files":{"standaloneLuaGlobs":["*.lua"]},"budget":{"warningThreshold":90},"diagnostics":{"severities":{"token-limit":"error"}},"experimental":{"budgetNotifications":true}}`))
+	good, err := ParseJSON([]byte(`{"$schema":"./docs/schemas/picolsp.schema.json","files":{"standaloneLuaGlobs":["*.lua"]},"budget":{"warningThreshold":90},"diagnostics":{"severities":{"token-limit":"error"}},"inlayHints":{"types":true,"parameterNames":false},"experimental":{"budgetNotifications":true}}`))
 	if err != nil || len(good.Warnings) != 0 {
 		t.Fatalf("canonical good config rejected: %+v %v", good.Warnings, err)
 	}

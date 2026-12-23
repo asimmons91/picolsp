@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "name": "cart-tabs-crlf",
+  "description": "Cart formatting preserves header, section delimiters, include directives, tab markers, long-token lines, CRLF endings, and non-code bytes.",
+  "tags": [
+    "formatting",
+    "cart",
+    "crlf",
+    "directives",
+    "tabs"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "formatted": "expected.p8",
+    "options": {
+      "tabSize": 2,
+      "insertSpaces": true
+    },
+    "includedFormatting": {
+      "lib.lua": "expected.lib.lua"
+    }
+  },
+  "notes": "Root cart formatting touches only eligible __lua__ code lines; included lib.lua formats as a whole-file code region while preserving its nested directive line."
+}

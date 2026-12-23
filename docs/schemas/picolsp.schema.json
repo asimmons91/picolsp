@@ -143,6 +143,22 @@
           "description": "Reserved for Phase 7 custom budget protocol."
         }
       }
+    },
+    "inlayHints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "types": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inferred type inlay hints for unannotated declarations."
+        },
+        "parameterNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show parameter-name inlay hints at resolved call arguments."
+        }
+      }
     }
   },
   "$defs": {

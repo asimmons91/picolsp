@@ -15,10 +15,18 @@ testdata/<category>/<slug>/
   plus `symbols.golden.json` with 0-based line/character queries), `types/`
   (Phase 4 standalone Lua fixtures with `diagnostics.golden.json`), `meta/`
   (Phase 4 workspace-folder fixtures with `.picolsp.json`, `main.p8`, meta
-  stubs, and `meta.json`), and `probes/` (Phase 3/4 headless probes with
+  stubs, and `meta.json`), `probes/` (Phase 3/4 headless probes with
   `main.lua`/`main.p8` plus `meta.json` carrying captured
   `expected.rawOutput`; includes API probes `api-*` and META-* metatable
-  probes `meta-*`; later phases add more). Phase 1 flat
+  probes `meta-*`), `formatting/` (Phase 6 `main.lua`/`main.p8` + `meta.json`
+  with expected formatted files/options or budget-refusal error messages),
+  `semantic-tokens/` (Phase 6 decoded UTF-16 golden token arrays
+  `{line,startChar,length,type,modifiers}`), `inlay-hints/` (Phase 6 golden
+  hint positions/labels/kinds), `folding/` (Phase 6 golden
+  `{startLine,endLine,kind}` ranges), `code-actions/` (Phase 6 golden action
+  titles/kinds/preferred flags/diagnostic codes/edits/refusals),
+  `byte-invariants/` (Phase 6 cart byte-preservation checks after formatting
+  and quick fixes), and later phases add more). Phase 1 flat
   counting/parser fixtures use `main.lua` plus `meta.json`; counting fixtures
   also carry `capture.p8` with the real PICO-8 capture cart, and
   rejection/recovery parser fixtures include `diagnostics.golden.json`.

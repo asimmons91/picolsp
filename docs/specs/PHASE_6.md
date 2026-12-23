@@ -1,6 +1,6 @@
 # Phase 6 — Editor Experience Features
 
-**Status:** Draft
+**Status:** Stable (Phase 6 implemented; see §10)
 **Phase:** 6
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -410,3 +410,95 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
   §7, configurable formatter style options beyond LSP `FormattingOptions`.
 - Plugins/custom budget protocol (Phase 7), release/CI sync (Phase 8); edits
   to non-code cart sections or headers at any time.
+
+## 10. Implementation notes
+
+- **Packages:** `internal/format` (`layout.go` origin/code line mapping,
+  directive/marker/multi-line-token layout, `format.go` whitespace/indent
+  planner, range filtering, token-invariant check, `BudgetError`);
+  `internal/analysis` (`semantic.go` legend/classification/doc overrides,
+  `folding.go` blocks/long tokens/tabs/sections/regions, `inlay.go` type and
+  parameter hints); `internal/workspace` (`phase6.go`
+  `HypotheticalCharCounts` reassembly for budget refusal); `internal/config`
+  (`inlayHints.types`/`inlayHints.parameterNames` parsing/merge plus schema);
+  `internal/lsp` (`phase6.go` formatting/range/semantic/inlay/folding
+  handlers, `phase6_actions.go` quick-fix engine).
+- **Resolved decisions:**
+  - Suppress actions combine all suppressible diagnostic codes on the target
+    line into one sorted, deduplicated `---@diagnostic disable-next-line`
+    directive; the action title still names the selected diagnostic code.
+  - Formatting leaves all lines touched by a multi-line long token untouched;
+    recognized `-->8` markers follow Phase 2 `CART-005` loader semantics;
+    continuation lines use one continuation level and closing block lines
+    inside groupings add continuation after dedent.
+  - Semantic enum member *references* use `enumMember`; enum table literal
+    entries remain `property` with `declaration` at the definition site.
+    Generic parameter definitions include `declaration`+`documentation`.
+  - Review edge safeguards: formatting preserves a separation between a
+    line-leading unary `#` and `include` when collapsing them would create a
+    recognized `#include` directive, and skips indentation changes that would
+    turn a code line into a cart section delimiter or loader-recognized `-->8`
+    marker under NUL truncation/bare-CR normalization, rechecking normalized
+    directives/tabs after edits (including range-filtered edits); unterminated
+    token text (including trailing spaces) is preserved. Quick fixes treat multi-line
+    token lines, directives, markers, and non-code lines as immutable;
+    hypothetical budget projections reassemble from snapshot bytes only (no
+    disk fallback) with platform case-folded snapshot lookup; colon inlay
+    parameter hints always skip the receiver parameter, overload applicability
+    uses expanded table/string-call and vararg result tails (ambiguous inner
+    call expansion is treated as an unknown tail), and alias/optional arity
+    matches the checker; leading BOMs are ignored during analysis and
+    assembly directive scanning while preserving offsets; semantic/folding
+    source-map mapping allows only a
+    dropped-CR origin gap, not NUL/section gaps, and directive tokens only map
+    assembled tabs/directives.
+  - Fixture golden schemas: formatting fixtures use `expected.formatted`
+    (or `expected.refused`/`expected.error`) and `expected.includedFormatting`;
+    semantic-token goldens are bare arrays of
+    `{line,startChar,length,type,modifiers}` (UTF-16); inlay-hint goldens use
+    `{file,line,character,label,kind}`; folding goldens use
+    `{startLine,endLine,kind}`; code-action goldens use `{title,kind,
+    isPreferred,diagnosticCode,edits}`; byte-invariant fixtures use
+    `expected.formatted`/`expected.suppressed`/`expected.suppressCode`.
+- **Fixtures:** `testdata/formatting/{lua-constructs,cart-tabs-crlf,
+  lua-bom-mixed,budget-refusal}/`; `testdata/semantic-tokens/{lua-doc-locals,
+  cart-directives,crlf-multiline}/`; `testdata/inlay-hints/{lua-types-params,
+  cart-include}/`; `testdata/folding/{lua-blocks-regions,
+  cart-sections-tabs}/`; `testdata/code-actions/{suppress-and-cleanup,typos,
+  syntax-refusal,cart-code-region}/`; `testdata/byte-invariants/cart-crlf/`.
+  All fixture slugs/tags are validated and raw bytes are preserved via
+  `.gitattributes`.
+- **Unit/integration tests:** formatter spacing/indent table, long tokens,
+  directives, tabs/sections, duplicate `__lua__` regions, range clamping,
+  CRLF/mixed endings/BOM/final newline, token invariance and budget refusal
+  (standalone and included-file parent budgets); semantic legend/doc
+  comments/directives/multiline CRLF/source-map filtering; inlay hints
+  types/hiding/loops/overloads/vararg/colon-calls/table-call/range/config
+  toggles; folding nested blocks/tables/regions/unmatched/cart sections/tabs/
+  BOM markers; suppress/extend/typo thresholds/cleanup/doc-block/code-action
+  context filtering and byte invariants; Phase 2–5 regression tests continue
+  to pass.
+- **Real editor verification:** Neovim 0.13.0 headless built-in LSP
+  (`vim.lsp.start` over `picolsp --stdio`) verified `initialize` capabilities
+  and legend (17 types, 4 modifiers), published diagnostics, document and
+  range formatting, semantic tokens full/range, inlay hints, folding ranges,
+  quick-fix code actions with real boxed JSON diagnostic codes, and cart
+  semantic tokens/folding/inlay hints/formatting. Output summary:
+  `caps ok`, `diagnostics ok: 3 published`, `formatting ok: 1 edits`,
+  `range formatting ok`, `semantic tokens ok: full=42 range=4`,
+  `inlay hints ok: 5 hints`, `folding lua ok: 1 ranges`,
+  `code actions ok: 4 actions`, `cart features ok: tokens=14 folds=6 hints=1
+  edits=1`. Generic Go integration tests cover the same surfaces plus
+  config/refusal paths.
+- **Benchmarks (local linux/amd64, Go 1.27.5, AMD Ryzen 7 7840U,
+  `-benchtime=5x`, synthetic max-size cart ~65k chars / up to ~8k tokens):**
+  - `BenchmarkPhase6Formatting-16`: ~11.6 ms/op, 17.4 MB/op, 55,964 allocs
+  - `BenchmarkPhase6SemanticTokens-16`: ~11.4 ms/op, 10.1 MB/op, 30,318 allocs
+  - `BenchmarkPhase6InlayHints-16`: ~0.48 ms/op, 434 KB/op, 1,547 allocs
+  - `BenchmarkPhase6FoldingRanges-16`: ~1.94 ms/op, 2.29 MB/op, 8,190 allocs
+  - `BenchmarkPhase6CodeActions-16`: ~0.39 ms/op, 609 KB/op, 120 allocs
+  Baseline recorded for Phase 8 gating revisits.
+- **Documentation:** [formatting.md](formatting.md) is now stable/normative;
+  [config.md](config.md), `docs/schemas/picolsp.schema.json`, `README.md`,
+  `AGENTS.md`, `testdata/README.md`, and [ROADMAP.md](../ROADMAP.md) reflect
+  the Phase 6 implementation.

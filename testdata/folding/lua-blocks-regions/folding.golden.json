@@ -1,0 +1,42 @@
+[
+  {
+    "startLine": 0,
+    "endLine": 16,
+    "kind": "region"
+  },
+  {
+    "startLine": 1,
+    "endLine": 15,
+    "kind": "region"
+  },
+  {
+    "startLine": 2,
+    "endLine": 14,
+    "kind": "region"
+  },
+  {
+    "startLine": 3,
+    "endLine": 7,
+    "kind": "region"
+  },
+  {
+    "startLine": 5,
+    "endLine": 6,
+    "kind": "region"
+  },
+  {
+    "startLine": 12,
+    "endLine": 13,
+    "kind": "region"
+  },
+  {
+    "startLine": 18,
+    "endLine": 20,
+    "kind": "region"
+  },
+  {
+    "startLine": 19,
+    "endLine": 20,
+    "kind": "comment"
+  }
+]

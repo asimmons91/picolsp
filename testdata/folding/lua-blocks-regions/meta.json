@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "lua-blocks-regions",
+  "description": "Golden line-based folding ranges for nested blocks, tables, long strings, and region markers.",
+  "tags": [
+    "folding",
+    "lua",
+    "regions"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "ranges": "folding.golden.json"
+  },
+  "notes": "Closing lines remain visible; multi-line long strings use kind comment; matched region markers fold through the line before #endregion."
+}

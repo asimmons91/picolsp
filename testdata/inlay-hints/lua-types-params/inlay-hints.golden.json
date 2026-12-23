@@ -1,0 +1,72 @@
+[
+  {
+    "file": "main.lua",
+    "line": 2,
+    "character": 7,
+    "label": ": number",
+    "kind": "type"
+  },
+  {
+    "file": "main.lua",
+    "line": 3,
+    "character": 7,
+    "label": ": string",
+    "kind": "type"
+  },
+  {
+    "file": "main.lua",
+    "line": 4,
+    "character": 5,
+    "label": ": number",
+    "kind": "type"
+  },
+  {
+    "file": "main.lua",
+    "line": 10,
+    "character": 6,
+    "label": "a:",
+    "kind": "parameter"
+  },
+  {
+    "file": "main.lua",
+    "line": 10,
+    "character": 9,
+    "label": "b:",
+    "kind": "parameter"
+  },
+  {
+    "file": "main.lua",
+    "line": 12,
+    "character": 9,
+    "label": "a:",
+    "kind": "parameter"
+  },
+  {
+    "file": "main.lua",
+    "line": 13,
+    "character": 7,
+    "label": "y:",
+    "kind": "parameter"
+  },
+  {
+    "file": "main.lua",
+    "line": 14,
+    "character": 7,
+    "label": ": {hp: number}",
+    "kind": "type"
+  },
+  {
+    "file": "main.lua",
+    "line": 16,
+    "character": 8,
+    "label": ": fun()",
+    "kind": "type"
+  },
+  {
+    "file": "main.lua",
+    "line": 22,
+    "character": 11,
+    "label": "v:",
+    "kind": "parameter"
+  }
+]

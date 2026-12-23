@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "cart-code-region",
+  "description": "Quick-fix edits in a cart target only the __lua__ code region and preserve header/non-code bytes.",
+  "tags": [
+    "code-actions",
+    "quickfix",
+    "cart"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "actions": "actions.golden.json",
+    "encoding": "utf-16"
+  },
+  "notes": "Golden edit range is within the __lua__ payload; header and __gfx__ bytes are untouched."
+}

@@ -3,7 +3,7 @@
 A Language Server Protocol (LSP) server tailored for PICO-8 development that
 understands PICO-8 Lua's differences from standard Lua.
 
-**Status:** Early development — Phases 0–5 implemented. The repository
+**Status:** Early development — Phases 0–6 implemented. The repository
 currently contains specifications, bootstrap tooling, the pure-Go PICO-8
 lexer/lossless CST/error-tolerant parser and token/character counters, the
 lossless `.p8` cart model, include assembly/source maps, budget analysis,
@@ -11,13 +11,17 @@ configuration/workspace snapshots, the embedded PICO-8 0.2.7 API catalog and
 symbol analysis, the Phase 4 LuaCATS annotation/type system with meta files,
 shared-`.lua` diagnostics, and type-aware tooling, the Phase 5 workspace-wide
 index, references, rename, workspace symbols, `#include` file operations,
-multi-root configuration, watchers, and background indexing, a stdio LSP
-server (cart/type/workspace diagnostics, budget code lens, hover, completion,
+multi-root configuration, watchers, and background indexing, the Phase 6
+editor-experience features (whitespace/indentation-only formatting and range
+formatting, conservative quick-fix code actions, PICO-8-aware semantic
+tokens, configurable inlay hints, and folding ranges), a stdio LSP server
+(cart/type/workspace diagnostics, budget code lens, hover, completion,
 signature help, go-to-definition, references, rename, document/workspace
-symbols, config pull/watch, file operations), the cart-aware `picolsp tokens`
-CLI and `picolsp check`, oracle/probe/workspace golden fixtures, and the
-Phase 0 LSP spike. Semantic tokens, formatting, inlay hints, folding, code
-actions, editor plugins, and release tooling are later phases.
+symbols, formatting, code actions, semantic tokens, inlay hints, folding,
+config pull/watch, file operations), the cart-aware `picolsp tokens` CLI and
+`picolsp check`, oracle/probe/workspace/formatting/semantic-token/inlay-hint/
+folding/code-action golden fixtures, and the Phase 0 LSP spike. Editor plugins
+and release tooling are later phases.
 
 - **Target PICO-8 version:** 0.2.7 (latest stable only)
 - **Go module:** `github.com/asimmons91/picolsp`
@@ -79,15 +83,19 @@ or I/O/usage errors. For a quick editor dogfood setup, point an LSP client at `p
 The server advertises completion (`.`/`:`), signature help (`(`/`,`), hover,
 go-to-definition, references, prepareRename/rename, workspace symbols,
 document symbols, workspace file operations (`willRenameFiles` include-path
-rewrites), dynamic watchers, and background indexing progress alongside the
-Phase 2 budget surfaces. Type-aware completion/hover/signature help/definition,
-LuaCATS annotations, diagnostics on by default, and `metaFiles` user stubs are
-included from Phase 4; Phase 5 adds cross-cart references/rename (with
-shared-`.lua` conflict refusals), workspace symbols, configured standalone
-`.lua` globs, multi-root workspaces, content-hash caching, and 150 ms
-debounced watched-file invalidation. API documentation/signatures come from
-the embedded PICO-8 0.2.7 catalog and user symbols resolve across cart tabs
-and `#include`d files.
+rewrites), dynamic watchers, background indexing progress, document/range
+formatting, quick-fix code actions, semantic tokens (full/range), inlay hints,
+and folding ranges alongside the Phase 2 budget surfaces. Type-aware
+completion/hover/signature help/definition, LuaCATS annotations, diagnostics
+on by default, and `metaFiles` user stubs are included from Phase 4; Phase 5
+adds cross-cart references/rename (with shared-`.lua` conflict refusals),
+workspace symbols, configured standalone `.lua` globs, multi-root workspaces,
+content-hash caching, and 150 ms debounced watched-file invalidation; Phase 6
+adds code-region-only formatting and quick fixes, semantic token
+classification, inlay hints (`inlayHints.types`/`inlayHints.parameterNames`
+settings), and folding for blocks, long tokens, tabs, cart sections, and
+`#region` markers. API documentation/signatures come from the embedded PICO-8
+0.2.7 catalog and user symbols resolve across cart tabs and `#include`d files.
 
 Neovim 0.11+ built-in LSP example:
 
@@ -96,7 +104,7 @@ vim.lsp.start({
   name = "picolsp",
   cmd = { "picolsp", "--stdio" },
   root_dir = vim.fn.getcwd(),
-  settings = { picolsp = { budget = { warningThreshold = 90 } } },
+  settings = { picolsp = { budget = { warningThreshold = 90 }, inlayHints = { types = true, parameterNames = true } } },
 })
 ```
 

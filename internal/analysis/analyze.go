@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -80,7 +81,32 @@ func AnalyzeWithOptions(root assembly.Root, resolver assembly.Resolver, cfg conf
 	// Lex/parse assembled code, except carts with no __lua__ region.
 	syntaxError := false
 	if root.Kind == assembly.RootStandalone || (model != nil && model.HasLua()) {
-		tree := parser.Parse(asm.Text)
+		parseText := asm.Text
+		copied := false
+		bom := []byte{0xEF, 0xBB, 0xBF}
+		if asm.Map != nil {
+			for _, seg := range asm.Map.Segments {
+				if seg.Kind == assembly.SegmentSynthetic || seg.OriginStart != 0 {
+					continue
+				}
+				src := asm.Sources[seg.OriginURI]
+				if len(src) < len(bom) || !bytes.Equal(src[:len(bom)], bom) {
+					continue
+				}
+				if !copied {
+					parseText = append([]byte(nil), asm.Text...)
+					copied = true
+				}
+				// Ignore a leading UTF-8 BOM while preserving byte offsets.
+				for i := 0; i < len(bom); i++ {
+					flat := seg.FlatStart + i
+					if flat < seg.FlatEnd && flat < len(parseText) {
+						parseText[flat] = ' '
+					}
+				}
+			}
+		}
+		tree := parser.Parse(parseText)
 		u.Tree = tree
 		for _, d := range tree.Diagnostics {
 			if inSuppressedSpan(d.Span, asm.SuppressedSyntaxSpans) {

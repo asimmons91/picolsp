@@ -1,0 +1,37 @@
+[
+  {
+    "startLine": 2,
+    "endLine": 10,
+    "kind": "region"
+  },
+  {
+    "startLine": 3,
+    "endLine": 6,
+    "kind": "region"
+  },
+  {
+    "startLine": 4,
+    "endLine": 5,
+    "kind": "region"
+  },
+  {
+    "startLine": 7,
+    "endLine": 10,
+    "kind": "region"
+  },
+  {
+    "startLine": 8,
+    "endLine": 9,
+    "kind": "region"
+  },
+  {
+    "startLine": 11,
+    "endLine": 12,
+    "kind": "region"
+  },
+  {
+    "startLine": 14,
+    "endLine": 15,
+    "kind": "region"
+  }
+]

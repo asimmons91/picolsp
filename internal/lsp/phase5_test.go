@@ -66,14 +66,29 @@ func waitIndexProgressEnd(t *testing.T, s *testSession) []string {
 func applyProtocolEdits(t *testing.T, text string, edits []protocol.TextEdit, encoding Encoding) string {
 	t.Helper()
 	codec := NewPositionCodec([]byte(text), encoding)
-	// edits are descending; apply in order.
+	type offEdit struct {
+		start, end int
+		text       string
+	}
+	converted := make([]offEdit, 0, len(edits))
 	for _, e := range edits {
 		start, ok1 := codec.PositionToOffset(e.Range.Start)
 		end, ok2 := codec.PositionToOffset(e.Range.End)
 		if !ok1 || !ok2 || start < 0 || end < start || end > len(text) {
 			t.Fatalf("bad edit range %+v for text %q", e.Range, text)
 		}
-		text = text[:start] + e.NewText + text[end:]
+		converted = append(converted, offEdit{start, end, e.NewText})
+	}
+	// Apply descending by original offset so multiple edits remain valid.
+	for i := 0; i < len(converted); i++ {
+		for j := i + 1; j < len(converted); j++ {
+			if converted[j].start > converted[i].start {
+				converted[i], converted[j] = converted[j], converted[i]
+			}
+		}
+	}
+	for _, e := range converted {
+		text = text[:e.start] + e.text + text[e.end:]
 	}
 	return text
 }

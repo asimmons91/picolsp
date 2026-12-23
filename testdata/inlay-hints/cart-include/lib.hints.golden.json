@@ -1,0 +1,9 @@
+[
+  {
+    "file": "lib.lua",
+    "line": 1,
+    "character": 12,
+    "label": ": number",
+    "kind": "type"
+  }
+]

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "cart-include",
+  "description": "Golden inlay hints mapped to cart tabs and included .lua origin documents.",
+  "tags": [
+    "inlay-hints",
+    "cart",
+    "includes"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "hints": {
+      "main.p8": "main.hints.golden.json",
+      "lib.lua": "lib.hints.golden.json"
+    },
+    "encoding": "utf-16"
+  },
+  "notes": "Cart call arguments and included-file declarations map to their own origin positions."
+}

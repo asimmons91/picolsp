@@ -1,0 +1,103 @@
+[
+  {
+    "title": "Suppress undefined-global with ---@diagnostic",
+    "kind": "quickfix",
+    "diagnosticCode": "undefined-global",
+    "edits": [
+      {
+        "startLine": 0,
+        "startCharacter": 0,
+        "endLine": 0,
+        "endCharacter": 0,
+        "newText": "---@diagnostic disable-next-line: undefined-global\n"
+      }
+    ]
+  },
+  {
+    "title": "Replace 'prin' with 'print'",
+    "kind": "quickfix",
+    "isPreferred": true,
+    "diagnosticCode": "undefined-global",
+    "edits": [
+      {
+        "startLine": 0,
+        "startCharacter": 6,
+        "endLine": 0,
+        "endCharacter": 10,
+        "newText": "print"
+      }
+    ]
+  },
+  {
+    "title": "Suppress unknown-field with ---@diagnostic",
+    "kind": "quickfix",
+    "diagnosticCode": "unknown-field",
+    "edits": [
+      {
+        "startLine": 7,
+        "startCharacter": 0,
+        "endLine": 7,
+        "endCharacter": 0,
+        "newText": "---@diagnostic disable-next-line: unknown-field\n"
+      }
+    ]
+  },
+  {
+    "title": "Replace 'helth' with 'health'",
+    "kind": "quickfix",
+    "isPreferred": true,
+    "diagnosticCode": "unknown-field",
+    "edits": [
+      {
+        "startLine": 7,
+        "startCharacter": 12,
+        "endLine": 7,
+        "endCharacter": 17,
+        "newText": "health"
+      }
+    ]
+  },
+  {
+    "title": "Suppress unknown-field with ---@diagnostic",
+    "kind": "quickfix",
+    "diagnosticCode": "unknown-field",
+    "edits": [
+      {
+        "startLine": 8,
+        "startCharacter": 0,
+        "endLine": 8,
+        "endCharacter": 0,
+        "newText": "---@diagnostic disable-next-line: unknown-field\n"
+      }
+    ]
+  },
+  {
+    "title": "Replace 'manaa' with 'mana'",
+    "kind": "quickfix",
+    "isPreferred": true,
+    "diagnosticCode": "unknown-field",
+    "edits": [
+      {
+        "startLine": 8,
+        "startCharacter": 13,
+        "endLine": 8,
+        "endCharacter": 18,
+        "newText": "mana"
+      }
+    ]
+  },
+  {
+    "title": "Suppress undefined-global with ---@diagnostic",
+    "kind": "quickfix",
+    "diagnosticCode": "undefined-global",
+    "edits": [
+      {
+        "startLine": 11,
+        "startCharacter": 0,
+        "endLine": 11,
+        "endCharacter": 0,
+        "newText": "---@diagnostic disable-next-line: undefined-global\n"
+      }
+    ]
+  }
+]

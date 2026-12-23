@@ -95,6 +95,13 @@ func scanLines(src []byte) []lineSpan {
 	return lines
 }
 
+// IsSectionDelimiter reports whether line (without its line ending) is a
+// recognized cart section delimiter line, including __meta:*__ delimiters.
+func IsSectionDelimiter(line []byte) bool {
+	_, ok := sectionKind(line)
+	return ok
+}
+
 func sectionKind(line []byte) (string, bool) {
 	known := []string{
 		"__lua__", "__gfx__", "__gff__", "__label__", "__map__", "__sfx__",
