@@ -464,12 +464,14 @@ include used/limit/overage or path/reason as applicable. Default severities:
   pairs count as 2 UTF-16 units; invalid UTF-8 bytes count as single units
   deterministically (UTF-8 preferred when offered). Round-trip and mixed
   line-ending tests are required.
-- Document URIs are normalized `file://` URIs; paths are percent-encoded once
-  (spaces and literal `%XX` sequences round-trip) and decoded once on the
-  host-path boundary; Windows drive paths use `file:///C:/...` with a leading
-  slash. Non-`file` URIs are accepted only as open-document overlays and are
-  inert in Phase 2 (no analysis, diagnostics, lenses, hover, or disk/include
-  resolution; `untitled:` is not treated as a standalone unit).
+- Document URIs are normalized `file://` URIs in canonical vscode-uri encoding;
+  paths are percent-encoded once (spaces and literal `%XX` sequences
+  round-trip) and decoded once on the host-path boundary; Windows drive paths
+  use a leading slash with canonical drive-letter/colon encoding
+  (`file:///c%3A/...`), matching the LSP transport. Non-`file` URIs are accepted
+  only as open-document overlays and are inert in Phase 2 (no analysis,
+  diagnostics, lenses, hover, or disk/include resolution; `untitled:` is not
+  treated as a standalone unit).
 
 ### 7.3 Document lifecycle and snapshots
 

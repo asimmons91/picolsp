@@ -1,0 +1,124 @@
+version: 2
+
+project_name: picolsp
+
+builds:
+  - id: picolsp
+    main: ./cmd/picolsp
+    binary: picolsp
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/asimmons91/picolsp/internal/version.Version={{ .Version }}
+
+archives:
+  - id: picolsp
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: "picolsp_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - id: picolsp-sbom
+    artifacts: any
+    documents:
+      - "picolsp_{{ .Version }}_sbom.cdx.json"
+    cmd: syft
+    args:
+      - "dir:.."
+      - "--exclude"
+      - "**/editors/**"
+      - "--exclude"
+      - "**/testdata/**"
+      - "--exclude"
+      - "**/.git/**"
+      - "--exclude"
+      - "**/dist/**"
+      - "--source-name"
+      - "picolsp"
+      - "--source-version"
+      - "{{ .Version }}"
+      - "--output"
+      - "cyclonedx-json=$document"
+
+signs:
+  - id: cosign-checksums
+    artifacts: checksum
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - "--bundle=${signature}"
+      - "${artifact}"
+
+release:
+  github:
+    owner: asimmons91
+    name: picolsp
+  prerelease: auto
+  header: |
+    **PicoLSP server {{ .Version }}** — targeted PICO-8 version: **0.2.7**.
+
+    ## Installation
+
+    Download the archive for your OS/architecture, verify it against
+    `checksums.txt`, then unpack `picolsp` (`picolsp.exe` on Windows),
+    `LICENSE`, and `README.md`.
+
+    The optional `go install` channel is also available once the tag is
+    published:
+
+    ```sh
+    go install github.com/asimmons91/picolsp/cmd/picolsp@v{{ .Version }}
+    ```
+
+    Custom budget protocol version: `1`. Configuration schema and protocol
+    docs are in the repository `docs/` directory.
+  footer: |
+    ## Verification
+
+    Verify downloaded artifacts with `sha256sum -c checksums.txt`. The
+    optional keyless Sigstore bundle is `checksums.txt.sigstore.json`:
+
+    ```sh
+    cosign verify-blob \
+      --bundle checksums.txt.sigstore.json \
+      --certificate-identity-regexp '^https://github\.com/asimmons91/picolsp/\.github/workflows/release\.yml@refs/tags/v' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      checksums.txt
+    ```
+
+    See `docs/RELEASING.md` for release, verification, and rollback details.
+    Support is hobby/best-effort for the current server release and latest
+    stable PICO-8 version only.
+
+    ### Checksums
+
+    ```
+    {{ .Checksums }}```
+  extra_files:
+    - glob: dist/checksums.txt.sigstore.json
+
+changelog:
+  use: git

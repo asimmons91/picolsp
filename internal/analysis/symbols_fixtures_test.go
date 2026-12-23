@@ -216,7 +216,7 @@ func TestSymbolGoldenFixtures(t *testing.T) {
 				t.Errorf("%s: hover nil for %s:%d:%d", entry.Name(), q.File, q.Line, q.Character)
 				continue
 			}
-			md := strings.ReplaceAll(h.Markdown, dirAbs, "<dir>")
+			md := strings.ReplaceAll(h.Markdown, filepath.ToSlash(dirAbs), "<dir>")
 			if q.Markdown != nil && md != *q.Markdown {
 				t.Errorf("%s: hover at %s:%d:%d markdown mismatch:\n got=%q\nwant=%q", entry.Name(), q.File, q.Line, q.Character, md, *q.Markdown)
 			}

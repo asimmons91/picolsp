@@ -1,0 +1,90 @@
+# Contributing to PicoLSP
+
+PicoLSP is a hobby side project maintained on a best-effort basis. There are
+no SLAs or timelines, and reviews/merges happen when time allows. Contributions
+should be small, focused, and respectful of the project's locked constraints
+in [`AGENTS.md`](AGENTS.md) and [`docs/IDEA.md`](docs/IDEA.md).
+
+## Development setup
+
+The repository pins all tools in `mise.toml`: Go (`1.27.5`), Node
+(`24.24.0`), Neovim (`0.13.0`), GoReleaser, golangci-lint, cosign, syft,
+govulncheck, and benchstat.
+
+```sh
+mise install
+mise run check      # fmt-check, vet, race tests, build, spike tests, CLI smoke
+mise run test       # go test ./...
+mise run test-scripts
+mise run lint       # golangci-lint
+mise run vuln       # govulncheck
+mise run cross      # six target compile check
+mise run fuzz-smoke # timed fuzz targets (FUZZTIME=30s default)
+mise run release-dry-run
+```
+
+Plugin checks can be run from their directories:
+
+```sh
+cd editors/neovim
+nvim --headless -u tests/minimal_init.lua
+
+cd editors/vscode
+npm ci
+npm test
+npm run test:integration   # uses xvfb-run when available; real server smoke
+npm run package:targets -- --targets linux-x64 --out-dir artifacts
+npm run package:verify -- --targets linux-x64 --out-dir artifacts
+```
+
+## Specs, fixtures, and quirks workflow
+
+- Read the owning phase/domain spec under `docs/specs/` before changing
+  behavior. Locked decisions in `docs/IDEA.md` and `AGENTS.md` are not
+  reversed without explicit maintainer direction.
+- Behavior backed by PICO-8 0.2.7 must be verified through the existing
+  probe/fixture workflow. Add or update synthetic fixtures under `testdata/`
+  with golden outputs/provenance; never commit unlicensed carts or PICO-8
+  bundled demos. Real PICO-8 `INFO` capture remains manual/GUI-only and is an
+  optional local accelerator, never a CI dependency.
+- Rules marked `[PROBE: PREFIX-nnn]` stay data/fixture-driven until verified.
+  When a probe resolves, update `docs/specs/quirks.md`, the relevant domain
+  spec, schema (if config-visible), fixtures, and tests together.
+- Update `docs/specs/PHASE_N.md` implementation notes and `CHANGELOG.md`
+  (under `Unreleased` with `Server`/`Neovim`/`VS Code` headings) for
+  user-visible changes. Keep the schema and docs in sync.
+
+## Pull requests
+
+- Keep changes small and focused; include tests/fixtures for behavior changes
+  and update specs/docs when contracts change.
+- No CLA or DCO sign-off is required.
+- Required CI checks (once branch protection is enabled): `fmt-vet`, `lint`,
+  `test` (all matrix entries), `cross-build`, `plugins`, and the benchmark
+  gate. Pull requests may be waived by a maintainer with justification.
+- CI never auto-commits fixes; fix findings in the branch.
+- After opening a PR, the maintainer reviews it with the repository's
+  `code-review` workflow (up to five rounds) before merge readiness.
+- Do not add timelines, effort estimates, or team-size assumptions to docs or
+  plans (hobby side project convention).
+
+## Issues and reporting
+
+Use the GitHub issue forms:
+
+- **Bug report:** include PICO-8 version/build, PicoLSP server version,
+  plugin/editor versions, OS, minimal repro cart/`#include` files, and logs.
+- **Feature request:** describe the problem/use case and alternatives; check
+  [`docs/BACKLOG.md`](docs/BACKLOG.md) first.
+- **New stable PICO-8 release:** report the version/build/platform and
+  release notes so the update checklist can run.
+- **Security issues:** do **not** open a public issue; use GitHub private
+  vulnerability reporting as described in [`SECURITY.md`](SECURITY.md).
+
+Label taxonomy: `bug`, `enhancement`, `spec`, `fixtures`, `pico8-update`,
+`plugins`, `ci`, `docs`, `good first issue`, `benchmark-regression-ok` (PR
+waiver label with justification).
+
+## Code of conduct
+
+Participation is governed by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).

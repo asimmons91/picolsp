@@ -34,7 +34,7 @@ func buildMaxSymbolUnit(b *testing.B) (*Unit, string, int, int) {
 	return u, uri, prefixOff, declOff
 }
 
-func BenchmarkCompleteMaxCart(b *testing.B) {
+func BenchmarkCompletionMaxCart(b *testing.B) {
 	u, uri, off, _ := buildMaxSymbolUnit(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

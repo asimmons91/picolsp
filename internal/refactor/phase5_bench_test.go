@@ -53,7 +53,7 @@ func setupLargeWorkspace(b *testing.B) (*workspace.Manager, *workspace.Snapshot,
 	return m, snap, libURI, strconv.Itoa(symOff)
 }
 
-func BenchmarkPhase5SnapshotIndexBuild(b *testing.B) {
+func BenchmarkWorkspaceIndexLarge(b *testing.B) {
 	m, _, _, _ := setupLargeWorkspace(b)
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -65,7 +65,7 @@ func BenchmarkPhase5SnapshotIndexBuild(b *testing.B) {
 	}
 }
 
-func BenchmarkPhase5References(b *testing.B) {
+func BenchmarkReferencesLarge(b *testing.B) {
 	_, snap, libURI, offStr := setupLargeWorkspace(b)
 	off, _ := strconv.Atoi(offStr)
 	b.ReportAllocs()
@@ -78,7 +78,7 @@ func BenchmarkPhase5References(b *testing.B) {
 	}
 }
 
-func BenchmarkPhase5RenamePlan(b *testing.B) {
+func BenchmarkRenamePlanLarge(b *testing.B) {
 	_, snap, libURI, offStr := setupLargeWorkspace(b)
 	off, _ := strconv.Atoi(offStr)
 	b.ReportAllocs()
@@ -91,7 +91,7 @@ func BenchmarkPhase5RenamePlan(b *testing.B) {
 	}
 }
 
-func BenchmarkPhase5WorkspaceSymbols(b *testing.B) {
+func BenchmarkWorkspaceSymbolsLarge(b *testing.B) {
 	_, snap, _, _ := setupLargeWorkspace(b)
 	b.ReportAllocs()
 	b.ResetTimer()

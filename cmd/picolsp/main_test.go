@@ -5,9 +5,17 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func testExeName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
 
 func TestRunVersion(t *testing.T) {
 	for _, args := range [][]string{{"version"}, {"--version"}} {
@@ -128,7 +136,7 @@ func TestRunHelp(t *testing.T) {
 }
 
 func TestVersionLDFlags(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "picolsp")
+	bin := filepath.Join(t.TempDir(), testExeName("picolsp"))
 	cmd := exec.Command(
 		"go", "build",
 		"-ldflags", "-X github.com/asimmons91/picolsp/internal/version.Version=1.2.3-test",

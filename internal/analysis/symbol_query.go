@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -1340,7 +1341,7 @@ func (idx *SymbolIndex) primaryDefinitionLabel(bind *Binding) string {
 	loc := bind.DefinitionSites[0]
 	path := loc.URI
 	if p, ok := source.URIToPath(loc.URI); ok && p != "" {
-		path = p
+		path = filepath.ToSlash(p)
 	}
 	line := 1
 	if idx != nil && idx.Unit != nil {

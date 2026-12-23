@@ -14,14 +14,37 @@ import (
 
 type memFS struct{ files map[string][]byte }
 
+// memPathKey normalizes fixture paths so POSIX-style keys like "/cart/lib.lua"
+// match filepath targets on Windows.
+func memPathKey(p string) string {
+	p = filepath.ToSlash(filepath.Clean(p))
+	if len(p) >= 2 && p[1] == ':' {
+		p = p[2:]
+	}
+	return p
+}
+
+func (m memFS) lookup(p string) ([]byte, bool) {
+	if d, ok := m.files[p]; ok {
+		return d, true
+	}
+	want := memPathKey(p)
+	for k, d := range m.files {
+		if memPathKey(k) == want {
+			return d, true
+		}
+	}
+	return nil, false
+}
+
 func (m memFS) Stat(p string) (assembly.FileInfo, error) {
-	if _, ok := m.files[p]; ok {
+	if _, ok := m.lookup(p); ok {
 		return assembly.FileInfo{IsRegular: true}, nil
 	}
 	return assembly.FileInfo{}, os.ErrNotExist
 }
 func (m memFS) ReadFile(p string) ([]byte, error) {
-	if d, ok := m.files[p]; ok {
+	if d, ok := m.lookup(p); ok {
 		return d, nil
 	}
 	return nil, os.ErrNotExist

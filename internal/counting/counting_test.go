@@ -405,25 +405,31 @@ func FuzzCountChars(f *testing.F) {
 	})
 }
 
-func BenchmarkCountMaxSize(b *testing.B) {
+func maxSizeCountingSource() []byte {
 	var sb strings.Builder
 	for i := 0; i < 1600; i++ {
 		sb.WriteString("a=a+1\n")
 	}
 	sb.WriteString("-- ")
 	sb.WriteString(strings.Repeat("x", 60000))
-	src := []byte(sb.String())
+	return []byte(sb.String())
+}
+
+func BenchmarkCountTokensMaxCart(b *testing.B) {
+	src := maxSizeCountingSource()
 	tokens := lexer.Lex(src).Tokens
-	b.Run("Tokens", func(b *testing.B) {
-		b.SetBytes(int64(len(src)))
-		for i := 0; i < b.N; i++ {
-			_ = CountTokens(tokens)
-		}
-	})
-	b.Run("Chars", func(b *testing.B) {
-		b.SetBytes(int64(len(src)))
-		for i := 0; i < b.N; i++ {
-			_ = CountChars(src)
-		}
-	})
+	b.SetBytes(int64(len(src)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = CountTokens(tokens)
+	}
+}
+
+func BenchmarkCountCharsMaxCart(b *testing.B) {
+	src := maxSizeCountingSource()
+	b.SetBytes(int64(len(src)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = CountChars(src)
+	}
 }

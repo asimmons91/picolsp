@@ -1,0 +1,328 @@
+# Releasing PicoLSP
+
+**Status:** Active (Phase 8)
+**Target PICO-8 version:** 0.2.7
+**Related docs:** [ROADMAP.md](ROADMAP.md), [PHASE_8.md](specs/PHASE_8.md),
+[CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md),
+[BACKLOG.md](BACKLOG.md)
+
+PicoLSP is a hobby side project with best-effort support: no guaranteed
+timelines, response SLAs, or automatic releases. Supported versions are the
+current released server/plugins and the latest stable PICO-8 release.
+
+## 1. Versioning, tags, and pre-releases
+
+- **Independent SemVer components:** server, Neovim plugin, and VS Code
+  extension each have their own release version and tag. Versions stay in
+  `v0.x` until the maintainer **manually** declares the project stable enough
+  for `v1.0.0`; there is no automatic or time-based 1.0 trigger. Phases are not
+  an automatic gate.
+- **Pre-1.0 SemVer:** minor releases may include breaking changes (documented
+  in the changelog/release notes); patches are fixes only. Breaking changes
+  include CLI/config key/schema changes, diagnostic-code renames, and
+  LSP/protocol-visible behavior changes (budget protocol bumps follow
+  `docs/PROTOCOL.md`).
+- **Tags:** server `v<X.Y.Z>` (root Go-module-compatible so
+  `go install github.com/asimmons91/picolsp/cmd/picolsp@v<X.Y.Z>` works);
+  VS Code `vscode/v<X.Y.Z>`; Neovim `nvim/v<X.Y.Z>`. SemVer pre-release
+  suffixes (`-alpha.N`, `-rc.N`) are allowed and produce GitHub Releases marked
+  `prerelease: true`. **Tags are immutable once published:** never retag or
+  move a released tag; fix forward with a new patch/pre-release.
+- **Each tag creates one GitHub Release** with component-specific assets and
+  notes (targeted PICO-8 version, compatibility/upgrade notes, verification
+  instructions, checksum summary). Old server releases remain available.
+- **Version strings in code:** `internal/version.Version` is the server SemVer
+  without a leading `v` (default `dev`, overridden at build time with
+  `-ldflags "-X github.com/asimmons91/picolsp/internal/version.Version=<ver>"`).
+  `internal/version.PICO8Version` / `SUPPORTED_PICO8` is the single source of
+  truth for the supported PICO-8 version (currently `0.2.7`), surfaced in
+  `picolsp version --json` (`pico8Version`), `serverInfo`, release notes, and
+  docs. `picolsp version`/`--version` keeps human output
+  `picolsp <serverVersion> (PICO-8 <pico8Version>)`; `version --json` schema
+  v1 reports `schemaVersion`, `serverVersion`, `pico8Version`, and
+  `budgetProtocolVersions`.
+
+## 2. Release artifacts, integrity, and distribution
+
+### 2.1 Server release assets (tag `v<X.Y.Z>`)
+
+Built by GoReleaser (`.goreleaser.yaml`) with `CGO_ENABLED=0`, `-trimpath`, and
+`-s -w` for all six targets:
+
+- `picolsp_<version>_<goos>_<goarch>.tar.gz` for `linux|darwin`,
+  `picolsp_<version>_<goos>_<goarch>.zip` for `windows`
+  (`goarch` = `amd64|arm64`). Archive root contains `picolsp`
+  (`picolsp.exe` on Windows), `LICENSE`, and `README.md`.
+- `checksums.txt`: `<64-hex-sha256>  <asset-filename>` lines for every archive
+  and the SBOM; mandatory, and plugin downloaders verify against it.
+- `picolsp_<version>_sbom.cdx.json`: CycloneDX JSON SBOM generated with Syft
+  (Go modules/toolchain and repository component metadata).
+- `checksums.txt.sigstore.json`: keyless Sigstore/cosign signature bundle for
+  `checksums.txt` (GitHub Actions OIDC; optional for plugin operation).
+
+**Verification:**
+
+```sh
+sha256sum -c checksums.txt
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/asimmons91/picolsp/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+```
+
+Inspect the SBOM with any CycloneDX viewer or `jq . picolsp_*_sbom.cdx.json`.
+No custom updater/TUF/reproducible-build infrastructure is used.
+
+### 2.2 Plugin release assets
+
+- **VS Code (`vscode/v<X.Y.Z>`):** six VSIXs
+  `picolsp-<version>-<target>.vsix` (`win32-x64`, `win32-arm64`, `linux-x64`,
+  `linux-arm64`, `darwin-x64`, `darwin-arm64`) plus `checksums.txt` for the
+  VSIXs, attached to the GitHub Release. Each VSIX bundles the matching static
+  server binary from the pinned server release (`PINNED_SERVER_VERSION`).
+  Marketplace/Open VSX publishing is intentionally not configured in the
+  workflow (maintainer decision); users install the VSIX manually, or set
+  `picolsp.binaryPath` on unsupported platforms. If publishing is added
+  later, tokens must be maintainer-managed repository secrets and never
+  committed.
+- **Neovim (`nvim/v<X.Y.Z>`):** GitHub Release with release notes for the
+  source tag (monorepo subdirectory `editors/neovim/`); `PINNED_SERVER_VERSION`
+  identifies the compatible server release downloaded by opt-in
+  `auto_download`/`:PicoLSPUpdate`. Plugin updates come from plugin manager
+  updates or explicit `:PicoLSPUpdate`; there is no silent background update.
+
+### 2.3 Distribution channels
+
+Owned channels: GitHub Releases (static server binaries, VSIX assets, source
+tags). `go install github.com/asimmons91/picolsp/cmd/picolsp@v<X.Y.Z>` is a
+bonus channel. Community packages (Homebrew, Mason, AUR, Nix, etc.) are
+welcome if they point at release artifacts/checksums; PicoLSP does not own
+those packages. No external wiki, hosted docs site, or marketplace publishing
+is required for the current release process.
+
+## 3. Release process checklist
+
+1. **Preconditions:** CI green on `main`; required checks passing; changelog
+   updated; protocol/schema compatibility reviewed; PICO-8 update checklist
+   completed if the targeted PICO-8 version changed; plugin pinned server
+   versions/`MIN_SERVER_VERSION` updated if needed.
+2. **Version bump:** update `CHANGELOG.md`, plugin `package.json` and
+   `CHANGELOG.md`/pinned constants, and `MIN_SERVER_VERSION` as applicable
+   (server source default stays `dev`; release version comes from the tag and
+   build `-ldflags`). Commit and merge the bump on `main`.
+3. **Tag and push:** create the tag on the verified commit:
+   `git tag v<X.Y.Z>` or `vscode/v<X.Y.Z>` or `nvim/v<X.Y.Z>`, then push the
+   tag. Release `v*` before plugin tags that bundle/download that server
+   release. Never move a published tag.
+4. **Automated release (`.github/workflows/release.yml`):**
+   - server tag: run `mise run check` + lint, then `goreleaser release --clean`
+     builds all six archives, `checksums.txt`, SBOM, and keyless cosign bundle
+     via GitHub OIDC and creates the GitHub Release with notes/checksums/
+     verification instructions;
+   - `vscode/v*`: verify tag against `editors/vscode/package.json`, run npm
+     tests, package/verify all six VSIXs from the pinned server release,
+     generate VSIX `checksums.txt`, and attach the VSIXs/notes to a GitHub
+     Release;
+   - `nvim/v*`: verify tag against `PLUGIN_VERSION`, run the headless Neovim
+     tests, and create a GitHub Release with plugin notes.
+5. **Post-release verification (required and recorded):** download release
+   assets from the release; run `sha256sum -c checksums.txt` and optional
+   cosign verification; run `picolsp version --json` on supported hosts
+   (Linux plus another OS when available); verify clean-environment installs
+   (manual unpack + run, `go install ...@v<X.Y.Z>`, Neovim plugin from tag
+   with PATH and opt-in verified download, VS Code VSIX install with bundled
+   binary and `binaryPath` override); spot-check plugin/server version
+   compatibility messages.
+6. **Rollback/yank policy:** if a release is broken, do not retag. Publish a
+   fixed patch release (or mark the GitHub Release pre-release/add yank notes);
+   keep checksums/signatures intact and briefly document the incident in the
+   new release notes.
+7. **Dry run:** before/at first release and after pipeline changes, run
+   `mise run release-dry-run` (local snapshot artifacts + clean unpack +
+   cosign local-key smoke + local `go install`), package/verify VSIXs, and
+   record results below. Actual tag/release/publish steps are triggered only
+   by the maintainer.
+
+## 4. CI, quality gates, benchmarks, and fuzzing
+
+### 4.1 Required checks and workflows
+
+- `.github/workflows/ci.yml` (`pull_request`, `push` main, `workflow_dispatch`;
+  minimal `contents: read` default, `contents: write` only on the benchmark
+  job for baseline updates; concurrency cancel-in-progress):
+  - `fmt-vet`: `mise run fmt-check`, `mise run vet`, `mise run test-scripts`
+    (`node --test scripts/benchmark-gate.test.mjs`), and LSP spike vet/race
+    tests (`spikes/lsp-hello`).
+  - `lint`: `mise run lint` (`.golangci.yml` minimal linters `govet`,
+    `staticcheck`, `ineffassign`, `unused`, `errcheck` with documented
+    exclusions, plus `actionlint` on workflows).
+  - `test` matrix: `ubuntu-latest` runs `mise run race`; `macos-15-intel`
+    (amd64, per ROADMAP) and `windows-latest` run `mise run test`; all run
+    build + CLI/`version --json` smoke + cart check.
+  - `cross-build`: `mise run cross` (`CGO_ENABLED=0` all six targets).
+  - `plugins`: Neovim headless tests; VS Code `npm ci`, unit tests/build,
+    extension-host smoke under Xvfb, and one-target VSIX packaging/verification
+    smoke (`linux-x64`).
+  - `benchmark`: PRs touching Go code and pushes to `main`; runs
+    `go test -run '^$' -bench . -benchmem -count=10 ./internal/...`, fetches
+    `latest.txt` from the `benchmarks` branch, compares with `benchstat` and
+    `scripts/benchmark-gate.mjs`, uploads artifacts, and updates the baseline
+    on `main` (creating the orphan `benchmarks` branch on first run). If the
+    branch does not exist yet, PRs warn and skip the gate until `main` seeds
+    it.
+  - `fuzz-smoke`: only `main` pushes and `workflow_dispatch` (non-blocking on
+    PRs), default 30s per target; crash artifacts uploaded on failure.
+  - `govulncheck`: `mise run vuln` (`govulncheck ./...` pinned in `mise.toml`).
+- `.github/workflows/schedule.yml` (weekly Monday and manual dispatch):
+  scheduled fuzz-smoke (30s per target) and govulncheck, non-blocking for PRs.
+- `.github/workflows/release.yml`: tag-triggered release jobs described above
+  (`contents: write`, `id-token: write` for keyless cosign).
+- `.github/dependabot.yml`: weekly updates for Go modules, GitHub Actions, and
+  `editors/vscode` npm dependencies; no auto-merge.
+- Required status checks once branch protection is enabled: `fmt-vet`,
+  `lint`, `test` (all matrix entries), `cross-build`, `plugins`, and the
+  benchmark gate. A maintainer may waive a benchmark gate with the
+  `benchmark-regression-ok` PR label plus justification.
+
+### 4.2 Lint policy
+
+`.golangci.yml` enables only `govet`, `staticcheck`, `ineffassign`, `unused`,
+and `errcheck` (v2 config). Exclusions are documented inline: unchecked
+CLI/stdout `fmt.Print*` writes, cleanup `Close`/`filepath.WalkDir` errors, a
+small set of pre-existing test/helper findings, style/quick-fix staticcheck
+groups, and pre-existing unused baseline declarations. New files and changed
+code remain checked; CI never auto-commits fixes.
+
+### 4.3 Benchmark tracking and gate
+
+- Tracked benchmarks include `BenchmarkLexMaxCart`, `BenchmarkParseMaxCart`,
+  `BenchmarkCountTokensMaxCart`, `BenchmarkCountCharsMaxCart`,
+  `BenchmarkCartParse`, `BenchmarkAssembleCart`, `BenchmarkAnalyzeMaxCart`,
+  `BenchmarkTypeCheckMaxCart`, `BenchmarkCompletionMaxCart`,
+  `BenchmarkHoverMaxCart`, `BenchmarkInlayHintsMaxCart`,
+  `BenchmarkWorkspaceIndexLarge`, `BenchmarkReferencesLarge`,
+  `BenchmarkRenamePlanLarge`, `BenchmarkWorkspaceSymbolsLarge`, plus
+  formatting/semantic-token benchmarks on max-size carts.
+- Baseline format: raw `go test -bench . -benchmem -count=10 ./internal/...`
+  output stored as `latest.txt` at the root of the orphan `benchmarks` branch
+  (with a short README), updated deliberately by CI on `main` pushes.
+- Gate (`scripts/benchmark-gate.mjs`): fail on statistically significant
+  (p ≤ 0.05) `sec/op` regression > 25%; 15–25% `sec/op` regressions are
+  warnings; fail on significant `B/op` or `allocs/op` regression > 30%.
+  Missing baseline warns/skips until seeded; non-significant large regressions
+  are reported as warnings for manual review. PR artifacts contain
+  current/baseline/comparison files.
+
+### 4.4 Fuzz targets
+
+`scripts/fuzz-smoke.sh [duration]` (or `FUZZTIME`) runs each target for a
+fixed short budget (default `30s`): `FuzzLexer`, `FuzzParser`,
+`FuzzCountTokens`, `FuzzCountChars`, `FuzzCartParse`, `FuzzAssembly`,
+`FuzzLuaCATS`, seeded from `testdata/` fixtures. Crash artifacts under
+`internal/**/testdata/fuzz/**` are uploaded by workflows on failure; no fuzz
+target blocks PRs.
+
+## 5. PICO-8 stable-release tracking and update checklist
+
+Maintainer periodically checks the official manual/BBS/release notes when
+convenient; users can report a new stable release via the `pico8_release` issue
+template. No scraping/automation. Pre-release/beta PICO-8 builds are not
+targeted or supported; they may be explored in issues/branches without
+guarantees until upstream stable exists.
+
+On a new stable release:
+
+1. Open a tracking issue; record PICO-8 version/build/platform and changelog
+   highlights.
+2. Inspect manual/release notes for API, dialect/shorthand, token/character
+   count rules, cart format/header version, include behavior, and editor/plugin
+   target-version changes.
+3. Run/patch probe fixtures for affected quirks (`API-*`, `CHAR-*`, `TOK-*`,
+   `ID-*`, `NUM-*`, `SYN-*`, `INC-*`, `CART-*`, `META-*`); update
+   `docs/specs/quirks.md`, `dialect.md`, `counting.md`, `cart-format.md`, and
+   `types.md` as needed.
+4. Update catalog definitions/manifest/coverage checklist and oracle fixtures
+   (refresh `INFO` captures/provenance for the new PICO-8 version); bump
+   `internal/version.PICO8Version` (and `SUPPORTED_PICO8` alias), catalog
+   manifest `pico8Version`, and spec target-version headers.
+5. Run full tests (including cross-platform checks), catalog/type suites,
+   fresh oracle/parser corpora, fuzzing smoke, and benchmarks.
+6. Release a new server version (patch/minor depending on impact) with release
+   notes naming the new supported PICO-8 version; update plugin
+   `MIN_SERVER_VERSION`/pinned versions if needed. Even releases with no
+   API/dialect/limit change get a small release or verified-version note
+   update so the supported version is explicit in `version --json` and docs.
+
+**Update-checklist dry run (2026-12-23, current 0.2.7 state):**
+
+- Checked `internal/version/version.go` (`PICO8Version`/`SUPPORTED_PICO8` =
+  `0.2.7`), `internal/catalog/data/manifest.json` (`pico8Version: "0.2.7"`),
+  `docs/specs/*.md` headers, `README.md`, plugin `config.lua`/`settings.ts`
+  target constants (`0.2.7`), and `picolsp version --json`
+  (`pico8Version: "0.2.7"`). No stable PICO-8 release newer than 0.2.7 is
+  targeted; no probes/catalog/oracle updates were required. The dry-run
+  walkthrough confirmed the checklist steps point at real files/commands;
+  `mise run check` and the catalog/type suites passed.
+
+## 6. Clean-environment verification and dry-run record
+
+**Local release dry run (2026-12-23, Linux amd64, Go 1.27.5, GoReleaser
+2.20.7, cosign 3.1.7, syft 1.58.0; no tags/Releases created per maintainer
+decision):**
+
+- `mise run release-dry-run`:
+  - `goreleaser check`: configuration valid (`.goreleaser.yaml`).
+  - `goreleaser release --snapshot --clean --skip=publish,sign`: built all six
+    target binaries/archives, `checksums.txt` (7 lines), and CycloneDX 1.7
+    SBOM (`picolsp_<snapshot>_sbom.cdx.json`, including
+    Go module components such as `github.com/go-json-experiment/json`).
+  - `scripts/verify-release-assets.mjs`: every archive root contains
+    `picolsp`/`picolsp.exe`, `LICENSE`, and `README.md`; checksums match;
+    SBOM valid; host archive binary reports matching
+    `picolsp <snapshot> (PICO-8 0.2.7)` and `version --json` schema v1 with
+    budget protocol `[1]`.
+  - Cosign local-key smoke: `cosign sign-blob --bundle` and `cosign verify-blob`
+    passed for `dist/checksums.txt`; the GoReleaser `signs` pipeline was also
+    validated separately with an ephemeral key and `COSIGN_PASSWORD=` (keyless
+    GitHub OIDC signing is wired in `release.yml` and cannot be exercised
+    locally without a tag/OIDC token).
+  - Clean unpack: `sha256sum -c checksums.txt` and extracted host binary
+    `version`/`version --json` passed.
+  - Local `go install ./cmd/picolsp` into fresh `GOBIN`/`GOPATH`/`GOCACHE`
+    produced a runnable binary reporting `picolsp dev (PICO-8 0.2.7)` (source
+    default `dev`; tagged `go install ...@vX.Y.Z` is verified after an actual
+    release is published).
+- Plugin/clean-install checks recorded in Phase 7 and re-run for this branch:
+  Neovim 20 headless tests pass (including PATH/cmd/cache resolution and
+  mocked verified download/checksum failures); VS Code 17 unit tests,
+  extension-host smoke (real server + older-server compatibility), and
+  six-target VSIX packaging/verification pass; VSIX bundles are verified by
+  `scripts/verify-packages.mjs` (archive inspection and host `version --json`).
+  Clean-environment plugin checks also exercised: a snapshot server unpacked
+  into a temp `PATH` was resolved by the Neovim plugin (`source == "path"`,
+  `version --json` correct); a locally packaged `linux-x64` VSIX was
+  installed with `code --install-extension --extensions-dir <temp>` and its
+  bundled binary ran `version --json` reporting `0.4.0`; the VS Code
+  extension-host smoke exercised `picolsp.binaryPath` override with real
+  server/older-server versions. Marketplace/Open VSX publishing is
+  intentionally not configured or exercised.
+- `mise run check`, `mise run lint`, `mise run vuln`, `mise run cross`,
+  `mise run test-scripts`, and `FUZZTIME=1s mise run fuzz-smoke` passed locally
+  (CI defaults fuzz to 30s per target). Benchmark gate scripts are unit-tested;
+  the CI `benchmark` job auto-seeds the `benchmarks` branch on the first `main`
+  run and warns/skips comparison until it exists.
+
+**Tag-triggered steps not executed in the local dry run** (maintainer chose no
+tags/releases yet): pushing tags, creating GitHub Releases, keyless OIDC
+signing, downloading a published server release for VSIX bundling, and plugin
+tag releases. Run the checklist above when the maintainer approves a release.
+
+## 7. Support expectations and maintenance
+
+- PicoLSP is a hobby project: issues/PRs are handled best-effort with no SLA,
+  guaranteed response time, or support for historical PICO-8 versions.
+- Support the current server/plugin release and latest stable PICO-8 only.
+- Deferred ideas and non-goals live in [BACKLOG.md](BACKLOG.md); security
+  reporting is in [SECURITY.md](../SECURITY.md); contribution/workflow details
+  are in [CONTRIBUTING.md](../CONTRIBUTING.md).

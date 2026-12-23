@@ -21,7 +21,7 @@ func phase6MaxCart() []byte {
 	return []byte(b.String())
 }
 
-func BenchmarkPhase6Formatting(b *testing.B) {
+func BenchmarkFormattingMaxCart(b *testing.B) {
 	data := phase6MaxCart()
 	opts := Options{TabSize: 2, InsertSpaces: true}
 	b.ReportAllocs()

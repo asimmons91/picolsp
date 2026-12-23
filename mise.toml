@@ -1,6 +1,14 @@
 [tools]
 go = "1.27.5"
 node = "24.24.0"
+neovim = "0.13.0"
+goreleaser = "2.20.7"
+golangci-lint = "2.16.0"
+cosign = "3.1.7"
+syft = "1.58.0"
+actionlint = "1.7.12"
+"go:golang.org/x/vuln/cmd/govulncheck" = "v1.11.0"
+"go:golang.org/x/perf/cmd/benchstat" = "v0.0.0-20261209194708-331cfee220ce"
 
 [tasks.build]
 description = "Build the picolsp binary"
@@ -17,6 +25,29 @@ run = "go test -race ./..."
 [tasks.vet]
 description = "Run go vet"
 run = "go vet ./..."
+
+[tasks.lint]
+description = "Run golangci-lint and workflow linting"
+run = """
+golangci-lint run ./...
+actionlint .github/workflows/*.yml
+"""
+
+[tasks.vuln]
+description = "Run govulncheck"
+run = "govulncheck ./..."
+
+[tasks.test-scripts]
+description = "Run script unit tests"
+run = "node --test scripts/benchmark-gate.test.mjs"
+
+[tasks.fuzz-smoke]
+description = "Run every Go fuzz target for a short fixed budget"
+run = "./scripts/fuzz-smoke.sh"
+
+[tasks.release-dry-run]
+description = "Run local release dry-run verification (no tags or publishing)"
+run = "./scripts/release-dry-run.sh"
 
 [tasks.fmt]
 description = "Format Go sources"
@@ -39,6 +70,8 @@ run = """
 set -eu
 mise run fmt-check
 mise run vet
+mise run lint
+mise run test-scripts
 mise run race
 mise run build
 (cd spikes/lsp-hello && go vet ./... && go test -race ./...)
@@ -48,6 +81,16 @@ if [ "$version_line" != "picolsp dev (PICO-8 0.2.7)" ]; then
   exit 1
 fi
 [ "$(./picolsp --version)" = "$version_line" ]
+version_json="$(./picolsp version --json)"
+printf '%s\n' "$version_json"
+node -e '
+  const v = JSON.parse(process.argv[1]);
+  if (v.schemaVersion !== 1 || v.serverVersion !== "dev" || v.pico8Version !== "0.2.7" ||
+      !Array.isArray(v.budgetProtocolVersions) || v.budgetProtocolVersions[0] !== 1) {
+    console.error("unexpected version --json", v);
+    process.exit(1);
+  }
+' "$version_json"
 tokens_line="$(printf 'a=1' | ./picolsp tokens -)"
 if [ "$tokens_line" != "-: 3 tokens, 3 chars" ]; then
   echo "unexpected tokens output: $tokens_line" >&2

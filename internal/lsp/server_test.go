@@ -41,14 +41,16 @@ type testClient struct {
 
 func newTestClient() *testClient {
 	return &testClient{
-		diagCh:     make(chan *protocol.PublishDiagnosticsParams, 32),
-		msgCh:      make(chan *protocol.ShowMessageParams, 16),
-		refreshCh:  make(chan struct{}, 16),
-		regCh:      make(chan *protocol.RegistrationParams, 8),
-		unregCh:    make(chan *protocol.UnregistrationParams, 8),
-		configReqs: make(chan *protocol.ConfigurationParams, 16),
+		// Client handlers run inline in wire order, so keep enough buffer that
+		// notification bursts cannot block the client read loop.
+		diagCh:     make(chan *protocol.PublishDiagnosticsParams, 4096),
+		msgCh:      make(chan *protocol.ShowMessageParams, 256),
+		refreshCh:  make(chan struct{}, 256),
+		regCh:      make(chan *protocol.RegistrationParams, 64),
+		unregCh:    make(chan *protocol.UnregistrationParams, 64),
+		configReqs: make(chan *protocol.ConfigurationParams, 256),
 		progressCh: make(chan *protocol.ProgressParams, 4096),
-		createdCh:  make(chan *protocol.WorkDoneProgressCreateParams, 16),
+		createdCh:  make(chan *protocol.WorkDoneProgressCreateParams, 256),
 		budgetCh:   make(chan json.RawMessage, 256),
 		seenURIs:   make(map[string]bool),
 	}
@@ -148,7 +150,10 @@ func startSession(t *testing.T) *testSession {
 		}
 		return jsonrpc2.MethodNotFoundHandler(context.Background(), req)
 	}
-	conn.Go(rpcCtx, protocol.Handlers(protocol.ClientHandler(client, fallback)))
+	// Handle client notifications inline in wire order; the test client never
+	// calls back into the server, and async dispatch can reorder notifications
+	// (e.g. diagnostics for several URIs) relative to their send order.
+	conn.Go(rpcCtx, protocol.ClientHandler(client, fallback))
 	srv := protocol.ServerDispatcher(conn)
 	s := &testSession{t: t, client: client, srv: srv, conn: conn, ctx: rpcCtx, done: done, logs: logs, cancel: cancel}
 	t.Cleanup(func() {
@@ -872,16 +877,31 @@ func TestMalformedParamsAndUnknownNotification(t *testing.T) {
 
 func TestConfigWarningDedupeAndReset(t *testing.T) {
 	root := t.TempDir()
+	gameURI := source.FileURI(filepath.Join(root, "game.p8"))
 	writeTestFile(t, filepath.Join(root, "game.p8"), testCart("a=1"))
 	s := startSession(t)
 	s.initialize(root, nil, true, false, false)
-	_ = s.waitDiag(source.FileURI(filepath.Join(root, "game.p8")))
+	_ = s.waitDiag(gameURI)
 	cfgPath := filepath.Join(root, ".picolsp.json")
 	if err := os.WriteFile(cfgPath, []byte(`{bad`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	drainDiags := func() {
+		for {
+			select {
+			case <-s.client.diagCh:
+			default:
+				return
+			}
+		}
+	}
 	notify := func() {
+		drainDiags()
 		_ = s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{{URI: uri.File(cfgPath), Type: protocol.FileChangeTypeChanged}}})
+	}
+	waitRefresh := func(what string) {
+		t.Helper()
+		_ = s.waitDiagWhere(gameURI, what, func(*protocol.PublishDiagnosticsParams) bool { return true })
 	}
 	notify()
 	select {
@@ -892,19 +912,23 @@ func TestConfigWarningDedupeAndReset(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("no initial config warning")
 	}
-	// Same invalid config again is deduplicated.
+	waitRefresh("initial warning refresh")
+	// Same invalid config again is deduplicated once the debounced refresh
+	// completes (diagnostics publication makes completion observable).
 	notify()
+	waitRefresh("duplicate refresh")
 	select {
 	case msg := <-s.client.msgCh:
 		t.Fatalf("duplicate config warning spam: %+v", msg)
-	case <-time.After(150 * time.Millisecond):
+	default:
 	}
-	// Fix then break with identical config -> warning appears again.
+	// Fix then break with identical config -> warning appears again. Wait for
+	// the refresh that observes the valid config so the reset is deterministic.
 	if err := os.WriteFile(cfgPath, []byte(`{"budget":{"warningThreshold":90}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	notify()
-	time.Sleep(50 * time.Millisecond)
+	waitRefresh("fixed refresh")
 	select {
 	case msg := <-s.client.msgCh:
 		t.Fatalf("unexpected showMessage after config fix: %+v", msg)
@@ -960,7 +984,7 @@ func TestDidChangeConfigurationRepullAndWorkspaceFolders(t *testing.T) {
 	bURI := source.FileURI(filepath.Join(rootB, "b.p8"))
 	if err := s.srv.DidChangeWorkspaceFolders(s.ctx, &protocol.DidChangeWorkspaceFoldersParams{
 		Event: protocol.WorkspaceFoldersChangeEvent{
-			Added: []protocol.WorkspaceFolder{{URI: uri.URI(rootB), Name: "b"}},
+			Added: []protocol.WorkspaceFolder{{URI: uri.File(rootB), Name: "b"}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -971,7 +995,7 @@ func TestDidChangeConfigurationRepullAndWorkspaceFolders(t *testing.T) {
 	}
 	if err := s.srv.DidChangeWorkspaceFolders(s.ctx, &protocol.DidChangeWorkspaceFoldersParams{
 		Event: protocol.WorkspaceFoldersChangeEvent{
-			Removed: []protocol.WorkspaceFolder{{URI: uri.URI(rootB), Name: "b"}},
+			Removed: []protocol.WorkspaceFolder{{URI: uri.File(rootB), Name: "b"}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -1228,7 +1252,7 @@ func TestStandalonePico8LuaOptInAndRootURIFallback(t *testing.T) {
 		writeTestFile(t, cartPath, testCart("if"))
 		cartURI := source.FileURI(cartPath)
 		s := startSession(t)
-		rootURI := uri.URI(root)
+		rootURI := uri.File(root)
 		params := &protocol.InitializeParams{
 			Capabilities: protocol.ClientCapabilities{},
 			RootURI:      &rootURI,

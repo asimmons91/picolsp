@@ -531,7 +531,7 @@ func maxSizeSource() []byte {
 	return []byte(sb.String())
 }
 
-func BenchmarkLexMaxSize(b *testing.B) {
+func BenchmarkLexMaxCart(b *testing.B) {
 	src := maxSizeSource()
 	b.SetBytes(int64(len(src)))
 	b.ResetTimer()

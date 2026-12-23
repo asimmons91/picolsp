@@ -136,8 +136,12 @@ func TestTokensJSONZeroValuesAndErrorFieldSchema(t *testing.T) {
 	if out.SchemaVersion != 1 || len(out.Files) != 2 {
 		t.Fatalf("unexpected JSON envelope: %+v", out)
 	}
-	if string(out.Files[0]["path"]) != `"`+empty+`"` {
-		t.Fatalf("files[0].path = %s, want %q", out.Files[0]["path"], empty)
+	var gotPath string
+	if err := json.Unmarshal(out.Files[0]["path"], &gotPath); err != nil {
+		t.Fatalf("files[0].path = %s: %v", out.Files[0]["path"], err)
+	}
+	if gotPath != empty {
+		t.Fatalf("files[0].path = %q, want %q", gotPath, empty)
 	}
 	if _, ok := out.Files[0]["error"]; ok {
 		t.Fatalf("valid file entry unexpectedly has error field: %s", stdout.String())
@@ -470,7 +474,7 @@ func TestTokensCartBreakdownAndDiagnostics(t *testing.T) {
 	if tab.Kind != "cart-tab" || tab.Tab == nil || *tab.Tab != 0 || tab.Path != "" || tab.Tokens != 3 || tab.Chars != 3 {
 		t.Errorf("tab breakdown = %+v", tab)
 	}
-	if fileEntry.Kind != "file" || fileEntry.Tab != nil || !strings.HasSuffix(fileEntry.Path, "/lib.lua") || fileEntry.Tokens != 3 || fileEntry.Chars != 7 {
+	if fileEntry.Kind != "file" || fileEntry.Tab != nil || !strings.HasSuffix(filepath.ToSlash(fileEntry.Path), "/lib.lua") || fileEntry.Tokens != 3 || fileEntry.Chars != 7 {
 		t.Errorf("file breakdown = %+v", fileEntry)
 	}
 	if !strings.Contains(fileEntry.URI, "lib.lua") || stderr.Len() != 0 {

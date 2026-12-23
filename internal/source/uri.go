@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	golspuri "go.lsp.dev/uri"
 )
 
 // FileURI returns a normalized file:// URI for a host filesystem path.
@@ -12,18 +14,15 @@ func FileURI(path string) string {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	slash := normalizeDrivePath(filepath.ToSlash(filepath.Clean(path)), runtime.GOOS == "windows")
-	return fileURIForTest(slash)
+	// Use the same vscode-uri-compatible canonical encoding as the LSP
+	// transport so incoming and outgoing document URIs compare equal on every
+	// platform (notably Windows drive letters and colon encoding).
+	return string(golspuri.File(filepath.Clean(path)))
 }
 
 func fileURIForTest(slashPath string) string {
-	// Windows drive paths (C:/...) need a leading slash in the URL path so the
-	// drive letter is not emitted as the URI host.
-	if len(slashPath) >= 2 && slashPath[1] == ':' && slashPath[0] != '/' {
-		slashPath = "/" + slashPath
-	}
-	u := url.URL{Scheme: "file", Path: slashPath}
-	return u.String()
+	// Exercise the Windows path branch deterministically on any host.
+	return string(golspuri.FileFor(golspuri.PlatformWindows, filepath.FromSlash(slashPath)))
 }
 
 func normalizeDrivePath(path string, windows bool) string {

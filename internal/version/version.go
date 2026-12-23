@@ -10,6 +10,10 @@ var Version = "dev"
 // PICO8Version is the PICO-8 release targeted by this build.
 const PICO8Version = "0.2.7"
 
+// SUPPORTED_PICO8 is the documented alias for PICO8Version (single source of
+// truth for the supported PICO-8 release).
+const SUPPORTED_PICO8 = PICO8Version
+
 // BudgetProtocolVersion is the custom budget protocol version implemented by
 // this server.
 const BudgetProtocolVersion = 1

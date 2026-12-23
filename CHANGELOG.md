@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to PicoLSP are documented here. This project follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Versions remain in
+the `0.x` series until the maintainer explicitly declares the project ready
+for `1.0.0`.
+
+## [Unreleased]
+
+### Server
+
+- Fixed cross-platform path handling exposed by the Phase 8 CI matrix:
+  canonical file URIs on Windows, case-insensitive/8.3 workspace path
+  resolution, slash-normalized hover locations, and Windows test binary/path
+  handling.
+
+### Neovim
+
+- No unreleased Neovim plugin changes yet.
+
+### VS Code
+
+- No unreleased VS Code extension changes yet.
+
+## [0.4.0] - 2026-12-23
+
+### Server
+
+- Added the optional, capability-negotiated custom budget protocol v1
+  (`picolsp/budget` push snapshots and `picolsp.getBudget` pull command)
+  with runtime config gating and additive contributor `occurrences`.
+- Added `picolsp version --json` / `--version --json` schema v1 output.
+- Implemented the lossless PICO-8 0.2.7 lexer, CST, error-tolerant parser,
+  exact token/character counters, `.p8` cart/include assembly and source maps,
+  workspace indexing, and budget feedback diagnostics/code lens/hover.
+- Added the embedded PICO-8 0.2.7 API catalog, symbols, completion, hover,
+  signature help, definitions, references, rename, workspace symbols, and
+  file operations.
+- Added LuaCATS annotations/type checking, meta files, shared-`.lua`
+  diagnostics, semantic tokens, folding ranges, inlay hints, formatting, and
+  conservative quick-fix code actions.
+- Added the Phase 8 release/verification tooling: GoReleaser archives,
+  checksums, CycloneDX SBOM, cosign signing hooks, CI quality gates, fuzzing
+  and benchmark gates, and PICO-8 update/release documentation.
+
+### Neovim
+
+- Added the Neovim 0.11+ plugin under `editors/neovim/` (verified downloads
+  and `:PicoLSPUpdate`, binary discovery, settings bridge, statusline/store,
+  Markdown breakdown, commands, `:checkhealth`, and version checks).
+
+### VS Code
+
+- Added the VS Code 1.91+ extension under `editors/vscode/` with `pico8` and
+  `pico8-lua` language support, settings bridge, status bar/breakdown,
+  commands, logs, version checks, and six-target VSIX packaging scripts.
+
+[Unreleased]: https://github.com/asimmons91/picolsp/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/asimmons91/picolsp/releases/tag/v0.4.0
