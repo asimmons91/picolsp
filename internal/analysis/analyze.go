@@ -250,10 +250,15 @@ func computeBreakdown(asm *assembly.Assembled, tokens counting.TokenCount) []Bre
 		if t == 0 && ch == 0 {
 			continue
 		}
+		occ := c.Occurrences
+		if occ < 1 {
+			occ = 1
+		}
 		entries = append(entries, BreakdownEntry{
 			Key: string(c.Key), Label: c.Label, URI: c.URI, Kind: c.Kind,
 			Path: c.Path, Tab: c.Tab, HasTab: c.Kind == "cart-tab",
-			Tokens: t, Chars: ch, AnchorURI: c.AnchorURI, AnchorSpan: c.AnchorSpan,
+			Tokens: t, Chars: ch, Occurrences: occ,
+			AnchorURI: c.AnchorURI, AnchorSpan: c.AnchorSpan,
 		})
 	}
 	sort.SliceStable(entries, func(i, j int) bool {

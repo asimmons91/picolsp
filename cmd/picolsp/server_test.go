@@ -37,6 +37,9 @@ func TestParseServerArgsAndLogFile(t *testing.T) {
 		}
 	}
 	logPath := filepath.Join(t.TempDir(), "server.log")
+	if err := os.WriteFile(logPath, []byte("previous session\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	logger, closeLog, err := openServerLogger(serverOptions{logLevel: "info", logFile: logPath}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +50,7 @@ func TestParseServerArgsAndLogFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "hello log") {
+	if !strings.Contains(string(data), "previous session") || !strings.Contains(string(data), "hello log") {
 		t.Fatalf("log file = %q", data)
 	}
 	var stdout, stderr bytes.Buffer

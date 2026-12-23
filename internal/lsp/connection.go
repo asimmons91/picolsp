@@ -245,10 +245,25 @@ func (o *orderedHandler) Handle(ctx context.Context, req *jsonrpc2.Request) (any
 	}
 }
 
+type sessionConnKey struct{}
+
+func withSessionConn(ctx context.Context, conn jsonrpc2.Conn) context.Context {
+	return context.WithValue(ctx, sessionConnKey{}, conn)
+}
+
+func sessionConnFromContext(ctx context.Context) jsonrpc2.Conn {
+	if ctx == nil {
+		return nil
+	}
+	conn, _ := ctx.Value(sessionConnKey{}).(jsonrpc2.Conn)
+	return conn
+}
+
 func newConnection(ctx context.Context, stream jsonrpc2.Stream, srv *Server) (context.Context, jsonrpc2.Conn, protocol.Client, *orderedHandler) {
 	conn := jsonrpc2.NewConn(stream, jsonrpc2.WithCodec(lspCodec{}))
 	client := protocol.ClientDispatcher(conn)
 	ctx = protocol.WithClient(ctx, client)
+	ctx = withSessionConn(ctx, conn)
 	base := protocol.ServerHandler(srv, jsonrpc2.MethodNotFoundHandler)
 	handler := func(ctx context.Context, req *jsonrpc2.Request) (any, error) {
 		var result any

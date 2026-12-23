@@ -1,0 +1,405 @@
+-- Verified release download/extraction for the Neovim plugin.
+local config = require("picolsp.config")
+
+local M = {}
+
+M.RELEASES_URL = "https://github.com/asimmons91/picolsp/releases/download"
+
+local function default_deps()
+  local uv = vim.uv or vim.loop
+  return {
+    stdpath_data = function()
+      return vim.fn.stdpath("data")
+    end,
+    is_windows = function()
+      return vim.fn.has("win32") == 1
+    end,
+    goos = function()
+      local sys = uv.os_uname().sysname:lower()
+      if sys == "linux" then
+        return "linux"
+      elseif sys == "darwin" then
+        return "darwin"
+      elseif sys:match("windows") or sys:match("mingw") or sys:match("msys") then
+        return "windows"
+      end
+      return nil
+    end,
+    goarch = function()
+      local machine = uv.os_uname().machine:lower()
+      if machine == "x86_64" or machine == "amd64" then
+        return "amd64"
+      elseif machine == "aarch64" or machine == "arm64" or machine == "arm" then
+        return "arm64"
+      end
+      return nil
+    end,
+    executable = function(path)
+      if path == "/bin/sh" then
+        return uv.fs_stat(path) ~= nil
+      end
+      return vim.fn.executable(path) == 1
+    end,
+    system = function(cmd)
+      return vim.system(cmd):wait()
+    end,
+    http_get = function(url, dest)
+      local result = vim.system({
+        "curl",
+        "--fail",
+        "--location",
+        "--silent",
+        "--show-error",
+        "--output",
+        dest,
+        url,
+      }):wait()
+      if result.code ~= 0 then
+        local detail = result.stderr and result.stderr ~= "" and (": " .. result.stderr) or ""
+        return nil, string.format("curl failed for %s (exit %s)%s", url, tostring(result.code), detail)
+      end
+      return true
+    end,
+    exists = function(path)
+      return uv.fs_stat(path) ~= nil
+    end,
+    is_dir = function(path)
+      local st = uv.fs_stat(path)
+      return st ~= nil and st.type == "directory"
+    end,
+    mkdir = function(path)
+      local ok = vim.fn.mkdir(path, "p")
+      if ok == 0 and not uv.fs_stat(path) then
+        return nil, "could not create directory " .. path
+      end
+      return true
+    end,
+    read_file = function(path)
+      local f, err = io.open(path, "rb")
+      if not f then
+        return nil, err or ("cannot read " .. path)
+      end
+      local data = f:read("*a")
+      f:close()
+      return data
+    end,
+    write_file = function(path, data)
+      local f, err = io.open(path, "wb")
+      if not f then
+        return nil, err or ("cannot write " .. path)
+      end
+      f:write(data)
+      f:close()
+      return true
+    end,
+    sha256 = function(data)
+      return vim.fn.sha256(data):lower()
+    end,
+    chmod = function(path, mode)
+      local ok, err = uv.fs_chmod(path, mode)
+      if not ok then
+        return nil, err or ("could not chmod " .. path)
+      end
+      return true
+    end,
+    rename = function(from, to)
+      local ok, err = uv.fs_rename(from, to)
+      if not ok then
+        return nil, err or string.format("could not rename %s to %s", from, to)
+      end
+      return true
+    end,
+    remove = function(path)
+      vim.fn.delete(path, "rf")
+      return true
+    end,
+    list_dir = function(path)
+      local fd = uv.fs_scandir(path)
+      local names = {}
+      if not fd then
+        return names
+      end
+      while true do
+        local name = uv.fs_scandir_next(fd)
+        if not name then
+          break
+        end
+        names[#names + 1] = name
+      end
+      return names
+    end,
+    extract = function(archive, dest, goos, ext)
+      local cmd
+      if ext == ".zip" then
+        cmd = { "unzip", "-q", archive, "-d", dest }
+      else
+        cmd = { "tar", "-xzf", archive, "-C", dest }
+      end
+      local result = vim.system(cmd):wait()
+      if result.code ~= 0 then
+        local detail = result.stderr and result.stderr ~= "" and (": " .. result.stderr) or ""
+        return nil, string.format("archive extraction failed (exit %s)%s", tostring(result.code), detail)
+      end
+      return true
+    end,
+  }
+end
+
+M.default_deps = default_deps
+
+--- Return a cache-safe version validation error (or nil).
+function M.validate_version(version)
+  if type(version) ~= "string" or version == "" then
+    return "server version must be a non-empty string"
+  end
+  if not version:match("^[%w%.%-]+$") or version:find("..", 1, true) then
+    return "invalid server version for cache path: " .. tostring(version)
+  end
+  return nil
+end
+
+function M.release_base_url(version)
+  return string.format("%s/v%s/", M.RELEASES_URL, version)
+end
+
+--- Map (version, goos, goarch) to the release asset name and extension.
+function M.asset_name(version, goos, goarch)
+  local err = M.validate_version(version)
+  if err then
+    return nil, nil, err
+  end
+  local valid_goos = { linux = true, darwin = true, windows = true }
+  if not valid_goos[goos] then
+    return nil, nil, "unsupported OS for PicoLSP release download: " .. tostring(goos)
+  end
+  if goarch ~= "amd64" and goarch ~= "arm64" then
+    return nil, nil, "unsupported architecture for PicoLSP release download: " .. tostring(goarch)
+  end
+  local ext = goos == "windows" and ".zip" or ".tar.gz"
+  local name = string.format("picolsp_%s_%s_%s%s", version, goos, goarch, ext)
+  return name, ext, nil
+end
+
+function M.cache_root(deps)
+  deps = deps or default_deps()
+  local data = deps.stdpath_data()
+  if not data or data == "" then
+    error("vim.fn.stdpath('data') returned an empty path")
+  end
+  return data .. "/picolsp"
+end
+
+function M.cache_path(version, deps)
+  deps = deps or default_deps()
+  local exe = deps.is_windows() and "picolsp.exe" or "picolsp"
+  return M.cache_root(deps) .. "/" .. version .. "/" .. exe
+end
+
+--- Parse checksums.txt into filename -> lowercase sha256 map.
+function M.parse_checksums(text)
+  local out = {}
+  if type(text) ~= "string" then
+    return out
+  end
+  for line in text:gmatch("[^\r\n]+") do
+    local hash, name = line:match("^(%x+)[ \t]+(.+)$")
+    if hash and #hash == 64 then
+      name = name:gsub("^%s+", ""):gsub("%s+$", "")
+      if name ~= "" then
+        out[name] = hash:lower()
+      end
+    end
+  end
+  return out
+end
+
+local function id_suffix()
+  local uv = vim.uv or vim.loop
+  local now = uv.hrtime and uv.hrtime() or os.time()
+  return string.format("%d-%d-%d", vim.fn.getpid(), os.time(), now % 1000000)
+end
+
+local function fail_cleanup(deps, tmpdir, message)
+  if tmpdir then
+    pcall(deps.remove, tmpdir)
+  end
+  return nil, message
+end
+
+--- Install the configured release version, replacing only on full success.
+function M.install(opts, deps)
+  deps = deps or default_deps()
+  opts = opts or config.resolve({})
+  local version = opts.server_version or config.PINNED_SERVER_VERSION
+  local verr = M.validate_version(version)
+  if verr then
+    return nil, verr
+  end
+  local goos = deps.goos()
+  local goarch = deps.goarch()
+  local asset, ext, aerr = M.asset_name(version, goos, goarch)
+  if aerr then
+    return nil, aerr
+  end
+  if not deps.executable("curl") then
+    return nil, "PicoLSP download requires curl on PATH"
+  end
+  local extractor = ext == ".zip" and "unzip" or "tar"
+  if not deps.executable(extractor) then
+    return nil, string.format("PicoLSP download requires %s on PATH", extractor)
+  end
+
+  local root = M.cache_root(deps)
+  local ok, merr = deps.mkdir(root)
+  if not ok then
+    return nil, merr
+  end
+  local tmpdir = root .. "/.tmp-" .. version .. "-" .. id_suffix()
+  ok, merr = deps.mkdir(tmpdir)
+  if not ok then
+    return nil, merr
+  end
+
+  local checksums_path = tmpdir .. "/checksums.txt"
+  local url = M.release_base_url(version)
+  local dlok, dlerr = deps.http_get(url .. "checksums.txt", checksums_path)
+  if not dlok then
+    return fail_cleanup(deps, tmpdir, dlerr or "failed to download checksums.txt")
+  end
+  local checksums_text, rerr = deps.read_file(checksums_path)
+  if not checksums_text then
+    return fail_cleanup(deps, tmpdir, rerr or "failed to read checksums.txt")
+  end
+  local checksums = M.parse_checksums(checksums_text)
+  local expected = checksums[asset]
+  if not expected then
+    return fail_cleanup(deps, tmpdir, string.format("checksums.txt has no entry for %s; refusing to install", asset))
+  end
+
+  local archive_path = tmpdir .. "/" .. asset
+  dlok, dlerr = deps.http_get(url .. asset, archive_path)
+  if not dlok then
+    return fail_cleanup(deps, tmpdir, dlerr or ("failed to download " .. asset))
+  end
+  local archive_data, aerr = deps.read_file(archive_path)
+  if not archive_data then
+    return fail_cleanup(deps, tmpdir, aerr or ("failed to read " .. archive_path))
+  end
+  local actual = deps.sha256(archive_data):lower()
+  if actual ~= expected then
+    return fail_cleanup(
+      deps,
+      tmpdir,
+      string.format("SHA-256 mismatch for %s: expected %s, got %s", asset, expected, actual)
+    )
+  end
+
+  local extract_dir = tmpdir .. "/extract"
+  ok, merr = deps.mkdir(extract_dir)
+  if not ok then
+    return fail_cleanup(deps, tmpdir, merr)
+  end
+  local exok, exerr = deps.extract(archive_path, extract_dir, goos, ext)
+  if not exok then
+    return fail_cleanup(deps, tmpdir, exerr or "archive extraction failed")
+  end
+  local exe_name = goos == "windows" and "picolsp.exe" or "picolsp"
+  local extracted_bin = extract_dir .. "/" .. exe_name
+  if not deps.exists(extracted_bin) then
+    return fail_cleanup(deps, tmpdir, string.format("archive %s does not contain %s at its root", asset, exe_name))
+  end
+  if checksums[exe_name] then
+    local bin_data, berr = deps.read_file(extracted_bin)
+    if not bin_data then
+      return fail_cleanup(deps, tmpdir, berr or ("failed to read extracted " .. exe_name))
+    end
+    local bin_hash = deps.sha256(bin_data):lower()
+    if bin_hash ~= checksums[exe_name] then
+      return fail_cleanup(
+        deps,
+        tmpdir,
+        string.format(
+          "SHA-256 mismatch for extracted %s: expected %s, got %s",
+          exe_name,
+          checksums[exe_name],
+          bin_hash
+        )
+      )
+    end
+  end
+  if goos ~= "windows" then
+    local cok, cerr = deps.chmod(extracted_bin, 493) -- 0755
+    if not cok then
+      return fail_cleanup(deps, tmpdir, cerr)
+    end
+  end
+
+  local target = M.cache_path(version, deps)
+  local target_dir = target:match("^(.*)/[^/]+$")
+  ok, merr = deps.mkdir(target_dir)
+  if not ok then
+    return fail_cleanup(deps, tmpdir, merr)
+  end
+  local staging = target_dir .. "/.picolsp.tmp-" .. id_suffix()
+  local rok, rerr2 = deps.rename(extracted_bin, staging)
+  if not rok then
+    return fail_cleanup(deps, tmpdir, rerr2)
+  end
+  local backup = target .. ".old"
+  local had_old = deps.exists(target)
+  if had_old then
+    if deps.exists(backup) then
+      pcall(deps.remove, backup)
+    end
+    local bok, berr = deps.rename(target, backup)
+    if not bok then
+      pcall(deps.remove, staging)
+      return fail_cleanup(deps, tmpdir, berr)
+    end
+  end
+  local iok, ierr = deps.rename(staging, target)
+  if not iok then
+    if had_old then
+      pcall(deps.rename, backup, target)
+    end
+    pcall(deps.remove, staging)
+    return fail_cleanup(deps, tmpdir, ierr)
+  end
+  if had_old then
+    pcall(deps.remove, backup)
+  end
+  pcall(deps.remove, tmpdir)
+
+  -- Keep only the active/needed cached server version after a successful swap.
+  for _, name in ipairs(deps.list_dir(root)) do
+    if name ~= version then
+      pcall(deps.remove, root .. "/" .. name)
+    end
+  end
+  return target
+end
+
+--- Ensure the configured cached version exists, downloading only if missing.
+function M.ensure(opts, deps)
+  deps = deps or default_deps()
+  opts = opts or config.resolve({})
+  local version = opts.server_version or config.PINNED_SERVER_VERSION
+  local verr = M.validate_version(version)
+  if verr then
+    return nil, verr
+  end
+  local target = M.cache_path(version, deps)
+  if not opts.force and deps.exists(target) and deps.executable(target) then
+    return target
+  end
+  return M.install(opts, deps)
+end
+
+--- Explicitly re-download and swap the configured version.
+function M.update(opts, deps)
+  local copy = vim.deepcopy(opts or config.resolve({}))
+  copy.force = true
+  return M.install(copy, deps)
+end
+
+return M

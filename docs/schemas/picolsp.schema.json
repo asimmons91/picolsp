@@ -140,7 +140,7 @@
         "budgetNotifications": {
           "type": "boolean",
           "default": true,
-          "description": "Reserved for Phase 7 custom budget protocol."
+          "description": "Enable the optional custom budget protocol (picolsp/budget notifications and picolsp.getBudget pull command). False disables all custom capabilities and messages; standard LSP budget feedback remains available."
         }
       }
     },

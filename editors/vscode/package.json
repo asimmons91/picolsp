@@ -1,0 +1,259 @@
+{
+  "name": "picolsp",
+  "displayName": "PicoLSP",
+  "description": "PICO-8 Lua language support powered by the PicoLSP language server.",
+  "version": "0.4.0",
+  "publisher": "asimmons91",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/asimmons91/picolsp.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "pico-8",
+    "pico8",
+    "lua",
+    "lsp",
+    "language server"
+  ],
+  "activationEvents": [
+    "onLanguage:pico8",
+    "onLanguage:pico8-lua",
+    "workspaceContains:**/*.p8",
+    "workspaceContains:**/.picolsp.json"
+  ],
+  "main": "./dist/extension.js",
+  "files": [
+    "dist",
+    "syntaxes",
+    "language-configuration.json",
+    "bin",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "pico8",
+        "aliases": [
+          "PICO-8",
+          "pico8"
+        ],
+        "extensions": [
+          ".p8"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "pico8-lua",
+        "aliases": [
+          "PICO-8 Lua",
+          "pico8-lua"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "pico8",
+        "scopeName": "source.pico8",
+        "path": "./syntaxes/pico8.tmLanguage.json"
+      },
+      {
+        "language": "pico8-lua",
+        "scopeName": "source.pico8",
+        "path": "./syntaxes/pico8.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "picolsp.restartServer",
+        "title": "PicoLSP: Restart Language Server"
+      },
+      {
+        "command": "picolsp.showLogs",
+        "title": "PicoLSP: Show Logs"
+      },
+      {
+        "command": "picolsp.showBudgetBreakdown",
+        "title": "PicoLSP: Show Budget Breakdown"
+      },
+      {
+        "command": "picolsp.showVersionInfo",
+        "title": "PicoLSP: Show Version Info"
+      },
+      {
+        "command": "picolsp.openDocumentation",
+        "title": "PicoLSP: Open Documentation"
+      },
+      {
+        "command": "picolsp.enableForCurrentFile",
+        "title": "Pico-8: Enable for this Lua File"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "picolsp.enableForCurrentFile",
+          "when": "editorLangId == lua || editorLangId == pico8-lua"
+        },
+        {
+          "command": "picolsp.showBudgetBreakdown",
+          "when": "editorLangId == pico8 || editorLangId == pico8-lua || editorLangId == lua"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "picolsp.enableForCurrentFile",
+          "when": "editorLangId == lua || editorLangId == pico8-lua",
+          "group": "navigation"
+        },
+        {
+          "command": "picolsp.showBudgetBreakdown",
+          "when": "editorLangId == pico8 || editorLangId == pico8-lua || editorLangId == lua",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "PicoLSP",
+      "properties": {
+        "picolsp.binaryPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Override path to an executable picolsp server binary. When empty, the extension uses the bundled binary for this platform."
+        },
+        "picolsp.files.standaloneLuaGlobs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "POSIX-style globs relative to the workspace folder enabling standalone PICO-8 .lua analysis."
+        },
+        "picolsp.files.attachToLua": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Attach the server to plain Lua buffers when the window contains Pico-8 project markers (.p8 or .picolsp.json). The server stays inert for unrelated .lua files."
+        },
+        "picolsp.workspace.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "POSIX-style globs excluding paths from PICO-8 cart discovery."
+        },
+        "picolsp.metaFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "POSIX-style globs relative to the workspace folder loading user LuaCATS meta stub files."
+        },
+        "picolsp.budget.warningThreshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 90,
+          "scope": "resource",
+          "description": "Percentage of the token or character limit at which advisory budget warnings start."
+        },
+        "picolsp.budget.warnings": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Enable advisory budget threshold warnings (limit errors remain enabled)."
+        },
+        "picolsp.budget.codeLens": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show budget summary code lenses."
+        },
+        "picolsp.diagnostics.severities": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ]
+          },
+          "default": {},
+          "scope": "resource",
+          "description": "Per-diagnostic-code severity overrides."
+        },
+        "picolsp.inlayHints.types": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show inferred-type inlay hints for unannotated declarations."
+        },
+        "picolsp.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show parameter-name inlay hints at resolved call arguments."
+        },
+        "picolsp.experimental.budgetNotifications": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Enable the optional custom budget protocol (pushed snapshots and status bar integration). When false, standard LSP budget feedback remains available."
+        },
+        "picolsp.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "scope": "window",
+          "description": "Trace communication between VS Code and the PicoLSP language server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "vitest run",
+    "test:integration": "node tests/integration/runTest.mjs",
+    "test": "npm run typecheck && npm run build && npm run test:unit",
+    "package:targets": "node scripts/package-targets.mjs",
+    "package:verify": "node scripts/verify-packages.mjs",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "1.91.0",
+    "@vscode/test-electron": "^2.5.2",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0",
+    "vscode-languageclient": "^12.0.0"
+  }
+}

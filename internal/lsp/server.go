@@ -90,6 +90,10 @@ type Server struct {
 	watcherKey               string
 	shutdownRequested        bool
 	exitCh                   chan int
+
+	budgetNegotiated    bool
+	budgetNotifications bool
+	budgetSent          map[string]sentBudget
 }
 
 // NewServer creates a Phase 2 server with a fresh workspace manager.
@@ -192,56 +196,67 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 	s.wm.SetFolders(folders)
 	s.logDebug("initialized with %d workspace folders, positionEncoding=%s", len(folders), s.positionEncoding)
 
+	budgetOK, budgetNotify := negotiateBudgetProtocol(params.Capabilities.Experimental, folders)
+	s.mu.Lock()
+	s.budgetNegotiated = budgetOK
+	s.budgetNotifications = budgetOK && budgetNotify
+	s.budgetSent = make(map[string]sentBudget)
+	s.mu.Unlock()
+
 	resolveProvider := false
 	openClose := true
 	full := protocol.TextDocumentSyncKindFull
-	return &protocol.InitializeResult{
-		Capabilities: protocol.ServerCapabilities{
-			PositionEncoding: s.positionEncoding,
-			TextDocumentSync: &protocol.TextDocumentSyncOptions{
-				OpenClose: &openClose, Change: &full,
+	capabilities := protocol.ServerCapabilities{
+		PositionEncoding: s.positionEncoding,
+		TextDocumentSync: &protocol.TextDocumentSyncOptions{
+			OpenClose: &openClose, Change: &full,
+		},
+		CodeLensProvider: &protocol.CodeLensOptions{ResolveProvider: &resolveProvider},
+		HoverProvider:    protocol.Boolean(true),
+		CompletionProvider: &protocol.CompletionOptions{
+			TriggerCharacters: []string{".", ":"},
+			ResolveProvider:   &resolveProvider,
+		},
+		SignatureHelpProvider: &protocol.SignatureHelpOptions{
+			TriggerCharacters:   []string{"(", ","},
+			RetriggerCharacters: []string{","},
+		},
+		DefinitionProvider:              protocol.Boolean(true),
+		DocumentSymbolProvider:          protocol.Boolean(true),
+		ReferencesProvider:              protocol.Boolean(true),
+		RenameProvider:                  &protocol.RenameOptions{PrepareProvider: ptrBool(true)},
+		WorkspaceSymbolProvider:         protocol.Boolean(true),
+		DocumentFormattingProvider:      protocol.Boolean(true),
+		DocumentRangeFormattingProvider: protocol.Boolean(true),
+		CodeActionProvider: &protocol.CodeActionOptions{
+			CodeActionKinds: []protocol.CodeActionKind{protocol.CodeActionKindQuickFix},
+		},
+		SemanticTokensProvider: &protocol.SemanticTokensOptions{
+			Legend: protocol.SemanticTokensLegend{
+				TokenTypes:     analysis.SemanticTokenTypes,
+				TokenModifiers: analysis.SemanticTokenModifiers,
 			},
-			CodeLensProvider: &protocol.CodeLensOptions{ResolveProvider: &resolveProvider},
-			HoverProvider:    protocol.Boolean(true),
-			CompletionProvider: &protocol.CompletionOptions{
-				TriggerCharacters: []string{".", ":"},
-				ResolveProvider:   &resolveProvider,
+			Full:  protocol.Boolean(true),
+			Range: protocol.Boolean(true),
+		},
+		InlayHintProvider:    protocol.Boolean(true),
+		FoldingRangeProvider: protocol.Boolean(true),
+		Workspace: &protocol.WorkspaceOptions{
+			WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{
+				Supported: ptrBool(true), ChangeNotifications: protocol.Boolean(true),
 			},
-			SignatureHelpProvider: &protocol.SignatureHelpOptions{
-				TriggerCharacters:   []string{"(", ","},
-				RetriggerCharacters: []string{","},
-			},
-			DefinitionProvider:              protocol.Boolean(true),
-			DocumentSymbolProvider:          protocol.Boolean(true),
-			ReferencesProvider:              protocol.Boolean(true),
-			RenameProvider:                  &protocol.RenameOptions{PrepareProvider: ptrBool(true)},
-			WorkspaceSymbolProvider:         protocol.Boolean(true),
-			DocumentFormattingProvider:      protocol.Boolean(true),
-			DocumentRangeFormattingProvider: protocol.Boolean(true),
-			CodeActionProvider: &protocol.CodeActionOptions{
-				CodeActionKinds: []protocol.CodeActionKind{protocol.CodeActionKindQuickFix},
-			},
-			SemanticTokensProvider: &protocol.SemanticTokensOptions{
-				Legend: protocol.SemanticTokensLegend{
-					TokenTypes:     analysis.SemanticTokenTypes,
-					TokenModifiers: analysis.SemanticTokenModifiers,
-				},
-				Full:  protocol.Boolean(true),
-				Range: protocol.Boolean(true),
-			},
-			InlayHintProvider:    protocol.Boolean(true),
-			FoldingRangeProvider: protocol.Boolean(true),
-			Workspace: &protocol.WorkspaceOptions{
-				WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{
-					Supported: ptrBool(true), ChangeNotifications: protocol.Boolean(true),
-				},
-				FileOperations: &protocol.FileOperationOptions{
-					WillRename: protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
-					DidRename:  protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
-					DidDelete:  protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
-				},
+			FileOperations: &protocol.FileOperationOptions{
+				WillRename: protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
+				DidRename:  protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
+				DidDelete:  protocol.FileOperationRegistrationOptions{Filters: fileOperationFilters()},
 			},
 		},
+	}
+	if budgetOK {
+		addBudgetCapabilities(&capabilities)
+	}
+	return &protocol.InitializeResult{
+		Capabilities: capabilities,
 		ServerInfo: protocol.ServerInfo{
 			Name: "picolsp", Version: protocol.NewOptional(version.Version),
 		},
@@ -481,6 +496,7 @@ func (s *Server) publishSnapshotLockedNoLock(ctx context.Context, snap *workspac
 	if refresh {
 		_ = client.CodeLensRefresh(ctx)
 	}
+	s.publishBudgetsLockedNoLock(ctx, snap)
 }
 
 func (s *Server) logAt(level LogLevel, format string, args ...any) {

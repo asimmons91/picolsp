@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -34,6 +35,7 @@ type testClient struct {
 	configReqs chan *protocol.ConfigurationParams
 	progressCh chan *protocol.ProgressParams
 	createdCh  chan *protocol.WorkDoneProgressCreateParams
+	budgetCh   chan json.RawMessage
 	seenURIs   map[string]bool
 }
 
@@ -47,6 +49,7 @@ func newTestClient() *testClient {
 		configReqs: make(chan *protocol.ConfigurationParams, 16),
 		progressCh: make(chan *protocol.ProgressParams, 4096),
 		createdCh:  make(chan *protocol.WorkDoneProgressCreateParams, 16),
+		budgetCh:   make(chan json.RawMessage, 256),
 		seenURIs:   make(map[string]bool),
 	}
 }
@@ -135,7 +138,18 @@ func startSession(t *testing.T) *testSession {
 		done <- Run(ctx, serverConn, log.New(logs, "", 0), NewServer(log.New(logs, "", 0)))
 	}()
 	client := newTestClient()
-	rpcCtx, conn, srv := protocol.NewClient(ctx, client, jsonrpc2.NewStream(clientConn))
+	rpcCtx := protocol.WithClient(ctx, client)
+	conn := jsonrpc2.NewConn(jsonrpc2.NewStream(clientConn), jsonrpc2.WithCodec(lspCodec{}))
+	fallback := func(_ context.Context, req *jsonrpc2.Request) (any, error) {
+		if req.Method() == MethodPicolspBudget {
+			raw := append(json.RawMessage(nil), req.Params()...)
+			client.budgetCh <- raw
+			return nil, nil
+		}
+		return jsonrpc2.MethodNotFoundHandler(context.Background(), req)
+	}
+	conn.Go(rpcCtx, protocol.Handlers(protocol.ClientHandler(client, fallback)))
+	srv := protocol.ServerDispatcher(conn)
 	s := &testSession{t: t, client: client, srv: srv, conn: conn, ctx: rpcCtx, done: done, logs: logs, cancel: cancel}
 	t.Cleanup(func() {
 		_ = conn.Close()

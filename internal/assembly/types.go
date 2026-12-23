@@ -21,15 +21,16 @@ type ContributorKey string
 
 // Contributor describes a root tab or external included file.
 type Contributor struct {
-	Key        ContributorKey
-	Kind       string // "cart-tab" or "file"
-	URI        string
-	Path       string // display/resolved path when applicable
-	Tab        int    // 0-based ordinal for cart-tab, -1 for files
-	Label      string
-	AnchorURI  string
-	AnchorSpan source.Span
-	Spans      []source.Span // flat ranges attributed to this contributor
+	Key         ContributorKey
+	Kind        string // "cart-tab" or "file"
+	URI         string
+	Path        string // display/resolved path when applicable
+	Tab         int    // 0-based ordinal for cart-tab, -1 for files
+	Label       string
+	AnchorURI   string
+	AnchorSpan  source.Span
+	Spans       []source.Span // flat ranges attributed to this contributor
+	Occurrences int           // number of expansions attributed to this contributor
 }
 
 // Segment partitions the assembled flat buffer. Non-synthetic segments are
