@@ -1,338 +1,338 @@
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/analysis
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkAnalyzeMaxCart-4          	      44	  24807865 ns/op	   2.64 MB/s	17277694 B/op	   89816 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      44	  24110845 ns/op	   2.72 MB/s	17277567 B/op	   89815 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      52	  23132397 ns/op	   2.83 MB/s	17277571 B/op	   89815 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      51	  23009903 ns/op	   2.85 MB/s	17277578 B/op	   89815 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      55	  23254413 ns/op	   2.82 MB/s	17277603 B/op	   89815 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      52	  23695070 ns/op	   2.77 MB/s	17277563 B/op	   89815 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      52	  23293867 ns/op	   2.81 MB/s	17277588 B/op	   89815 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      51	  22872744 ns/op	   2.87 MB/s	17277611 B/op	   89815 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      54	  22833142 ns/op	   2.87 MB/s	17277506 B/op	   89815 allocs/op
-BenchmarkAnalyzeMaxCart-4          	      51	  23055674 ns/op	   2.84 MB/s	17277640 B/op	   89816 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      54	  19453119 ns/op	13067288 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      56	  19331078 ns/op	13067284 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      55	  19222314 ns/op	13067282 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      56	  19386675 ns/op	13067282 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      57	  19623763 ns/op	13067293 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      57	  19273607 ns/op	13067299 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      58	  19362097 ns/op	13067295 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      58	  19357229 ns/op	13067287 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      57	  19233633 ns/op	13067267 B/op	   30331 allocs/op
-BenchmarkSemanticTokensMaxCart-4   	      56	  19293198 ns/op	13067280 B/op	   30331 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1330	    878013 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1310	    886673 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1294	    883478 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1310	    896836 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1298	    899877 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1286	    898521 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1318	    884779 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1314	    886503 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1327	    898483 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkInlayHintsMaxCart-4       	    1329	    896744 ns/op	  438448 B/op	    2047 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     408	   2903961 ns/op	 5309466 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     418	   2905815 ns/op	 5309467 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     414	   2886472 ns/op	 5309466 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     418	   2869707 ns/op	 5309464 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     412	   2903206 ns/op	 5309467 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     406	   2883993 ns/op	 5309468 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     403	   2914554 ns/op	 5309465 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     405	   2966449 ns/op	 5309467 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     403	   2977012 ns/op	 5309466 B/op	    8204 allocs/op
-BenchmarkPhase6FoldingRanges-4     	     409	   2935830 ns/op	 5309467 B/op	    8204 allocs/op
-BenchmarkCompletionMaxCart-4       	   24450	     50573 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   24416	     50899 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   24332	     48767 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   24194	     49124 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   23582	     50086 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   24234	     49837 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   24043	     49399 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   23362	     48116 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   23875	     48132 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkCompletionMaxCart-4       	   24139	     48297 ns/op	    3344 B/op	      42 allocs/op
-BenchmarkHoverMaxCart-4            	   11956	    100987 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   11816	    101358 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   10000	    101918 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   11847	    102041 ns/op	  129391 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   11815	    101805 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   11800	    101214 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   11632	    101647 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   11667	    100868 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   11798	    101314 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkHoverMaxCart-4            	   11869	    102058 ns/op	  129390 B/op	      40 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4509081	       254.6 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4618441	       261.1 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4615028	       257.2 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4671043	       255.1 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4568624	       297.4 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4618404	       255.4 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4557391	       254.6 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4674740	       255.1 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4633174	       255.9 ns/op	     144 B/op	       4 allocs/op
-BenchmarkDefinitionMaxCart-4       	 4472289	       255.2 ns/op	     144 B/op	       4 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkAnalyzeMaxCart-4          	      84	  14427017 ns/op	   4.54 MB/s	17277615 B/op	   89815 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      86	  14410204 ns/op	   4.55 MB/s	17277553 B/op	   89815 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      85	  14412052 ns/op	   4.55 MB/s	17277579 B/op	   89815 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      84	  14527387 ns/op	   4.51 MB/s	17277588 B/op	   89815 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      85	  14470091 ns/op	   4.53 MB/s	17277583 B/op	   89815 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      82	  14463986 ns/op	   4.53 MB/s	17277586 B/op	   89815 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      86	  14808439 ns/op	   4.43 MB/s	17277665 B/op	   89816 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      78	  14695612 ns/op	   4.46 MB/s	17277584 B/op	   89815 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      82	  14457353 ns/op	   4.53 MB/s	17277586 B/op	   89815 allocs/op
+BenchmarkAnalyzeMaxCart-4          	      80	  14481871 ns/op	   4.53 MB/s	17277654 B/op	   89816 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      86	  13025856 ns/op	13067267 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      81	  13275236 ns/op	13067285 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      81	  12987170 ns/op	13067270 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      79	  13134400 ns/op	13067265 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      79	  13259752 ns/op	13067288 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      79	  13185820 ns/op	13067288 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      81	  13189551 ns/op	13067288 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      80	  13138273 ns/op	13067284 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      81	  13323486 ns/op	13067268 B/op	   30331 allocs/op
+BenchmarkSemanticTokensMaxCart-4   	      90	  13083979 ns/op	13067270 B/op	   30331 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1714	    687285 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1725	    687333 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1732	    687239 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1676	    679799 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1736	    688633 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1716	    680435 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1616	    685238 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1714	    689610 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1693	    689896 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkInlayHintsMaxCart-4       	    1690	    680723 ns/op	  438448 B/op	    2047 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     556	   2079613 ns/op	 5309465 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     580	   2061548 ns/op	 5309465 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     577	   2065128 ns/op	 5309465 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     580	   2059470 ns/op	 5309466 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     585	   2050211 ns/op	 5309467 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     562	   2029741 ns/op	 5309466 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     582	   2058376 ns/op	 5309466 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     571	   2082378 ns/op	 5309466 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     573	   2070515 ns/op	 5309467 B/op	    8204 allocs/op
+BenchmarkPhase6FoldingRanges-4     	     572	   2068346 ns/op	 5309467 B/op	    8204 allocs/op
+BenchmarkCompletionMaxCart-4       	   29168	     40836 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   27710	     41466 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   31788	     38938 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   27387	     43354 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   28437	     40833 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   29102	     41833 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   28644	     41941 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   28308	     41431 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   29420	     42507 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkCompletionMaxCart-4       	   28711	     40834 ns/op	    3344 B/op	      42 allocs/op
+BenchmarkHoverMaxCart-4            	   15276	     78321 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15196	     78349 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15199	     79112 ns/op	  129391 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15201	     78670 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15184	     78687 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15252	     78371 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15246	     78490 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15234	     78487 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15262	     78642 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkHoverMaxCart-4            	   15174	     78520 ns/op	  129390 B/op	      40 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6834795	       170.5 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6694911	       170.8 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6834850	       174.0 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6803172	       170.6 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6900201	       175.3 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6765942	       171.6 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6798499	       179.9 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6942734	       175.7 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6654087	       170.3 ns/op	     144 B/op	       4 allocs/op
+BenchmarkDefinitionMaxCart-4       	 6850224	       171.4 ns/op	     144 B/op	       4 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/analysis	134.064s
+ok  	github.com/asimmons91/picolsp/internal/analysis	130.417s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/assembly
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkAssembleCart-4           	     465	   2471667 ns/op	  26.51 MB/s	 4731057 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     448	   2797317 ns/op	  23.43 MB/s	 4731057 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     448	   2885233 ns/op	  22.71 MB/s	 4731052 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     422	   2899310 ns/op	  22.60 MB/s	 4731057 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     451	   2952251 ns/op	  22.20 MB/s	 4731049 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     402	   3008793 ns/op	  21.78 MB/s	 4731049 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     417	   2791878 ns/op	  23.47 MB/s	 4731054 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     421	   2755718 ns/op	  23.78 MB/s	 4731055 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     450	   2711016 ns/op	  24.17 MB/s	 4731055 B/op	      97 allocs/op
-BenchmarkAssembleCart-4           	     446	   2829025 ns/op	  23.17 MB/s	 4731053 B/op	      97 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     908	   1307276 ns/op	  723809 B/op	    2128 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     906	   1306302 ns/op	  723808 B/op	    2128 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     927	   1315429 ns/op	  723812 B/op	    2129 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     901	   1313498 ns/op	  723813 B/op	    2129 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     892	   1310745 ns/op	  723809 B/op	    2128 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     918	   1298233 ns/op	  723805 B/op	    2128 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     930	   1330160 ns/op	  723809 B/op	    2128 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     910	   1302673 ns/op	  723806 B/op	    2128 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     924	   1291740 ns/op	  723802 B/op	    2128 allocs/op
-BenchmarkAssembleIncludeHeavy-4   	     920	   1299626 ns/op	  723802 B/op	    2128 allocs/op
-BenchmarkSourceMapLookup-4        	  578019	      2043 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  586140	      2031 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  585448	      2038 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  567321	      2041 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  576470	      2036 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  578776	      2039 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  582523	      2050 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  582421	      2044 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  589045	      2038 ns/op	     112 B/op	       3 allocs/op
-BenchmarkSourceMapLookup-4        	  579094	      2040 ns/op	     112 B/op	       3 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkAssembleCart-4           	     708	   1776617 ns/op	  36.89 MB/s	 4731095 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     673	   1880427 ns/op	  34.85 MB/s	 4731080 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     645	   1875485 ns/op	  34.94 MB/s	 4731091 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     639	   1900517 ns/op	  34.48 MB/s	 4731083 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     640	   1859654 ns/op	  35.24 MB/s	 4731082 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     619	   1891505 ns/op	  34.65 MB/s	 4731084 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     633	   1862788 ns/op	  35.18 MB/s	 4731075 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     714	   1730460 ns/op	  37.87 MB/s	 4731101 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     652	   1909427 ns/op	  34.32 MB/s	 4731075 B/op	      97 allocs/op
+BenchmarkAssembleCart-4           	     626	   1897256 ns/op	  34.54 MB/s	 4731089 B/op	      97 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1208	    972020 ns/op	  723816 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1215	    980895 ns/op	  723819 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1207	    979667 ns/op	  723817 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1216	    985651 ns/op	  723821 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1218	    981157 ns/op	  723816 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1213	    979620 ns/op	  723814 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1207	    977706 ns/op	  723816 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1242	    980318 ns/op	  723820 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1221	    987115 ns/op	  723818 B/op	    2129 allocs/op
+BenchmarkAssembleIncludeHeavy-4   	    1221	    981127 ns/op	  723824 B/op	    2129 allocs/op
+BenchmarkSourceMapLookup-4        	  901747	      1301 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  917827	      1300 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  911350	      1301 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  921758	      1305 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  918655	      1306 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  913372	      1305 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  907424	      1302 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  910400	      1303 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  911601	      1298 ns/op	     112 B/op	       3 allocs/op
+BenchmarkSourceMapLookup-4        	  918855	      1300 ns/op	     112 B/op	       3 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/assembly	41.470s
+ok  	github.com/asimmons91/picolsp/internal/assembly	39.026s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/cart
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkCartParse-4   	    3723	    310008 ns/op	 209.67 MB/s	  623537 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3790	    309276 ns/op	 210.17 MB/s	  623537 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3553	    308115 ns/op	 210.96 MB/s	  623537 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3691	    309707 ns/op	 209.88 MB/s	  623537 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3798	    361263 ns/op	 179.92 MB/s	  623538 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3913	    305925 ns/op	 212.47 MB/s	  623537 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3772	    306681 ns/op	 211.95 MB/s	  623536 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3750	    307947 ns/op	 211.08 MB/s	  623537 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3787	    307979 ns/op	 211.05 MB/s	  623537 B/op	      35 allocs/op
-BenchmarkCartParse-4   	    3882	    307437 ns/op	 211.43 MB/s	  623536 B/op	      35 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkCartParse-4   	    4653	    259308 ns/op	 250.67 MB/s	  623537 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4719	    252166 ns/op	 257.77 MB/s	  623537 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4633	    249828 ns/op	 260.18 MB/s	  623537 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4557	    251655 ns/op	 258.29 MB/s	  623537 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4699	    252205 ns/op	 257.73 MB/s	  623538 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4770	    252716 ns/op	 257.21 MB/s	  623537 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4648	    252602 ns/op	 257.32 MB/s	  623538 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4851	    252246 ns/op	 257.69 MB/s	  623537 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4606	    252793 ns/op	 257.13 MB/s	  623537 B/op	      35 allocs/op
+BenchmarkCartParse-4   	    4838	    252685 ns/op	 257.24 MB/s	  623537 B/op	      35 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/cart	13.904s
+ok  	github.com/asimmons91/picolsp/internal/cart	12.149s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/catalog
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkCatalogLoad-4     	     715	   1657500 ns/op	 1716022 B/op	   12159 allocs/op
-BenchmarkCatalogLoad-4     	     722	   1714434 ns/op	 1716432 B/op	   12164 allocs/op
-BenchmarkCatalogLoad-4     	     722	   1701598 ns/op	 1716122 B/op	   12160 allocs/op
-BenchmarkCatalogLoad-4     	     705	   1674619 ns/op	 1716226 B/op	   12162 allocs/op
-BenchmarkCatalogLoad-4     	     729	   1664668 ns/op	 1715813 B/op	   12156 allocs/op
-BenchmarkCatalogLoad-4     	     722	   1661280 ns/op	 1716110 B/op	   12160 allocs/op
-BenchmarkCatalogLoad-4     	     712	   1661826 ns/op	 1716199 B/op	   12161 allocs/op
-BenchmarkCatalogLoad-4     	     729	   1666308 ns/op	 1716250 B/op	   12162 allocs/op
-BenchmarkCatalogLoad-4     	     714	   1672062 ns/op	 1716048 B/op	   12159 allocs/op
-BenchmarkCatalogLoad-4     	     723	   1666919 ns/op	 1716312 B/op	   12163 allocs/op
-BenchmarkCatalogLookup-4   	96359366	        12.45 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	95920515	        12.49 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	95996313	        12.68 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	95260231	        12.61 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	95095429	        12.56 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	97026532	        12.44 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	94934732	        12.45 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	93379123	        12.50 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	95910373	        12.46 ns/op	       0 B/op	       0 allocs/op
-BenchmarkCatalogLookup-4   	95848735	        12.45 ns/op	       0 B/op	       0 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkCatalogLoad-4     	     944	   1261713 ns/op	 1716477 B/op	   12164 allocs/op
+BenchmarkCatalogLoad-4     	     949	   1258577 ns/op	 1716582 B/op	   12166 allocs/op
+BenchmarkCatalogLoad-4     	     945	   1265520 ns/op	 1716675 B/op	   12167 allocs/op
+BenchmarkCatalogLoad-4     	     949	   1273879 ns/op	 1716912 B/op	   12170 allocs/op
+BenchmarkCatalogLoad-4     	     934	   1265095 ns/op	 1716989 B/op	   12171 allocs/op
+BenchmarkCatalogLoad-4     	     967	   1265856 ns/op	 1716801 B/op	   12168 allocs/op
+BenchmarkCatalogLoad-4     	     964	   1298084 ns/op	 1716870 B/op	   12169 allocs/op
+BenchmarkCatalogLoad-4     	     951	   1266616 ns/op	 1716846 B/op	   12169 allocs/op
+BenchmarkCatalogLoad-4     	     949	   1271654 ns/op	 1716728 B/op	   12167 allocs/op
+BenchmarkCatalogLoad-4     	     939	   1274590 ns/op	 1716854 B/op	   12169 allocs/op
+BenchmarkCatalogLookup-4   	157309605	         7.642 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	159002671	         7.628 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	157108192	         7.658 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	157519077	         7.592 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	158856156	         7.619 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	156834290	         7.547 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	158654390	         7.642 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	157289338	         7.532 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	158546864	         7.633 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCatalogLookup-4   	158039724	         7.650 ns/op	       0 B/op	       0 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/catalog	25.848s
+ok  	github.com/asimmons91/picolsp/internal/catalog	33.076s
 PASS
-ok  	github.com/asimmons91/picolsp/internal/config	0.003s
+ok  	github.com/asimmons91/picolsp/internal/config	0.002s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/counting
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkCountTokensMaxCart-4   	   14490	     82418 ns/op	 844.51 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   14127	     86040 ns/op	 808.96 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   14352	     88220 ns/op	 788.98 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   13261	     86289 ns/op	 806.63 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   13744	     87317 ns/op	 797.13 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   13862	     86684 ns/op	 802.95 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   13735	     87512 ns/op	 795.35 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   13843	     89016 ns/op	 781.92 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   13562	     87368 ns/op	 796.67 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountTokensMaxCart-4   	   14342	     87827 ns/op	 792.50 MB/s	  311296 B/op	       1 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7798	    152138 ns/op	 457.50 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7892	    152205 ns/op	 457.30 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7861	    152133 ns/op	 457.51 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7875	    152120 ns/op	 457.55 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7845	    152362 ns/op	 456.83 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7850	    152510 ns/op	 456.38 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7731	    153403 ns/op	 453.73 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7802	    152155 ns/op	 457.45 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7857	    152542 ns/op	 456.29 MB/s	       0 B/op	       0 allocs/op
-BenchmarkCountCharsMaxCart-4    	    7864	    152320 ns/op	 456.95 MB/s	       0 B/op	       0 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkCountTokensMaxCart-4   	   16456	     72178 ns/op	 964.33 MB/s	  311297 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16728	     72799 ns/op	 956.09 MB/s	  311297 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16572	     74148 ns/op	 938.70 MB/s	  311297 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16816	     72647 ns/op	 958.09 MB/s	  311297 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16359	     74422 ns/op	 935.24 MB/s	  311297 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16347	     72665 ns/op	 957.87 MB/s	  311297 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16698	     72992 ns/op	 953.57 MB/s	  311297 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16292	     72408 ns/op	 961.26 MB/s	  311296 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16526	     71812 ns/op	 969.23 MB/s	  311296 B/op	       1 allocs/op
+BenchmarkCountTokensMaxCart-4   	   16952	     71934 ns/op	 967.59 MB/s	  311296 B/op	       1 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    106618 ns/op	 652.82 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    108141 ns/op	 643.63 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    107496 ns/op	 647.49 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    106914 ns/op	 651.02 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    107392 ns/op	 648.12 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    107663 ns/op	 646.49 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    107903 ns/op	 645.05 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    107633 ns/op	 646.67 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    108537 ns/op	 641.28 MB/s	       0 B/op	       0 allocs/op
+BenchmarkCountCharsMaxCart-4    	   10000	    107975 ns/op	 644.62 MB/s	       0 B/op	       0 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/counting	33.902s
+ok  	github.com/asimmons91/picolsp/internal/counting	30.314s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/format
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkFormattingMaxCart-4   	      54	  19732554 ns/op	   3.29 MB/s	25414195 B/op	   56198 allocs/op
-BenchmarkFormattingMaxCart-4   	      57	  20111907 ns/op	   3.23 MB/s	25414096 B/op	   56197 allocs/op
-BenchmarkFormattingMaxCart-4   	      64	  21218155 ns/op	   3.06 MB/s	25414093 B/op	   56197 allocs/op
-BenchmarkFormattingMaxCart-4   	      55	  21818976 ns/op	   2.98 MB/s	25414095 B/op	   56197 allocs/op
-BenchmarkFormattingMaxCart-4   	      58	  20462754 ns/op	   3.18 MB/s	25414104 B/op	   56198 allocs/op
-BenchmarkFormattingMaxCart-4   	      60	  19679975 ns/op	   3.30 MB/s	25414063 B/op	   56197 allocs/op
-BenchmarkFormattingMaxCart-4   	      57	  20080672 ns/op	   3.24 MB/s	25414067 B/op	   56197 allocs/op
-BenchmarkFormattingMaxCart-4   	      51	  20592902 ns/op	   3.16 MB/s	25414078 B/op	   56197 allocs/op
-BenchmarkFormattingMaxCart-4   	      58	  22504007 ns/op	   2.89 MB/s	25414096 B/op	   56197 allocs/op
-BenchmarkFormattingMaxCart-4   	      44	  22937476 ns/op	   2.83 MB/s	25414120 B/op	   56198 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkFormattingMaxCart-4   	      82	  13542654 ns/op	   4.80 MB/s	25414166 B/op	   56198 allocs/op
+BenchmarkFormattingMaxCart-4   	      90	  13382291 ns/op	   4.86 MB/s	25414085 B/op	   56197 allocs/op
+BenchmarkFormattingMaxCart-4   	      90	  13521705 ns/op	   4.81 MB/s	25414102 B/op	   56198 allocs/op
+BenchmarkFormattingMaxCart-4   	      88	  13742532 ns/op	   4.73 MB/s	25414112 B/op	   56198 allocs/op
+BenchmarkFormattingMaxCart-4   	      88	  13904526 ns/op	   4.67 MB/s	25414108 B/op	   56198 allocs/op
+BenchmarkFormattingMaxCart-4   	      93	  13905185 ns/op	   4.67 MB/s	25414119 B/op	   56198 allocs/op
+BenchmarkFormattingMaxCart-4   	      86	  14288540 ns/op	   4.55 MB/s	25414114 B/op	   56198 allocs/op
+BenchmarkFormattingMaxCart-4   	      86	  14394668 ns/op	   4.52 MB/s	25414105 B/op	   56198 allocs/op
+BenchmarkFormattingMaxCart-4   	      85	  14385526 ns/op	   4.52 MB/s	25414113 B/op	   56198 allocs/op
+BenchmarkFormattingMaxCart-4   	      85	  14260881 ns/op	   4.56 MB/s	25414122 B/op	   56198 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/format	12.870s
+ok  	github.com/asimmons91/picolsp/internal/format	12.308s
 PASS
-ok  	github.com/asimmons91/picolsp/internal/index	0.004s
+ok  	github.com/asimmons91/picolsp/internal/index	0.002s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/lexer
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkLexMaxCart-4   	     787	   1486513 ns/op	  46.82 MB/s	 2456933 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     745	   1555149 ns/op	  44.76 MB/s	 2456930 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     788	   1555875 ns/op	  44.74 MB/s	 2456934 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     746	   1578591 ns/op	  44.09 MB/s	 2456934 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     793	   1530916 ns/op	  45.46 MB/s	 2456932 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     916	   1558709 ns/op	  44.65 MB/s	 2456930 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     763	   1577664 ns/op	  44.12 MB/s	 2456928 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     764	   1610579 ns/op	  43.22 MB/s	 2456925 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     790	   1604949 ns/op	  43.37 MB/s	 2456926 B/op	      21 allocs/op
-BenchmarkLexMaxCart-4   	     751	   1572777 ns/op	  44.25 MB/s	 2456924 B/op	      21 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkLexMaxCart-4   	    1334	    933808 ns/op	  74.54 MB/s	 2456916 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1269	    930895 ns/op	  74.77 MB/s	 2456912 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1276	    974500 ns/op	  71.42 MB/s	 2456915 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1183	    990884 ns/op	  70.24 MB/s	 2456914 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1244	    962393 ns/op	  72.32 MB/s	 2456915 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1218	    977836 ns/op	  71.18 MB/s	 2456913 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1230	    978167 ns/op	  71.16 MB/s	 2456914 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1285	    960625 ns/op	  72.46 MB/s	 2456913 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1364	    985429 ns/op	  70.63 MB/s	 2456913 B/op	      21 allocs/op
+BenchmarkLexMaxCart-4   	    1224	    951906 ns/op	  73.12 MB/s	 2456914 B/op	      21 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/lexer	13.817s
+ok  	github.com/asimmons91/picolsp/internal/lexer	13.152s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/lsp
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkPhase6CodeActions-4   	    1852	    640666 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1880	    643993 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1820	    640545 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1808	    644184 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1818	    661235 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1870	    641234 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1832	    637170 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1864	    655081 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1768	    645129 ns/op	  609050 B/op	     123 allocs/op
-BenchmarkPhase6CodeActions-4   	    1792	    637618 ns/op	  609050 B/op	     123 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkPhase6CodeActions-4   	    2793	    439181 ns/op	  609050 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2752	    419824 ns/op	  609050 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2784	    422051 ns/op	  609050 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2764	    419678 ns/op	  609050 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2761	    419181 ns/op	  609050 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2814	    419348 ns/op	  609052 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2818	    421066 ns/op	  609050 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2800	    421452 ns/op	  609050 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2782	    419690 ns/op	  609050 B/op	     123 allocs/op
+BenchmarkPhase6CodeActions-4   	    2854	    419378 ns/op	  609050 B/op	     123 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/lsp	14.802s
+ok  	github.com/asimmons91/picolsp/internal/lsp	13.643s
 PASS
-ok  	github.com/asimmons91/picolsp/internal/luacats	0.003s
+ok  	github.com/asimmons91/picolsp/internal/luacats	0.002s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/parser
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkParseMaxCart-4   	     442	   2632954 ns/op	  26.44 MB/s	 3569841 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     439	   2794468 ns/op	  24.91 MB/s	 3569845 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     436	   2714453 ns/op	  25.64 MB/s	 3569843 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     440	   2702142 ns/op	  25.76 MB/s	 3569839 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     432	   2691238 ns/op	  25.86 MB/s	 3569838 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     446	   2726909 ns/op	  25.52 MB/s	 3569843 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     435	   2732441 ns/op	  25.47 MB/s	 3569843 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     373	   3297059 ns/op	  21.11 MB/s	 3569845 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     435	   2757071 ns/op	  25.25 MB/s	 3569841 B/op	   19288 allocs/op
-BenchmarkParseMaxCart-4   	     429	   2825093 ns/op	  24.64 MB/s	 3569839 B/op	   19288 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkParseMaxCart-4   	     669	   1715031 ns/op	  40.58 MB/s	 3569849 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     688	   1746646 ns/op	  39.85 MB/s	 3569844 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     680	   1741088 ns/op	  39.98 MB/s	 3569841 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     685	   1732770 ns/op	  40.17 MB/s	 3569842 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     693	   1744265 ns/op	  39.90 MB/s	 3569846 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     590	   1753547 ns/op	  39.69 MB/s	 3569844 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     697	   1769941 ns/op	  39.33 MB/s	 3569845 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     670	   1749232 ns/op	  39.79 MB/s	 3569840 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     690	   1747223 ns/op	  39.84 MB/s	 3569848 B/op	   19288 allocs/op
+BenchmarkParseMaxCart-4   	     675	   1730488 ns/op	  40.22 MB/s	 3569844 B/op	   19288 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/parser	14.806s
+ok  	github.com/asimmons91/picolsp/internal/parser	13.557s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/refactor
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkWorkspaceIndexLarge-4               	       7	 145890225 ns/op	162931532 B/op	  350652 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       7	 145275818 ns/op	162925606 B/op	  350652 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       7	 146462705 ns/op	162932579 B/op	  350653 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       7	 148529817 ns/op	162930149 B/op	  350651 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       7	 145096989 ns/op	162928932 B/op	  350650 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       7	 144641087 ns/op	162933792 B/op	  350654 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       7	 148088294 ns/op	162931321 B/op	  350651 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       8	 144882417 ns/op	162926820 B/op	  350653 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       7	 146361585 ns/op	162931373 B/op	  350652 allocs/op
-BenchmarkWorkspaceIndexLarge-4               	       7	 145667165 ns/op	162924392 B/op	  350651 allocs/op
-BenchmarkReferencesLarge-4                   	    2215	    549657 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    2192	    544504 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    2163	    553261 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    1928	    540828 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    2163	    541454 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    2166	    538970 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    2144	    555169 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    1986	    558001 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    2121	    550428 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkReferencesLarge-4                   	    2193	    557677 ns/op	   75488 B/op	     295 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1952	    609303 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1942	    612659 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1909	    615554 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1968	    652814 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1984	    625220 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1927	    632394 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1992	    613308 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1952	    604240 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1948	    621502 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkRenamePlanLarge-4                   	    1923	    618793 ns/op	  143136 B/op	     583 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	    9756	    104106 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   10000	    103567 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   10000	    102344 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   10000	    102619 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   10000	    104439 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   10000	    103317 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   10629	    103611 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   11359	    103182 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   11181	    104882 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkWorkspaceSymbolsLarge-4             	   10000	    104352 ns/op	  264456 B/op	      14 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 153941294 ns/op	166002442 B/op	  349731 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 150699168 ns/op	165814861 B/op	  349732 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 149933391 ns/op	165998747 B/op	  349729 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 153205874 ns/op	166003675 B/op	  349732 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 150775118 ns/op	165715877 B/op	  349733 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 156276171 ns/op	166001206 B/op	  349730 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 149584581 ns/op	166002449 B/op	  349731 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 149283520 ns/op	166002453 B/op	  349731 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 152400020 ns/op	166002458 B/op	  349731 allocs/op
-BenchmarkPhase5IncrementalSingleCartEdit-4   	       7	 151815704 ns/op	165813644 B/op	  349731 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkWorkspaceIndexLarge-4               	      10	 112008578 ns/op	162926816 B/op	  350653 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	      10	 111942426 ns/op	162932614 B/op	  350653 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	       9	 111133863 ns/op	162933527 B/op	  350653 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	      10	 108404913 ns/op	162932582 B/op	  350653 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	      10	 109837121 ns/op	162932687 B/op	  350653 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	      10	 109390225 ns/op	162931730 B/op	  350652 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	      10	 109093633 ns/op	162931727 B/op	  350652 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	      10	 110653304 ns/op	162933434 B/op	  350653 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	      10	 108004901 ns/op	162932577 B/op	  350653 allocs/op
+BenchmarkWorkspaceIndexLarge-4               	      10	 110405119 ns/op	162931725 B/op	  350652 allocs/op
+BenchmarkReferencesLarge-4                   	    1863	    598034 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2014	    599901 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2022	    576701 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2024	    563748 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2023	    571249 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2119	    559840 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2020	    597107 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2019	    575204 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2017	    563755 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkReferencesLarge-4                   	    2120	    580163 ns/op	   75488 B/op	     295 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1664	    634251 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1856	    624634 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1963	    629081 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1768	    618124 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1959	    608519 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1956	    605735 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1960	    613190 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1962	    641994 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1870	    602248 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkRenamePlanLarge-4                   	    1868	    597646 ns/op	  143136 B/op	     583 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15619	     75984 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15540	     75971 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15490	     75150 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15277	     78324 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15262	     75871 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15288	     74448 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15442	     75754 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15278	     76465 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15380	     77434 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkWorkspaceSymbolsLarge-4             	   15181	     76035 ns/op	  264456 B/op	      14 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	       9	 113534670 ns/op	166004693 B/op	  349733 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	      10	 111021407 ns/op	166003780 B/op	  349733 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	       9	 111803976 ns/op	166003683 B/op	  349732 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	      10	 114257418 ns/op	166002882 B/op	  349733 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	      10	 111914865 ns/op	166002828 B/op	  349732 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	       9	 111447445 ns/op	166004612 B/op	  349733 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	      10	 111998808 ns/op	165813160 B/op	  349731 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	       9	 112345237 ns/op	166002704 B/op	  349732 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	       9	 111614470 ns/op	165814869 B/op	  349732 allocs/op
+BenchmarkPhase5IncrementalSingleCartEdit-4   	       9	 115234156 ns/op	166003741 B/op	  349732 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/refactor	166.614s
+ok  	github.com/asimmons91/picolsp/internal/refactor	142.161s
 PASS
-ok  	github.com/asimmons91/picolsp/internal/source	0.004s
+ok  	github.com/asimmons91/picolsp/internal/source	0.002s
 goos: linux
 goarch: amd64
 pkg: github.com/asimmons91/picolsp/internal/types
-cpu: AMD EPYC 7763 64-Core Processor                
-BenchmarkTypeCheckMaxCart-4     	      90	  13478862 ns/op	 8690287 B/op	   64570 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      78	  13175521 ns/op	 8684167 B/op	   64569 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      84	  13170069 ns/op	 8688768 B/op	   64570 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      76	  13425537 ns/op	 8689117 B/op	   64570 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      82	  13255200 ns/op	 8683105 B/op	   64569 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      78	  13110240 ns/op	 8687481 B/op	   64569 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      80	  13347838 ns/op	 8691470 B/op	   64570 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      80	  15355214 ns/op	 8685944 B/op	   64569 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      85	  13208491 ns/op	 8685634 B/op	   64569 allocs/op
-BenchmarkTypeCheckMaxCart-4     	      82	  13247733 ns/op	 8688955 B/op	   64570 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     729	   1686583 ns/op	 1639003 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     688	   1697460 ns/op	 1639002 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     698	   1694775 ns/op	 1639006 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     704	   1713562 ns/op	 1639004 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     696	   1720793 ns/op	 1639004 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     684	   1697522 ns/op	 1639004 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     711	   1689914 ns/op	 1639003 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     711	   1703852 ns/op	 1639003 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     700	   1703891 ns/op	 1639007 B/op	   12410 allocs/op
-BenchmarkTypeCheckMetaHeavy-4   	     724	   1690740 ns/op	 1639004 B/op	   12410 allocs/op
+cpu: Intel(R) Xeon(R) 6975P-C
+BenchmarkTypeCheckMaxCart-4     	     142	   8380336 ns/op	 8690731 B/op	   64570 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     144	   8310010 ns/op	 8688280 B/op	   64569 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     141	   8305552 ns/op	 8691582 B/op	   64570 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     142	   8390600 ns/op	 8685268 B/op	   64569 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     142	   8392748 ns/op	 8692293 B/op	   64570 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     142	   8265769 ns/op	 8689173 B/op	   64570 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     142	   8330295 ns/op	 8689430 B/op	   64570 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     141	   8382925 ns/op	 8689484 B/op	   64570 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     142	   8266955 ns/op	 8687608 B/op	   64569 allocs/op
+BenchmarkTypeCheckMaxCart-4     	     142	   8348289 ns/op	 8692552 B/op	   64570 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     954	   1244089 ns/op	 1639003 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     934	   1237465 ns/op	 1639004 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     945	   1251260 ns/op	 1639004 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     955	   1240360 ns/op	 1639004 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     948	   1238593 ns/op	 1639004 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     945	   1244454 ns/op	 1639004 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     951	   1240605 ns/op	 1639004 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     932	   1254400 ns/op	 1639004 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     922	   1240762 ns/op	 1639004 B/op	   12410 allocs/op
+BenchmarkTypeCheckMetaHeavy-4   	     939	   1235614 ns/op	 1639004 B/op	   12410 allocs/op
 PASS
-ok  	github.com/asimmons91/picolsp/internal/types	27.281s
+ok  	github.com/asimmons91/picolsp/internal/types	33.736s
 PASS
-ok  	github.com/asimmons91/picolsp/internal/version	0.003s
+ok  	github.com/asimmons91/picolsp/internal/version	0.002s
 PASS
-ok  	github.com/asimmons91/picolsp/internal/workspace	0.003s
+ok  	github.com/asimmons91/picolsp/internal/workspace	0.002s
