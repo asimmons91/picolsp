@@ -272,8 +272,7 @@ On a new stable release:
 ## 6. Clean-environment verification and dry-run record
 
 **Local release dry run (2026-12-23, Linux amd64, Go 1.27.5, GoReleaser
-2.20.7, cosign 3.1.7, syft 1.58.0; no tags/Releases created per maintainer
-decision):**
+2.20.7, cosign 3.1.7, syft 1.58.0):**
 
 - `mise run release-dry-run`:
   - `goreleaser check`: configuration valid (`.goreleaser.yaml`).
