@@ -318,15 +318,23 @@ func TestFolderURISettingsNormalizeAndCaseDistinctFolders(t *testing.T) {
 	}
 	m.SetFolderSettings(rawUpperURI, layer)
 	snap := m.Snapshot()
-	if len(snap.Folders) != 2 {
+	upperInfo, upperErr := os.Stat(upper)
+	lowerInfo, lowerErr := os.Stat(lower)
+	caseSensitive := upperErr == nil && lowerErr == nil && !os.SameFile(upperInfo, lowerInfo)
+	if !caseSensitive {
+		// Case-insensitive filesystems collapse App/app onto one directory.
+		if len(snap.Folders) != 1 {
+			t.Fatalf("folders = %+v, want 1 normalized root on case-insensitive fs", snap.Folders)
+		}
+	} else if len(snap.Folders) != 2 {
 		t.Fatalf("folders = %+v, want 2 case-distinct roots", snap.Folders)
 	}
 	u := snap.ConfigForPath(filepath.Join(upper, "a.p8"))
 	if u.Budget.WarningThreshold != 42 {
 		t.Fatalf("noncanonical folder URI settings ignored: threshold=%d", u.Budget.WarningThreshold)
 	}
-	if snap.RootUnits[source.FileURI(filepath.Join(upper, "a.p8"))] == nil ||
-		snap.RootUnits[source.FileURI(filepath.Join(lower, "b.p8"))] == nil {
+	if snap.RootUnits[source.FileURI(canonicalExistingPath(filepath.Join(upper, "a.p8")))] == nil ||
+		snap.RootUnits[source.FileURI(canonicalExistingPath(filepath.Join(lower, "b.p8")))] == nil {
 		t.Fatalf("case-distinct carts missing: %+v", snap.RootUnits)
 	}
 }

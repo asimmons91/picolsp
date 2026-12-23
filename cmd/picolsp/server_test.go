@@ -101,7 +101,7 @@ func buildPicolsp(t *testing.T, dir string) string {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go tool unavailable")
 	}
-	bin := filepath.Join(dir, "picolsp-test-bin")
+	bin := filepath.Join(dir, testExeName("picolsp-test-bin"))
 	cmd := exec.Command("go", "build", "-o", bin, ".")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

@@ -19,18 +19,39 @@ type mockFS struct {
 	dirs  map[string]bool
 }
 
-func (m *mockFS) Stat(path string) (FileInfo, error) {
-	if m.dirs[path] {
-		return FileInfo{IsDir: true}, nil
+// mockPathKey normalizes fixture paths so POSIX-style keys like
+// "/cart/lib.lua" match filepath.Clean targets on Windows and vice versa.
+func mockPathKey(p string) string {
+	p = filepath.ToSlash(filepath.Clean(p))
+	if len(p) >= 2 && p[1] == ':' {
+		p = p[2:]
 	}
-	if _, ok := m.files[path]; ok {
-		return FileInfo{IsRegular: true}, nil
+	return p
+}
+
+func (m *mockFS) Stat(path string) (FileInfo, error) {
+	want := mockPathKey(path)
+	for k := range m.dirs {
+		if mockPathKey(k) == want {
+			return FileInfo{IsDir: true}, nil
+		}
+	}
+	for k := range m.files {
+		if mockPathKey(k) == want {
+			return FileInfo{IsRegular: true}, nil
+		}
 	}
 	return FileInfo{}, errors.New("missing")
 }
 func (m *mockFS) ReadFile(path string) ([]byte, error) {
 	if d, ok := m.files[path]; ok {
 		return d, nil
+	}
+	want := mockPathKey(path)
+	for k, d := range m.files {
+		if mockPathKey(k) == want {
+			return d, nil
+		}
 	}
 	return nil, errors.New("missing")
 }

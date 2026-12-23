@@ -10,7 +10,10 @@ for `1.0.0`.
 
 ### Server
 
-- No unreleased server changes yet.
+- Fixed cross-platform path handling exposed by the Phase 8 CI matrix:
+  canonical file URIs on Windows, case-insensitive/8.3 workspace path
+  resolution, slash-normalized hover locations, and Windows test binary/path
+  handling.
 
 ### Neovim
 

@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -60,7 +61,7 @@ func (u *Unit) originLabel(uri string, span source.Span, flat bool) string {
 	}
 	path := uri
 	if p, ok := source.URIToPath(uri); ok && p != "" {
-		path = p
+		path = filepath.ToSlash(p)
 	}
 	if raw != nil {
 		line := source.NewLineIndex(raw).Line(span.Start) + 1

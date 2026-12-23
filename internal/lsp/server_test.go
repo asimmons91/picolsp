@@ -872,16 +872,31 @@ func TestMalformedParamsAndUnknownNotification(t *testing.T) {
 
 func TestConfigWarningDedupeAndReset(t *testing.T) {
 	root := t.TempDir()
+	gameURI := source.FileURI(filepath.Join(root, "game.p8"))
 	writeTestFile(t, filepath.Join(root, "game.p8"), testCart("a=1"))
 	s := startSession(t)
 	s.initialize(root, nil, true, false, false)
-	_ = s.waitDiag(source.FileURI(filepath.Join(root, "game.p8")))
+	_ = s.waitDiag(gameURI)
 	cfgPath := filepath.Join(root, ".picolsp.json")
 	if err := os.WriteFile(cfgPath, []byte(`{bad`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	drainDiags := func() {
+		for {
+			select {
+			case <-s.client.diagCh:
+			default:
+				return
+			}
+		}
+	}
 	notify := func() {
+		drainDiags()
 		_ = s.srv.DidChangeWatchedFiles(s.ctx, &protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{{URI: uri.File(cfgPath), Type: protocol.FileChangeTypeChanged}}})
+	}
+	waitRefresh := func(what string) {
+		t.Helper()
+		_ = s.waitDiagWhere(gameURI, what, func(*protocol.PublishDiagnosticsParams) bool { return true })
 	}
 	notify()
 	select {
@@ -892,19 +907,23 @@ func TestConfigWarningDedupeAndReset(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("no initial config warning")
 	}
-	// Same invalid config again is deduplicated.
+	waitRefresh("initial warning refresh")
+	// Same invalid config again is deduplicated once the debounced refresh
+	// completes (diagnostics publication makes completion observable).
 	notify()
+	waitRefresh("duplicate refresh")
 	select {
 	case msg := <-s.client.msgCh:
 		t.Fatalf("duplicate config warning spam: %+v", msg)
-	case <-time.After(150 * time.Millisecond):
+	default:
 	}
-	// Fix then break with identical config -> warning appears again.
+	// Fix then break with identical config -> warning appears again. Wait for
+	// the refresh that observes the valid config so the reset is deterministic.
 	if err := os.WriteFile(cfgPath, []byte(`{"budget":{"warningThreshold":90}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	notify()
-	time.Sleep(50 * time.Millisecond)
+	waitRefresh("fixed refresh")
 	select {
 	case msg := <-s.client.msgCh:
 		t.Fatalf("unexpected showMessage after config fix: %+v", msg)

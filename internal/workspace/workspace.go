@@ -368,7 +368,12 @@ func resolveCaseInsensitivePath(path string, enabled bool) (string, bool) {
 		}
 		entries, err := os.ReadDir(cur)
 		if err != nil {
-			// Component missing; append remaining original components.
+			// If the exact component still resolves (e.g. an 8.3 short name on
+			// Windows), keep it; otherwise append the remaining original parts.
+			if _, statErr := os.Lstat(filepath.Join(cur, part)); statErr == nil {
+				cur = filepath.Join(cur, part)
+				continue
+			}
 			cur = filepath.Join(append([]string{cur}, parts[i:]...)...)
 			return filepath.Clean(cur), resolvedAny
 		}
@@ -388,6 +393,13 @@ func resolveCaseInsensitivePath(path string, enabled bool) (string, bool) {
 			}
 		}
 		if match == "" {
+			// Directory listings use long names, so an existing 8.3 short name
+			// (e.g. RUNNER~1) has no equal-fold entry; preserve it when it
+			// resolves on disk instead of treating the path as missing.
+			if _, statErr := os.Lstat(filepath.Join(cur, part)); statErr == nil {
+				cur = filepath.Join(cur, part)
+				continue
+			}
 			cur = filepath.Join(append([]string{cur}, parts[i:]...)...)
 			return filepath.Clean(cur), resolvedAny
 		}
