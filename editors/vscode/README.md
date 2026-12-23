@@ -157,12 +157,12 @@ npm run package:verify -- --server-version 0.4.0
 ```
 
 VSIXs are written to `artifacts/` as
-`picolsp-<version>-<target>.vsix` for `win32-x64`, `win32-arm64`,
+`picolsp-0.4.0-<target>.vsix` for `win32-x64`, `win32-arm64`,
 `linux-x64`, `linux-arm64`, `darwin-x64`, and `darwin-arm64`. Each staged
 extension contains only its matching `bin/<target>/picolsp[.exe]`. Release
-mode downloads `checksums.txt` and `picolsp_<version>_<goos>_<goarch>.tar.gz`
+mode downloads `checksums.txt` and `picolsp_0.4.0_<goos>_<goarch>.tar.gz`
 (or `.zip` on Windows) from
-`https://github.com/asimmons91/picolsp/releases/download/v<version>/`,
+`https://github.com/asimmons91/picolsp/releases/download/v0.4.0/`,
 verifies SHA-256 checksums, and fails closed on missing entries or mismatches.
 Generated binaries and VSIXs are ignored and not committed.
 

@@ -5,10 +5,8 @@ pure-Go Language Server Protocol (LSP) server. PicoLSP understands PICO-8
 Lua's dialect, `.p8` carts, `#include`s, token/character budgets, and the
 embedded PICO-8 0.2.7 API catalog.
 
-> **Release status:** PicoLSP is preparing its first public release. No
-> public tags or GitHub Releases have been published yet; installation
-> examples use `<version>` / `v<X.Y.Z>` placeholders until the first tag is
-> available.
+> **Initial release:** server **v0.4.0**, VS Code extension
+> **`vscode/v0.4.0`**, and Neovim plugin **`nvim/v0.4.0`**.
 
 ## What PicoLSP gives you
 
@@ -103,20 +101,20 @@ manual-LSP details.
   [LazyVim/lazy.nvim recipe](editors/neovim/README.md#lazyvim-and-lazynvim)
   for LazyVim setup.
 - **VS Code 1.150+:** download the platform-specific VSIX
-  (`picolsp-<version>-<target>.vsix`) attached to the `vscode/v<X.Y.Z>`
+  (`picolsp-0.4.0-<target>.vsix`) attached to the `vscode/v0.4.0`
   release and install it with VS Code, or build/package locally from
   [`editors/vscode/`](editors/vscode/README.md). The VSIX bundles the matching
   static server binary; `picolsp.binaryPath` overrides it.
   Marketplace/Open VSX publishing is not configured.
 - **Manual server binary:** download
-  `picolsp_<version>_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
+  `picolsp_0.4.0_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
   (Windows) from the server GitHub Releases, verify it against
   `checksums.txt`, unpack `picolsp`/`picolsp.exe`, and check
   `picolsp version --json`.
-- **`go install`:** once a server tag is published:
+- **`go install`:**
 
   ```sh
-  go install github.com/asimmons91/picolsp/cmd/picolsp@v<X.Y.Z>
+  go install github.com/asimmons91/picolsp/cmd/picolsp@v0.4.0
   ```
 
 - **From source:** `go build ./cmd/picolsp` (requires the Go toolchain in

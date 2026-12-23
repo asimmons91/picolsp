@@ -8,35 +8,14 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Server
 
 - Fixed cross-platform path handling exposed by the Phase 8 CI matrix:
   canonical file URIs on Windows, case-insensitive/8.3 workspace path
   resolution, slash-normalized hover locations, and Windows test binary/path
   handling.
-
-### Neovim
-
-- Fixed default empty `setup({})` settings being sent as an empty JSON array
-  instead of an object, which caused an invalid workspace configuration
-  warning from the server.
-- Added LazyVim/lazy.nvim support: `ftdetect/picolsp.lua`, a LazyVim recipe
-  with lualine and LuaLS guidance, and expanded `:checkhealth picolsp`
-  reporting for filetype registration and LSP config/enabled state.
-- `.lua` files inside a `.p8` workspace now default to filetype `pico8-lua`
-  (`lua_attachment = 'auto'`), while non-PICO-8 `.lua` files remain `lua` for
-  LuaLS; `"never"`/`"always"` override the automatic detection.
-
-### VS Code
-
-- Updated extension dev dependencies (`@types/vscode`, `esbuild`,
-  `typescript`, `@vscode/test-electron`, `@vscode/vsce`) and raised the
-  minimum supported VS Code version to 1.150 (`engines.vscode: ^1.150.0`).
-
-## [0.4.0] - 2026-12-23
-
-### Server
-
 - Added the optional, capability-negotiated custom budget protocol v1
   (`picolsp/budget` push snapshots and `picolsp.getBudget` pull command)
   with runtime config gating and additive contributor `occurrences`.
@@ -59,12 +38,24 @@ for `1.0.0`.
 - Added the Neovim 0.11+ plugin under `editors/neovim/` (verified downloads
   and `:PicoLSPUpdate`, binary discovery, settings bridge, statusline/store,
   Markdown breakdown, commands, `:checkhealth`, and version checks).
+- Fixed default empty `setup({})` settings being sent as an empty JSON array
+  instead of an object, which caused an invalid workspace configuration
+  warning from the server.
+- Added LazyVim/lazy.nvim support: `ftdetect/picolsp.lua`, a LazyVim recipe
+  with lualine and LuaLS guidance, and expanded `:checkhealth picolsp`
+  reporting for filetype registration and LSP config/enabled state.
+- `.lua` files inside a `.p8` workspace now default to filetype `pico8-lua`
+  (`lua_attachment = "auto"`), while non-PICO-8 `.lua` files remain `lua` for
+  LuaLS; `"never"`/`"always"` override the automatic detection.
 
 ### VS Code
 
-- Added the VS Code 1.91+ extension under `editors/vscode/` with `pico8` and
+- Added the VS Code 1.150+ extension under `editors/vscode/` with `pico8` and
   `pico8-lua` language support, settings bridge, status bar/breakdown,
   commands, logs, version checks, and six-target VSIX packaging scripts.
+- Updated extension dev dependencies (`@types/vscode`, `esbuild`,
+  `typescript`, `@vscode/test-electron`, `@vscode/vsce`) and raised the
+  minimum supported VS Code version to 1.150 (`engines.vscode: ^1.150.0`).
 
 [Unreleased]: https://github.com/asimmons91/picolsp/compare/v0.4.0...HEAD
 [0.4.0]: https://github.com/asimmons91/picolsp/releases/tag/v0.4.0

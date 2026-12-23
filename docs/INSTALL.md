@@ -4,37 +4,35 @@ PicoLSP ships as a single static `picolsp` server binary (Linux, macOS, and
 Windows on `amd64`/`arm64`) plus thin editor plugins for Neovim and VS Code.
 The server works with any LSP client over stdio; the plugins are optional.
 
-> **Pre-release note:** Public tags and GitHub Releases have not been
-> published yet. Replace `<version>` and `v<X.Y.Z>` with the release version
-> once the maintainer publishes the first release. Until then, use a local
-> build (`go build ./cmd/picolsp`) with plugin `cmd`/`picolsp.binaryPath`
-> overrides or build VSIXs locally.
+> **Initial release:** server `v0.4.0`, VS Code extension `vscode/v0.4.0`,
+> and Neovim plugin `nvim/v0.4.0`. The examples below use version `0.4.0`;
+> use the matching version for later releases.
 
 ## Choose an installation path
 
 | You use | Install |
 |---|---|
 | Neovim 0.11+ (including LazyVim) | [`editors/neovim/`](../editors/neovim/README.md), with `picolsp` on `PATH`, `cmd`, or opt-in verified downloads |
-| VS Code 1.150+ | Platform-specific VSIX from the `vscode/v<X.Y.Z>` release |
+| VS Code 1.150+ | Platform-specific VSIX from the `vscode/v0.4.0` release |
 | Another LSP client | Manual `picolsp` binary over stdio |
 | CLI only (`tokens`/`check`) | Manual binary or `go install` |
 | Source checkout | `go build ./cmd/picolsp` or `go run ./cmd/picolsp` |
 
 ## Server release assets
 
-Each server release (`v<X.Y.Z>`) provides six static `CGO_ENABLED=0` archives:
+The server release (`v0.4.0`) provides six static `CGO_ENABLED=0` archives:
 
-- `picolsp_<version>_linux_amd64.tar.gz`
-- `picolsp_<version>_linux_arm64.tar.gz`
-- `picolsp_<version>_darwin_amd64.tar.gz`
-- `picolsp_<version>_darwin_arm64.tar.gz`
-- `picolsp_<version>_windows_amd64.zip`
-- `picolsp_<version>_windows_arm64.zip`
+- `picolsp_0.4.0_linux_amd64.tar.gz`
+- `picolsp_0.4.0_linux_arm64.tar.gz`
+- `picolsp_0.4.0_darwin_amd64.tar.gz`
+- `picolsp_0.4.0_darwin_arm64.tar.gz`
+- `picolsp_0.4.0_windows_amd64.zip`
+- `picolsp_0.4.0_windows_arm64.zip`
 
 Plus:
 
 - `checksums.txt` — SHA-256 lines covering all archives and the SBOM
-- `picolsp_<version>_sbom.cdx.json` — CycloneDX JSON SBOM
+- `picolsp_0.4.0_sbom.cdx.json` — CycloneDX JSON SBOM
 - `checksums.txt.sigstore.json` — optional keyless cosign signature bundle
 
 Each archive contains `picolsp` (or `picolsp.exe` on Windows), `LICENSE`, and
@@ -58,11 +56,11 @@ shasum -a 256 -c checksums.txt
 assets first, or check one archive at a time:
 
 ```sh
-grep ' picolsp_<version>_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -
+grep ' picolsp_0.4.0_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -
 ```
 
 On Windows PowerShell, compare the archive hash printed by
-`Get-FileHash .\picolsp_<version>_windows_amd64.zip -Algorithm SHA256` with the
+`Get-FileHash .\picolsp_0.4.0_windows_amd64.zip -Algorithm SHA256` with the
 matching line in `checksums.txt` (or use `sha256sum` from Git Bash).
 
 Optional keyless signature verification with [cosign](https://docs.sigstore.dev/):
@@ -83,7 +81,7 @@ recommended.
 Linux/macOS:
 
 ```sh
-tar -xzf picolsp_<version>_linux_amd64.tar.gz -C /tmp/picolsp-unpack
+tar -xzf picolsp_0.4.0_linux_amd64.tar.gz -C /tmp/picolsp-unpack
 install -m 755 /tmp/picolsp-unpack/picolsp ~/.local/bin/picolsp
 picolsp version --json
 ```
@@ -95,7 +93,7 @@ platforms. Ensure the install directory (for example `~/.local/bin`) is on
 Windows PowerShell:
 
 ```powershell
-Expand-Archive .\picolsp_<version>_windows_amd64.zip -DestinationPath "$env:LOCALAPPDATA\picolsp"
+Expand-Archive .\picolsp_0.4.0_windows_amd64.zip -DestinationPath "$env:LOCALAPPDATA\picolsp"
 & "$env:LOCALAPPDATA\picolsp\picolsp.exe" version --json
 ```
 
@@ -104,10 +102,10 @@ directories.
 
 ### `go install` and local builds
 
-Once a server tag is published:
+Install the released server:
 
 ```sh
-go install github.com/asimmons91/picolsp/cmd/picolsp@v<X.Y.Z>
+go install github.com/asimmons91/picolsp/cmd/picolsp@v0.4.0
 ```
 
 The Go toolchain pinned in `mise.toml` is Go 1.27.5; use a compatible Go
@@ -158,7 +156,7 @@ Server resolution order:
 
 1. `opts.cmd` (explicit executable path)
 2. `picolsp` on `PATH`
-3. Cached download under `stdpath('data')/picolsp/<version>/picolsp[.exe]`
+3. Cached download under `stdpath('data')/picolsp/0.4.0/picolsp[.exe]`
 4. If `auto_download = true`, download checksum-verified server release assets
    for the plugin's pinned/configured `server_version` and cache the binary
 
@@ -183,7 +181,7 @@ buffers attach only in a Pico-8 project context by default.
 Requirements: VS Code **1.150+** (`engines.vscode: ^1.150.0`) and one of the
 six platform VSIXs (or a custom `picolsp.binaryPath`).
 
-Download the matching VSIX from the `vscode/v<X.Y.Z>` release:
+Download the matching VSIX from the `vscode/v0.4.0` release:
 
 | Platform/architecture | VSIX target |
 |---|---|
@@ -191,11 +189,11 @@ Download the matching VSIX from the `vscode/v<X.Y.Z>` release:
 | macOS Intel / Apple Silicon | `darwin-x64`, `darwin-arm64` |
 | Windows x64 / arm64 | `win32-x64`, `win32-arm64` |
 
-The VSIX filename is `picolsp-<version>-<target>.vsix`. Install it with VS
+The VSIX filename is `picolsp-0.4.0-<target>.vsix`. Install it with VS
 Code (**Extensions: Install from VSIX...**) or the CLI:
 
 ```sh
-code --install-extension picolsp-<version>-linux-x64.vsix
+code --install-extension picolsp-0.4.0-linux-x64.vsix
 ```
 
 Reload VS Code. Each VSIX bundles only the matching `bin/<target>/picolsp`
@@ -236,7 +234,7 @@ negotiated by capability and is documented in [`PROTOCOL.md`](PROTOCOL.md).
 
 ```sh
 picolsp version --json
-# {"schemaVersion":1,"serverVersion":"<version>","pico8Version":"0.2.7","budgetProtocolVersions":[1]}
+# {"schemaVersion":1,"serverVersion":"0.4.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}
 ```
 
 From a repository checkout (or substitute any `.p8` file):

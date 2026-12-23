@@ -298,9 +298,10 @@ decision):**
     default `dev`; tagged `go install ...@vX.Y.Z` is verified after an actual
     release is published).
 - Plugin/clean-install checks recorded in Phase 7 and re-run for this branch:
-  Neovim 20 headless tests pass (including PATH/cmd/cache resolution and
-  mocked verified download/checksum failures); VS Code 17 unit tests,
-  extension-host smoke (real server + older-server compatibility), and
+  Neovim 25 headless tests pass (including PATH/cmd/cache resolution, LazyVim
+  filetype detection, and mocked verified download/checksum failures); VS Code
+  17 unit tests, extension-host smoke (real server + older-server
+  compatibility), and
   six-target VSIX packaging/verification pass; VSIX bundles are verified by
   `scripts/verify-packages.mjs` (archive inspection and host `version --json`).
   Clean-environment plugin checks also exercised: a snapshot server unpacked
