@@ -12,7 +12,7 @@ func maxCartData(code string) []byte {
 	return []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n" + code)
 }
 
-func BenchmarkAssembleMaxCart(b *testing.B) {
+func BenchmarkAssembleCart(b *testing.B) {
 	// ~65k chars: 2730 token lines plus comment padding to the character limit.
 	code := strings.Repeat("a=1\n", 2730)
 	code += "--" + strings.Repeat("x", 54615-3) + "\n"

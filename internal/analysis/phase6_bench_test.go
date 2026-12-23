@@ -36,7 +36,7 @@ func phase6BenchUnit(b *testing.B) (*Unit, string) {
 	return u, uri
 }
 
-func BenchmarkPhase6SemanticTokens(b *testing.B) {
+func BenchmarkSemanticTokensMaxCart(b *testing.B) {
 	u, uri := phase6BenchUnit(b)
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -48,7 +48,7 @@ func BenchmarkPhase6SemanticTokens(b *testing.B) {
 	}
 }
 
-func BenchmarkPhase6InlayHints(b *testing.B) {
+func BenchmarkInlayHintsMaxCart(b *testing.B) {
 	u, uri := phase6BenchUnit(b)
 	cfg := config.Default().InlayHints
 	b.ReportAllocs()

@@ -551,7 +551,7 @@ func (fuzzResolver) Stat(string) (FileInfo, error)   { return FileInfo{IsRegular
 func (fuzzResolver) ReadFile(string) ([]byte, error) { return []byte("x=1\n-->8\ny=2\n"), nil }
 func (fuzzResolver) URI(path string) string          { return source.FileURI(path) }
 
-func FuzzAssemble(f *testing.F) {
+func FuzzAssembly(f *testing.F) {
 	f.Add([]byte("a=1\n#include lib.lua\nb=2"))
 	f.Add([]byte("#include tabs.p8:1\n"))
 	f.Add([]byte("s=[[\n#include x\n]]\n"))

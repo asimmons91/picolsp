@@ -1781,7 +1781,7 @@ func maxSizeSource() []byte {
 	return []byte(sb.String())
 }
 
-func BenchmarkParseMaxSize(b *testing.B) {
+func BenchmarkParseMaxCart(b *testing.B) {
 	src := maxSizeSource()
 	b.SetBytes(int64(len(src)))
 	b.ResetTimer()

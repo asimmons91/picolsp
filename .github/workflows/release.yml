@@ -1,0 +1,160 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "vscode/v*"
+      - "nvim/v*"
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  server:
+    if: startsWith(github.ref_name, 'v') && !startsWith(github.ref_name, 'vscode/') && !startsWith(github.ref_name, 'nvim/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5.6.2
+      - name: Run checks
+        run: |
+          mise run check
+          mise run lint
+      - name: Build and publish server release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: goreleaser release --clean
+
+  vscode:
+    if: startsWith(github.ref_name, 'vscode/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Validate tag and resolve pinned versions
+        id: versions
+        shell: bash
+        run: |
+          set -eu
+          cd editors/vscode
+          ext_version="${GITHUB_REF_NAME#vscode/v}"
+          package_version="$(node -p "require('./package.json').version")"
+          if [ "$ext_version" != "$package_version" ]; then
+            echo "tag version $ext_version does not match package.json version $package_version" >&2
+            exit 1
+          fi
+          pinned="$(node -e 'const fs=require("fs");const s=fs.readFileSync("src/settings.ts","utf8");const m=/PINNED_SERVER_VERSION = "([^"]+)"/.exec(s);if(!m)process.exit(1);process.stdout.write(m[1]);')"
+          echo "ext_version=${ext_version}" >> "$GITHUB_OUTPUT"
+          echo "pinned_server_version=${pinned}" >> "$GITHUB_OUTPUT"
+      - name: Test extension
+        run: |
+          cd editors/vscode
+          npm ci
+          npm test
+      - name: Package and verify six VSIX targets
+        env:
+          EXT_VERSION: ${{ steps.versions.outputs.ext_version }}
+          PINNED_SERVER_VERSION: ${{ steps.versions.outputs.pinned_server_version }}
+        run: |
+          set -eu
+          cd editors/vscode
+          npm run package:targets -- --release --server-version "$PINNED_SERVER_VERSION" --out-dir artifacts
+          npm run package:verify -- --server-version "$PINNED_SERVER_VERSION" --out-dir artifacts
+      - name: Create GitHub release with VSIX assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXT_VERSION: ${{ steps.versions.outputs.ext_version }}
+          PINNED_SERVER_VERSION: ${{ steps.versions.outputs.pinned_server_version }}
+        shell: bash
+        run: |
+          set -eu
+          cd editors/vscode
+          (cd artifacts && sha256sum picolsp-*.vsix > checksums.txt)
+          cat > release-notes.md <<NOTES
+          **PicoLSP VS Code extension ${EXT_VERSION}** — targeted PICO-8 version: **0.2.7**.
+
+          Bundled PicoLSP server: **${PINNED_SERVER_VERSION}**. Budget protocol version: **1**.
+
+          ## Assets
+
+          - \`picolsp-${EXT_VERSION}-<target>.vsix\` for win32-x64, win32-arm64, linux-x64, linux-arm64, darwin-x64, darwin-arm64
+          - \`checksums.txt\` (SHA-256 checksums for the VSIX assets)
+
+          ## Installation and verification
+
+          Install the VSIX matching your OS/architecture, or set \`picolsp.binaryPath\` to a compatible server binary. Verify assets with \`sha256sum -c checksums.txt\`. See \`editors/vscode/README.md\` for settings, commands, logs, and fallback behavior; see \`docs/RELEASING.md\` for release/verification policy.
+
+          Marketplace/Open VSX publishing is not configured; VSIXs are attached to this GitHub Release for manual installation. Support is hobby/best-effort for the current release and latest stable PICO-8 version only.
+          NOTES
+          prerelease_args=""
+          if printf '%s' "$EXT_VERSION" | grep -q '-'; then prerelease_args="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" artifacts/picolsp-*.vsix artifacts/checksums.txt \
+            --title "PICO-8 VS Code extension v${EXT_VERSION}" \
+            --notes-file release-notes.md \
+            $prerelease_args
+
+  nvim:
+    if: startsWith(github.ref_name, 'nvim/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Validate tag and resolve pinned versions
+        id: versions
+        shell: bash
+        run: |
+          set -eu
+          nvim_version="${GITHUB_REF_NAME#nvim/v}"
+          plugin_version="$(sed -n 's/^M.PLUGIN_VERSION = "\(.*\)"$/\1/p' editors/neovim/lua/picolsp/config.lua)"
+          pinned="$(sed -n 's/^M.PINNED_SERVER_VERSION = "\(.*\)"$/\1/p' editors/neovim/lua/picolsp/config.lua)"
+          if [ "$nvim_version" != "$plugin_version" ]; then
+            echo "tag version $nvim_version does not match PLUGIN_VERSION $plugin_version" >&2
+            exit 1
+          fi
+          if [ -z "$pinned" ]; then
+            echo "could not read PINNED_SERVER_VERSION" >&2
+            exit 1
+          fi
+          echo "nvim_version=${nvim_version}" >> "$GITHUB_OUTPUT"
+          echo "pinned_server_version=${pinned}" >> "$GITHUB_OUTPUT"
+      - name: Test Neovim plugin
+        run: |
+          cd editors/neovim
+          nvim --headless -u tests/minimal_init.lua
+      - name: Create GitHub release with plugin notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NVIM_VERSION: ${{ steps.versions.outputs.nvim_version }}
+          PINNED_SERVER_VERSION: ${{ steps.versions.outputs.pinned_server_version }}
+        shell: bash
+        run: |
+          set -eu
+          cat > release-notes.md <<NOTES
+          **PicoLSP Neovim plugin ${NVIM_VERSION}** — targeted PICO-8 version: **0.2.7**.
+
+          Pinned server version: **${PINNED_SERVER_VERSION}**. Budget protocol version: **1**.
+
+          ## Installation
+
+          Use this plugin from tag \`nvim/v${NVIM_VERSION}\` with Neovim 0.11+ and call \`require('picolsp').setup({})\`. The plugin can use a server on \`PATH\`, a cached verified download (\`auto_download = true\` / \`:PicoLSPUpdate\`), or an explicit \`cmd\` path. See \`editors/neovim/README.md\` for options, commands, statusline snippets, and verification details.
+
+          ## Verification
+
+          Run \`cd editors/neovim && nvim --headless -u tests/minimal_init.lua\` from the checked-out tag; release checksum verification for downloaded server binaries uses the server release \`checksums.txt\`. See \`docs/RELEASING.md\`.
+
+          Support is hobby/best-effort for the current plugin/server release and latest stable PICO-8 version only.
+          NOTES
+          prerelease_args=""
+          if printf '%s' "$NVIM_VERSION" | grep -q '-'; then prerelease_args="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" \
+            --title "PICO-8 Neovim plugin v${NVIM_VERSION}" \
+            --notes-file release-notes.md \
+            $prerelease_args
