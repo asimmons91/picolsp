@@ -157,9 +157,10 @@ is required for the current release process.
   - `lint`: `mise run lint` (`.golangci.yml` minimal linters `govet`,
     `staticcheck`, `ineffassign`, `unused`, `errcheck` with documented
     exclusions, plus `actionlint` on workflows).
-  - `test` matrix: `ubuntu-latest` runs `mise run race`; `macos-15-intel`
-    (amd64, per ROADMAP) and `windows-latest` run `mise run test`; all run
-    build + CLI/`version --json` smoke + cart check.
+  - `test`: `ubuntu-latest` runs `mise run race` and build + CLI/
+    `version --json` smoke + cart check. macOS and Windows test jobs are
+    intentionally omitted to keep CI simple; `cross-build` still verifies all
+    six release targets compile.
   - `cross-build`: `mise run cross` (`CGO_ENABLED=0` all six targets).
   - `plugins`: Neovim headless tests; VS Code `npm ci`, unit tests/build,
     extension-host smoke under Xvfb, and one-target VSIX packaging/verification
@@ -181,9 +182,9 @@ is required for the current release process.
 - `.github/dependabot.yml`: weekly updates for Go modules, GitHub Actions, and
   `editors/vscode` npm dependencies; no auto-merge.
 - Required status checks once branch protection is enabled: `fmt-vet`,
-  `lint`, `test` (all matrix entries), `cross-build`, `plugins`, and the
-  benchmark gate. A maintainer may waive a benchmark gate with the
-  `benchmark-regression-ok` PR label plus justification.
+  `lint`, `test`, `cross-build`, `plugins`, and the benchmark gate. A
+  maintainer may waive a benchmark gate with the `benchmark-regression-ok` PR
+  label plus justification.
 
 ### 4.2 Lint policy
 
@@ -246,8 +247,8 @@ On a new stable release:
    (refresh `INFO` captures/provenance for the new PICO-8 version); bump
    `internal/version.PICO8Version` (and `SUPPORTED_PICO8` alias), catalog
    manifest `pico8Version`, and spec target-version headers.
-5. Run full tests (including cross-platform checks), catalog/type suites,
-   fresh oracle/parser corpora, fuzzing smoke, and benchmarks.
+5. Run full tests, cross-build, catalog/type suites, fresh oracle/parser
+   corpora, fuzzing smoke, and benchmarks.
 6. Release a new server version (patch/minor depending on impact) with release
    notes naming the new supported PICO-8 version; update plugin
    `MIN_SERVER_VERSION`/pinned versions if needed. Even releases with no
