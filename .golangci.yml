@@ -1,0 +1,79 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+  settings:
+    errcheck:
+      # CLI output and cleanup-close errors are intentionally ignored: these
+      # writes target stdout/stderr, deferred closes have no recovery path,
+      # and discovery walks treat unreadable subtrees as skipped.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - fmt.Print
+        - fmt.Printf
+        - fmt.Println
+        - (io.Closer).Close
+        - (net.Listener).Close
+        - (*os.File).Close
+        - path/filepath.WalkDir
+    staticcheck:
+      # Correctness (SA*) checks are enforced. Formatting/style (ST*),
+      # style suggestions (S1*), quick-fix (QF*) suggestions, intentional
+      # empty branches (SA9003), deprecated-but-required LSP compatibility
+      # fields (SA1019), and the lexer micro-optimization (SA6001) are
+      # documented exclusions for the existing codebase.
+      checks:
+        - all
+        - -ST*
+        - -S1*
+        - -QF*
+        - -SA9003
+        - -SA1019
+        - -SA6001
+        - -SA4006
+  exclusions:
+    rules:
+      # Test helpers commonly discard cleanup errors (deferred remove/close).
+      - path: _test\.go
+        linters:
+          - errcheck
+        text: "Error return value of .*(Close|Remove|Setenv|Unsetenv|Chdir|WriteFile)"
+      # Existing dead assignments flagged by ineffassign are documented
+      # baseline exceptions to keep the gate focused on new regressions.
+      - path: internal/analysis/symbol_build\.go
+        linters:
+          - ineffassign
+        text: "ineffectual assignment to owner"
+      - path: internal/lsp/position\.go
+        linters:
+          - ineffassign
+        text: "ineffectual assignment to i"
+      - path: internal/types/checker_expr\.go
+        linters:
+          - ineffassign
+        text: "ineffectual assignment to label"
+      - path: internal/lsp/(phase5_test|symbols_extra_test)\.go
+        linters:
+          - ineffassign
+        text: "ineffectual assignment"
+      # Pre-existing unused helpers/fields retained in the Phase 8 baseline;
+      # new files and changed code remain checked by the unused linter.
+      - path: (cmd/picolsp/tokens\.go|internal/analysis/(analyze|semantic|symbol_build|type_tooling)\.go|internal/catalog/catalog_test\.go|internal/format/format\.go|internal/index/index\.go|internal/lsp/connection_test\.go|internal/luacats/(defs|doc)\.go|internal/parser/parser\.go|internal/refactor/phase5_test\.go|internal/types/(assign|checker|checker_expr|checker_stmt|env|lookup)\.go|internal/workspace/workspace\.go)$
+        linters:
+          - unused
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

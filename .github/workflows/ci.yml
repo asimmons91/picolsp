@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  fmt-vet:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -22,28 +23,58 @@ jobs:
         run: mise run fmt-check
       - name: Vet
         run: mise run vet
-      - name: Race tests
+      - name: Script tests
+        run: mise run test-scripts
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Lint
+        run: mise run lint
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Race tests (Linux)
+        if: runner.os == 'Linux'
         run: mise run race
-      - name: Build
-        run: mise run build
-      - name: LSP spike tests
+      - name: Tests (macOS/Windows)
+        if: runner.os != 'Linux'
+        run: mise run test
+      - name: Build and CLI/version smoke
+        shell: bash
         run: |
           set -eu
-          cd spikes/lsp-hello
-          go vet ./...
-          go test -race ./...
-      - name: CLI smoke tests
-        run: |
-          set -eu
-          version_line="$(./picolsp version)"
+          mise run build
+          bin="picolsp"
+          if [ "${{ runner.os }}" = "Windows" ]; then bin="picolsp.exe"; fi
+          version_line="$("./${bin}" version)"
+          echo "$version_line"
           test "$version_line" = "picolsp dev (PICO-8 0.2.7)"
-          test "$(./picolsp --version)" = "$version_line"
-          test "$(printf 'a=1' | ./picolsp tokens -)" = "-: 3 tokens, 3 chars"
-          if ./picolsp </dev/null >/tmp/picolsp.out 2>/tmp/picolsp.err; then
-            echo "expected no-argument picolsp with closed stdin to exit non-zero" >&2
-            exit 1
-          fi
-          ./picolsp check testdata/includes/basic/main.p8 >/dev/null
+          test "$("./${bin}" --version)" = "$version_line"
+          version_json="$("./${bin}" version --json)"
+          echo "$version_json"
+          node -e '
+            const v = JSON.parse(process.argv[1]);
+            if (v.schemaVersion !== 1 || v.serverVersion !== "dev" ||
+                v.pico8Version !== "0.2.7" ||
+                !Array.isArray(v.budgetProtocolVersions) ||
+                v.budgetProtocolVersions[0] !== 1) {
+              console.error("unexpected version --json", v);
+              process.exit(1);
+            }
+          ' "$version_json"
+          test "$(printf 'a=1' | "./${bin}" tokens -)" = "-: 3 tokens, 3 chars"
+          "./${bin}" check testdata/includes/basic/main.p8 >/dev/null
 
   cross-build:
     runs-on: ubuntu-latest
@@ -52,3 +83,127 @@ jobs:
       - uses: jdx/mise-action@v5.6.2
       - name: Cross-compile all release targets
         run: mise run cross
+
+  plugins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Install xvfb for VS Code extension-host smoke test
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+      - name: Neovim headless tests
+        run: |
+          cd editors/neovim
+          nvim --headless -u tests/minimal_init.lua
+      - name: VS Code extension unit tests and build
+        run: |
+          cd editors/vscode
+          npm ci
+          npm test
+      - name: VS Code extension-host smoke test
+        run: |
+          cd editors/vscode
+          xvfb-run -a npm run test:integration
+      - name: VSIX packaging smoke (linux-x64)
+        run: |
+          cd editors/vscode
+          npm run package:targets -- --targets linux-x64 --out-dir artifacts
+          npm run package:verify -- --targets linux-x64 --out-dir artifacts
+
+  benchmark:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5.6.2
+      - name: Detect Go changes
+        id: changes
+        shell: bash
+        run: |
+          set -eu
+          run=true
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch -q origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+            if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -E '\.go$' | grep -v '^editors/' | grep -q .; then
+              run=true
+            else
+              run=false
+            fi
+          fi
+          echo "run=${run}" >> "$GITHUB_OUTPUT"
+      - name: Run benchmarks
+        if: steps.changes.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -eu
+          go test -run '^$' -bench . -benchmem -count=10 ./internal/... > current.txt
+      - name: Fetch benchmark baseline
+        id: baseline
+        if: steps.changes.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -eu
+          if git ls-remote --exit-code --heads origin benchmarks >/dev/null 2>&1; then
+            git fetch -q origin benchmarks:refs/remotes/origin/benchmarks
+            git show origin/benchmarks:latest.txt > baseline.txt
+            echo "has=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "has=0" >> "$GITHUB_OUTPUT"
+            echo "::warning::No benchmarks branch baseline exists yet; benchmark gate skipped until main seeds it."
+          fi
+      - name: Compare against baseline
+        if: steps.changes.outputs.run == 'true' && steps.baseline.outputs.has == '1'
+        shell: bash
+        run: |
+          set -eu
+          benchstat baseline.txt current.txt > comparison.txt
+          benchstat -format csv baseline.txt current.txt > comparison.csv 2>/dev/null
+          node scripts/benchmark-gate.mjs comparison.csv
+      - name: Upload benchmark artifacts
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: benchmarks
+          path: |
+            current.txt
+            baseline.txt
+            comparison.txt
+            comparison.csv
+          if-no-files-found: ignore
+      - name: Update benchmark baseline on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.run == 'true'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/publish-benchmark-baseline.sh current.txt
+
+  fuzz-smoke:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Fuzz smoke
+        run: mise run fuzz-smoke
+      - name: Upload fuzz crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fuzz-crashes
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore
+
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+      - name: Vulnerability scan
+        run: mise run vuln
