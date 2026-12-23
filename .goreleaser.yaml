@@ -117,8 +117,6 @@ release:
 
     ```
     {{ .Checksums }}```
-  extra_files:
-    - glob: dist/checksums.txt.sigstore.json
 
 changelog:
   use: git
