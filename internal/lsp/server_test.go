@@ -41,14 +41,16 @@ type testClient struct {
 
 func newTestClient() *testClient {
 	return &testClient{
-		diagCh:     make(chan *protocol.PublishDiagnosticsParams, 32),
-		msgCh:      make(chan *protocol.ShowMessageParams, 16),
-		refreshCh:  make(chan struct{}, 16),
-		regCh:      make(chan *protocol.RegistrationParams, 8),
-		unregCh:    make(chan *protocol.UnregistrationParams, 8),
-		configReqs: make(chan *protocol.ConfigurationParams, 16),
+		// Client handlers run inline in wire order, so keep enough buffer that
+		// notification bursts cannot block the client read loop.
+		diagCh:     make(chan *protocol.PublishDiagnosticsParams, 4096),
+		msgCh:      make(chan *protocol.ShowMessageParams, 256),
+		refreshCh:  make(chan struct{}, 256),
+		regCh:      make(chan *protocol.RegistrationParams, 64),
+		unregCh:    make(chan *protocol.UnregistrationParams, 64),
+		configReqs: make(chan *protocol.ConfigurationParams, 256),
 		progressCh: make(chan *protocol.ProgressParams, 4096),
-		createdCh:  make(chan *protocol.WorkDoneProgressCreateParams, 16),
+		createdCh:  make(chan *protocol.WorkDoneProgressCreateParams, 256),
 		budgetCh:   make(chan json.RawMessage, 256),
 		seenURIs:   make(map[string]bool),
 	}
