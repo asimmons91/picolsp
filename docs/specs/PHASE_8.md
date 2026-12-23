@@ -158,11 +158,12 @@ schedule):
 - **`.github/workflows/ci.yml`** (pull_request, push main; minimal
   permissions; concurrency cancel-in-progress):
   - `fmt-vet`: `gofmt -l` check, `go vet ./...`.
-  - `test` (matrix ubuntu-latest full; macos-15-intel + windows-latest amd64):
-    ubuntu runs `go test -race ./...`, other OS run `go test ./...`;
-    includes catalog/schema/config/CLI/LSP integration tests per platform
-    where supported; schema validation (`docs/schemas/picolsp.schema.json`
-    parity tests), `picolsp version --json` smoke.
+  - `test` (`ubuntu-latest` only): runs `go test -race ./...` and
+    build/CLI/`version --json` smoke; includes catalog/schema/config/CLI/LSP
+    integration tests, schema validation (`docs/schemas/picolsp.schema.json`
+    parity tests), and cart check. macOS and Windows test jobs were dropped
+    by maintainer decision to keep CI simple; `cross-build` still compiles all
+    six release targets.
   - `lint`: `golangci-lint` with checked-in `.golangci.yml` minimal linters
     (`govet`, `staticcheck`, `ineffassign`, `unused`, `errcheck` with
     documented exclusions), version pinned via `mise.toml`/action; blocking
@@ -189,8 +190,8 @@ schedule):
     `.github/dependabot.yml` for Go modules/GitHub Actions/plugin deps
     (weekly schedule; no auto-merge).
   - Required status checks (branch protection, documented in
-    `CONTRIBUTING.md`/`docs/RELEASING.md`): `fmt-vet`, `lint`, `test`
-    (all matrix entries), `cross-build`, `plugins`.
+    `CONTRIBUTING.md`/`docs/RELEASING.md`): `fmt-vet`, `lint`, `test`,
+    `cross-build`, `plugins`.
 - **`.github/workflows/schedule.yml`** (scheduled/daily or weekly):
   fuzz-smoke run, `govulncheck`, benchmark baseline refresh optional; no PR
   blocking.
@@ -255,8 +256,8 @@ schedule):
   4. update catalog definitions/manifest/coverage checklist and oracle
      fixtures (refresh `INFO` captures and provenance for new PICO-8 version);
      bump `internal/version.PICO8Version` and spec target-version headers;
-  5. run full tests (incl. cross-platform), catalog/type suites, fresh
-     oracle/parser corpora, benchmarks;
+  5. run full tests, cross-build, catalog/type suites, fresh oracle/parser
+     corpora, benchmarks;
   6. release a new server version (patch/minor depending on impact) with
      release notes naming the new supported PICO-8 version; update plugin
      `MIN_SERVER_VERSION`/pinned versions if needed. Even when nothing in
@@ -381,8 +382,8 @@ Phase 8 is complete when:
   `scripts/release-dry-run.sh` runs config check, snapshot build, verification,
   cosign local-key smoke, clean unpack, and a fresh local `go install`.
 - **CI/quality:** `.github/workflows/ci.yml` has `fmt-vet` (plus LSP spike
-  vet/race tests), `lint`, `test` matrix (ubuntu race, macOS Intel/Windows
-  amd64 `go test`), `cross-build`, `plugins`
+  vet/race tests), `lint`, `test` (ubuntu-latest race tests + build/CLI
+  smoke), `cross-build`, `plugins`
   (Neovim headless; VS Code unit/build, Xvfb extension-host smoke, one-target
   VSIX packaging/verification), `benchmark` (Go-change filter, benchstat
   comparison via `scripts/benchmark-gate.mjs`, artifact upload, main baseline
@@ -415,7 +416,9 @@ Phase 8 is complete when:
   by CI on `main` with missing baseline warning/skip on PRs; local validation
   tools pinned in `mise.toml` (`goreleaser 2.20.7`, `golangci-lint 2.16.0`,
   `cosign 3.1.7`, `syft 1.58.0`, `actionlint 1.7.12`, `govulncheck v1.11.0`,
-  `benchstat` pseudo-version, `neovim 0.13.0`).
+  `benchstat` pseudo-version, `neovim 0.13.0`); CI test execution is
+  Linux-only (macOS/Windows test runners dropped to keep CI simple, while
+  `cross-build` still compiles all six release targets).
 - **Docs/community:** added `CHANGELOG.md`, `docs/RELEASING.md` (versioning,
   artifacts/verification, release checklist, CI gates, benchmark/fuzz policy,
   PICO-8 update checklist + 0.2.7 dry-run record, clean-env verification and

@@ -60,8 +60,9 @@ npm run package:verify -- --targets linux-x64 --out-dir artifacts
   and update specs/docs when contracts change.
 - No CLA or DCO sign-off is required.
 - Required CI checks (once branch protection is enabled): `fmt-vet`, `lint`,
-  `test` (all matrix entries), `cross-build`, `plugins`, and the benchmark
-  gate. Pull requests may be waived by a maintainer with justification.
+  `test`, `cross-build`, `plugins`, and the benchmark gate. Tests run on Linux
+  and cross-build verifies all six release targets compile. Pull requests may
+  be waived by a maintainer with justification.
 - CI never auto-commits fixes; fix findings in the branch.
 - After opening a PR, the maintainer reviews it with the repository's
   `code-review` workflow (up to five rounds) before merge readiness.

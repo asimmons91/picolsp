@@ -41,35 +41,21 @@ jobs:
         run: mise run lint
 
   test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS and Windows run on amd64 per ROADMAP; Intel avoids the
-        # constrained hosted arm64 pool for macos-latest.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: jdx/mise-action@v5.6.2
-      - name: Race tests (Linux)
-        if: runner.os == 'Linux'
+      - name: Race tests
         run: mise run race
-      - name: Tests (macOS/Windows)
-        if: runner.os != 'Linux'
-        run: mise run test
       - name: Build and CLI/version smoke
-        shell: bash
         run: |
           set -eu
           mise run build
-          bin="picolsp"
-          if [ "${{ runner.os }}" = "Windows" ]; then bin="picolsp.exe"; fi
-          version_line="$("./${bin}" version)"
+          version_line="$(./picolsp version)"
           echo "$version_line"
           test "$version_line" = "picolsp dev (PICO-8 0.2.7)"
-          test "$("./${bin}" --version)" = "$version_line"
-          version_json="$("./${bin}" version --json)"
+          test "$(./picolsp --version)" = "$version_line"
+          version_json="$(./picolsp version --json)"
           echo "$version_json"
           node -e '
             const v = JSON.parse(process.argv[1]);
@@ -81,12 +67,12 @@ jobs:
               process.exit(1);
             }
           ' "$version_json"
-          test "$(printf 'a=1' | "./${bin}" tokens -)" = "-: 3 tokens, 3 chars"
-          if "./${bin}" </dev/null >/dev/null 2>&1; then
+          test "$(printf 'a=1' | ./picolsp tokens -)" = "-: 3 tokens, 3 chars"
+          if ./picolsp </dev/null >/dev/null 2>&1; then
             echo "expected no-argument picolsp with closed stdin to exit non-zero" >&2
             exit 1
           fi
-          "./${bin}" check testdata/includes/basic/main.p8 >/dev/null
+          ./picolsp check testdata/includes/basic/main.p8 >/dev/null
 
   cross-build:
     runs-on: ubuntu-latest

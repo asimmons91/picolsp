@@ -1346,9 +1346,10 @@ sustainable as a hobby project across Pico-8 and editor changes.
 - **CI platform, OS/arch matrix, benchmarks, and gates:** GitHub Actions as the
   single CI platform. Full tests (unit/integration/catalog/type/schema
   validation/plugin headless and unit-smoke tests, `-race`, `go vet`, `gofmt`
-  check) run on Linux with the pinned Go toolchain from `mise.toml`; macOS and
-  Windows jobs run the full suite on amd64 to catch path/CRLF/watcher issues;
-  cross-compile verification builds all six release targets (`CGO_ENABLED=0`);
+  check) run on Linux with the pinned Go toolchain from `mise.toml`;
+  macOS/Windows runner jobs are intentionally omitted to keep CI simple
+  (maintainer decision); cross-compile verification builds all six release
+  targets (`CGO_ENABLED=0`);
   optionally test the previous Go minor; no nightly/tip requirement. Fuzz
   smoke runs (short budget per target) on schedule/main rather than blocking
   every PR; longer local fuzz runs encouraged. `govulncheck` on
