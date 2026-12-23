@@ -252,7 +252,7 @@
     "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "^3.6.0",
     "esbuild": "^0.25.0",
-    "typescript": "^5.9.0",
+    "typescript": "^7.1.2",
     "vitest": "^3.2.0",
     "vscode-languageclient": "^12.0.0"
   }
