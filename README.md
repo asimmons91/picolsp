@@ -58,7 +58,7 @@ go install github.com/asimmons91/picolsp/cmd/picolsp@v<X.Y.Z>
   downloads (`auto_download = true`, `:PicoLSPUpdate`). See
   [`editors/neovim/README.md`](editors/neovim/README.md) for options,
   commands, logs, statusline snippets, and tests.
-- **VS Code 1.91+:** download the platform-specific VSIX
+- **VS Code 1.150+:** download the platform-specific VSIX
   (`picolsp-<version>-<target>.vsix`) attached to the
   `vscode/v<X.Y.Z>` release and install it with VS Code, or build/package
   locally from `editors/vscode/`. The VSIX bundles the matching static server
