@@ -69,11 +69,14 @@ export function parseBenchstatCSV(text) {
   return rows;
 }
 
-export function evaluateGate(rows) {
+export function evaluateGate(rows, { skipSecOp = false } = {}) {
   const findings = [];
   for (const row of rows) {
     const threshold = THRESHOLDS[row.metric];
     if (!threshold || row.deltaPercent <= 0) {
+      continue;
+    }
+    if (skipSecOp && row.metric === "sec/op") {
       continue;
     }
     const label = `${row.pkg ? `${row.pkg} ` : ""}${row.name} ${row.metric} ${row.deltaText} (p=${row.p})`;
@@ -119,14 +122,17 @@ export function evaluateGate(rows) {
 
 function parseArgs(argv) {
   const inputs = [];
+  let skipSecOp = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--baseline" || arg === "--current") {
       inputs.push(argv[++i]);
     } else if (arg === "--input") {
       inputs.push(argv[++i]);
+    } else if (arg === "--skip-sec-op") {
+      skipSecOp = true;
     } else if (arg === "--help" || arg === "-h") {
-      console.log("usage: benchmark-gate.mjs <benchstat-csv-file> [...]");
+      console.log("usage: benchmark-gate.mjs [--skip-sec-op] <benchstat-csv-file> [...]");
       process.exit(0);
     } else if (!arg.startsWith("-")) {
       inputs.push(arg);
@@ -137,7 +143,7 @@ function parseArgs(argv) {
   if (inputs.length === 0) {
     throw new Error("at least one benchstat CSV input file is required");
   }
-  return inputs;
+  return { inputs, skipSecOp };
 }
 
 function readMaybeFile(value) {
@@ -151,7 +157,7 @@ function readMaybeFile(value) {
 }
 
 export function runCli(argv = process.argv.slice(2)) {
-  const inputs = parseArgs(argv);
+  const { inputs, skipSecOp } = parseArgs(argv);
   const rows = [];
   for (const input of inputs) {
     rows.push(...parseBenchstatCSV(readMaybeFile(input)));
@@ -159,7 +165,7 @@ export function runCli(argv = process.argv.slice(2)) {
   if (rows.length === 0) {
     throw new Error("no benchmark measurements found in benchstat CSV input");
   }
-  const findings = evaluateGate(rows);
+  const findings = evaluateGate(rows, { skipSecOp });
   const githubActions = process.env.GITHUB_ACTIONS === "true";
   for (const finding of findings) {
     if (finding.severity === "failure") {

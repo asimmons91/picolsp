@@ -163,12 +163,21 @@ jobs:
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           set -eu
-          benchstat baseline.txt current.txt > comparison.txt
-          benchstat -format csv baseline.txt current.txt > comparison.csv 2>/dev/null
+          # GitHub-hosted runners can use different CPU models between runs;
+          # ignore the cpu config key so baseline/current still pair.
+          baseline_cpu="$(sed -n 's/^cpu: *//p' baseline.txt | head -n 1 | sed 's/[[:space:]]*$//')"
+          current_cpu="$(sed -n 's/^cpu: *//p' current.txt | head -n 1 | sed 's/[[:space:]]*$//')"
+          gate_args=()
+          if [ -n "$baseline_cpu" ] && [ -n "$current_cpu" ] && [ "$baseline_cpu" != "$current_cpu" ]; then
+            echo "::warning::Benchmark runner CPU differs from baseline ('$baseline_cpu' vs '$current_cpu'); skipping sec/op timing gate and enforcing allocation gates only."
+            gate_args+=(--skip-sec-op)
+          fi
+          benchstat -ignore cpu baseline.txt current.txt > comparison.txt
+          benchstat -ignore cpu -format csv baseline.txt current.txt > comparison.csv 2>/dev/null
           if printf ',%s,' "$PR_LABELS" | grep -q ',benchmark-regression-ok,'; then
             echo "::warning::benchmark-regression-ok label present; benchmark gate waived by maintainer"
           else
-            node scripts/benchmark-gate.mjs comparison.csv
+            node scripts/benchmark-gate.mjs "${gate_args[@]}" comparison.csv
           fi
       - name: Upload benchmark artifacts
         if: always() && steps.changes.outputs.run == 'true'

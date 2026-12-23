@@ -212,7 +212,10 @@ code remain checked; CI never auto-commits fixes.
   (p ≤ 0.05) `sec/op` regression > 25%; 15–25% `sec/op` regressions are
   warnings; fail on significant `B/op` or `allocs/op` regression > 30%.
   Missing baseline warns/skips until seeded; non-significant large regressions
-  are reported as warnings for manual review. PR artifacts contain
+  are reported as warnings for manual review. `benchstat -ignore cpu` is used
+  so baseline/current pair across GitHub runner CPU models; when the runner
+  `cpu:` differs from the baseline, `sec/op` timing checks are skipped with a
+  warning while `B/op`/`allocs/op` gates remain enforced. PR artifacts contain
   current/baseline/comparison files.
 
 ### 4.4 Fuzz targets
