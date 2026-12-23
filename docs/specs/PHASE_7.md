@@ -147,6 +147,11 @@ plugin.
 - `.p8` documents always use language ID/filetype **`pico8`**.
 - Standalone PICO-8 `.lua` opt-in uses **`pico8-lua`** as explicit language
   ID/filetype (or server-side `files.standaloneLuaGlobs` matching).
+- Neovim's default `lua_attachment = "auto"` detects `.lua` files inside a
+  `.p8` workspace (a `.p8` cart in the same directory or an ancestor) as
+  `pico8-lua`, so PicoLSP attaches and `lua_ls` does not in PICO-8 projects;
+  `.lua` outside a `.p8` workspace remains `lua` for `lua_ls`. Included `.lua`
+  files opened as `pico8-lua` remain parent-cart-only.
 - Plain `lua` documents:
   - included by a discovered cart → analyzed in parent cart context
     (diagnostics on the `.lua` document; budget via parent carts' snapshots);
@@ -160,7 +165,8 @@ plugin.
     Pico-8 project (see plugin options below); unrelated `.lua` files remain
     untouched for other Lua tooling. No content sniffing in server or plugins.
 - Opt-in mechanisms:
-  - Neovim: filetype `pico8-lua` (set via filetype rules or
+  - Neovim: automatic workspace `.lua` detection under `lua_attachment =
+    "auto"`, filetype `pico8-lua` (via `ftdetect`/filetype rules or
     `:PicoLSPEnableLua`), `files.standaloneLuaGlobs` config;
   - VS Code: language mode `pico8-lua` via `files.associations` or
     `Pico-8: Enable for this Lua File` command, `files.standaloneLuaGlobs`.
@@ -172,10 +178,13 @@ plugin.
 - Minimum **Neovim 0.11+**; uses built-in `vim.lsp.config()`/`vim.lsp.enable()`
   and `vim.system`; no dependency on `nvim-lspconfig`, Mason, or statusline
   plugins.
-- Layout: `README.md`, `plugin/picolsp.lua` (optional lazy command wiring),
-  `lua/picolsp/init.lua`, `config.lua`, `binary.lua`, `download.lua`,
-  `statusline.lua`, `commands.lua`, `health.lua` (optional `:checkhealth`),
-  `tests/minimal_init.lua` and headless test specs.
+- Layout: `README.md`, `plugin/picolsp.lua` (load guard), `ftdetect/picolsp.lua`
+  (bootstrap-safe `.p8`/workspace `.lua` detection), `lua/picolsp/init.lua`,
+  `config.lua`, `binary.lua`, `download.lua`, `filetype.lua`, `statusline.lua`,
+  `commands.lua`, `health.lua` (`:checkhealth`), `tests/minimal_init.lua` and
+  headless test specs. README includes a LazyVim/lazy.nvim recipe (local
+  `editors/neovim` `dir` spec, lualine, LuaLS coexistence); a future standalone
+  plugin repository is not part of this phase.
 
 ### 4.2 Setup and options
 
@@ -187,13 +196,16 @@ plugin.
 | `settings` | `{}` | Table returned for server `picolsp` configuration section (merged by server precedence) |
 | `auto_download` | `false` | Opt-in verified download of pinned/configured server release when no binary is found |
 | `server_version` | pinned constant | Release version used for auto-download/update (defaults to plugin's `PINNED_SERVER_VERSION`) |
-| `lua_attachment` | `"auto"` | `"auto"`: attach to `lua` buffers whose project root has `.p8`/`.picolsp.json`; `"always"`: attach to all `lua` buffers (server remains inert for unrelated); `"never"`: only `pico8`/`pico8-lua` |
+| `lua_attachment` | `"auto"` | `"auto"`: detect `.lua` in a `.p8` workspace as `pico8-lua` and fallback-attach plain `lua` buffers whose project root has `.p8`/`.picolsp.json`; `"always"`: keep plain `lua` and attach all `lua` buffers (server remains inert for unrelated); `"never"`: keep plain `lua` and disable automatic `.lua` detection/attachment; only `pico8`/`pico8-lua` |
 | `statusline` | `{ enabled = true, format = nil }` | Enables exported statusline function; optional `format(snapshot, state)` override |
 | `server_log_level` | `"warn"` | Passed as `--log-level` to server |
 | `log_file` | `nil` | Override server log path (default cache path) |
 
-- `setup` registers: filetype `p8`/`.p8` → `pico8` (via `vim.filetype.add`);
-  optional treesitter/syntax alias for `pico8`/`pico8-lua` to Lua highlighting;
+- `setup` registers: filetype rules (also in `ftdetect/picolsp.lua`):
+  `.p8` → `pico8`, `.lua` → `pico8-lua` inside a `.p8` workspace when
+  `lua_attachment = "auto"` and `lua` otherwise; upgrades already-loaded `.p8`
+  buffers and (under `"auto"`) workspace `.lua` buffers; optional
+  treesitter/syntax alias for `pico8`/`pico8-lua` to Lua highlighting;
   `vim.lsp.config('picolsp', ...)` with command wrapping binary resolution,
   `root_dir` discovery (nearest ancestor containing `.picolsp.json` or any
   `.p8` file; `pico8-lua` falls back to file's directory; otherwise `nil`),
@@ -203,8 +215,11 @@ plugin.
   below.
 - `:PicoLSPEnableLua` sets the current buffer's filetype to `pico8-lua` and
   attaches/ensures the client.
-- No default keybindings; README documents suggested mappings and
-  statusline/winbar snippets (default statusline, lualine, heirline).
+- `:checkhealth picolsp` reports setup, `.p8` filetype registration, `.lua`
+  detection policy, LSP config/enabled state, binary/server version, active
+  clients, log path, and stored snapshot count.
+- No default keybindings; README documents suggested mappings, statusline
+  snippets (default statusline, lualine, heirline), and the LazyVim recipe.
 
 ### 4.3 Binary discovery, download, update, security
 
@@ -472,8 +487,9 @@ from the snapshot `contributors` only (no extra server call beyond pull).
   server binary for downloader/unit tests (checksum verification success/
   failure/partial download, archive extraction mapping, PATH/cmd/cache
   resolution with mocked `vim.system`/downloader) and a real built server for
-  integration (filetype detection, stdio start, settings response, statusline
-  formatting/selection, commands, version mismatch); `:checkhealth` optional.
+  integration (filetype/ftdetect detection including `pico8-lua` versus `lua`,
+  stdio start, settings response, statusline formatting/selection, commands,
+  version mismatch); headless tests also cover `:checkhealth` messages.
 - **VS Code tests:** unit tests for settings mapping, snapshot storage/
   active-context selection, compact/breakdown formatting, version checks;
   extension-host integration smoke test launching the real server via
@@ -534,8 +550,15 @@ from the snapshot `contributors` only (no extra server call beyond pull).
     `curl` + `tar`/`unzip`, `vim.fn.sha256`, atomic cache swaps, and cleans
     old versions after success; server logs append to the cache log with a
     timestamped header and POSIX stderr redirection; commands registered by
-    `setup()`; optional `:checkhealth picolsp`. Headless tests use
-    `nvim --headless -u tests/minimal_init.lua -l tests/run.lua` (19 passing
+    `setup()`; expanded `:checkhealth picolsp` reports filetype/LSP config
+    state. LazyVim/lazy.nvim support lives in `ftdetect/picolsp.lua`,
+    `lua/picolsp/filetype.lua`, and README docs; because the plugin remains in
+    the monorepo `editors/neovim/` subdirectory, the recipe uses a local `dir`
+    spec rather than URL installs. Under default `lua_attachment = "auto"`,
+    `.lua` under a `.p8` workspace is detected as `pico8-lua` (LuaLS stays out)
+    and other `.lua` remains `lua`; `"never"`/`"always"` keep plain `lua`.
+    Headless tests use
+    `nvim --headless -u tests/minimal_init.lua -l tests/run.lua` (25 passing
     with Neovim 0.13.0).
   - VS Code: extension settings flatten `picolsp.*` keys and map onto the
     server section via a custom `workspace/configuration` middleware that

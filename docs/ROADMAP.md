@@ -1186,7 +1186,10 @@ implemented and both plugins kept thin.
   no built-in statusline replacement (docs include lualine/heirline/default
   examples). Commands: `:PicoLSPRestart`, `:PicoLSPLog` (cache-dir log file),
   `:PicoLSPBudget` (breakdown floating window/scratch buffer),
-  `:PicoLSPUpdate`; server stderr logged under `stdpath('cache')`.
+  `:PicoLSPUpdate`; server stderr logged under `stdpath('cache')`. Default
+  `lua_attachment = "auto"` detects `.lua` files inside a `.p8` workspace as
+  `pico8-lua` (other `.lua` stays `lua` for `lua_ls`), and `ftdetect` plus
+  README docs support LazyVim/lazy.nvim without changing that override model.
 - **VS Code extension specifics:** TypeScript extension using
   `vscode-languageclient` with a recent stable engine baseline (e.g. ≥1.90 at
   implementation time; exact `engines.vscode` recorded in manifest).

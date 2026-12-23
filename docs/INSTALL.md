@@ -14,7 +14,7 @@ The server works with any LSP client over stdio; the plugins are optional.
 
 | You use | Install |
 |---|---|
-| Neovim 0.11+ | [`editors/neovim/`](../editors/neovim/README.md), with `picolsp` on `PATH`, `cmd`, or opt-in verified downloads |
+| Neovim 0.11+ (including LazyVim) | [`editors/neovim/`](../editors/neovim/README.md), with `picolsp` on `PATH`, `cmd`, or opt-in verified downloads |
 | VS Code 1.150+ | Platform-specific VSIX from the `vscode/v<X.Y.Z>` release |
 | Another LSP client | Manual `picolsp` binary over stdio |
 | CLI only (`tokens`/`check`) | Manual binary or `go install` |
@@ -136,17 +136,23 @@ vim.opt.rtp:prepend('/path/to/picolsp/editors/neovim')
 require('picolsp').setup({})
 ```
 
-With a local plugin manager (for example lazy.nvim), use the checkout path:
+With a local plugin manager (for example lazy.nvim or LazyVim), use the
+checkout path (the plugin lives in the `editors/neovim/` monorepo subdirectory;
+point `dir` at it):
 
 ```lua
 {
   dir = '/path/to/picolsp/editors/neovim',
   name = 'picolsp',
-  config = function()
-    require('picolsp').setup({})
-  end,
+  main = 'picolsp',
+  lazy = false,
+  opts = {},
 }
 ```
+
+For a LazyVim recipe including `opts`, suggested keymaps, lualine, lazy
+filetype loading, and LuaLS coexistence, see the
+[LazyVim section](../editors/neovim/README.md#lazyvim-and-lazynvim).
 
 Server resolution order:
 
@@ -165,9 +171,12 @@ version when downloads are enabled. The plugin also provides
 [Neovim README](../editors/neovim/README.md) for settings, statusline
 components, download verification, and version compatibility.
 
-`pico8` filetype is registered for `.p8` buffers. Standalone PICO-8 `.lua`
-files use filetype `pico8-lua` (or `:PicoLSPEnableLua`); plain `lua` buffers
-attach only in a Pico-8 project context by default.
+`pico8` filetype is registered for `.p8` buffers. By default
+(`lua_attachment = 'auto'`), `.lua` buffers inside a `.p8` workspace are
+detected as `pico8-lua`, while `.lua` files outside PICO-8 workspaces remain
+`lua` for LuaLS and other Lua tools. Standalone PICO-8 `.lua` files can also
+use `:PicoLSPEnableLua` or an explicit `pico8-lua` filetype rule; plain `lua`
+buffers attach only in a Pico-8 project context by default.
 
 ## VS Code extension
 

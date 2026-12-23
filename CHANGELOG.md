@@ -20,6 +20,12 @@ for `1.0.0`.
 - Fixed default empty `setup({})` settings being sent as an empty JSON array
   instead of an object, which caused an invalid workspace configuration
   warning from the server.
+- Added LazyVim/lazy.nvim support: `ftdetect/picolsp.lua`, a LazyVim recipe
+  with lualine and LuaLS guidance, and expanded `:checkhealth picolsp`
+  reporting for filetype registration and LSP config/enabled state.
+- `.lua` files inside a `.p8` workspace now default to filetype `pico8-lua`
+  (`lua_attachment = 'auto'`), while non-PICO-8 `.lua` files remain `lua` for
+  LuaLS; `"never"`/`"always"` override the automatic detection.
 
 ### VS Code
 

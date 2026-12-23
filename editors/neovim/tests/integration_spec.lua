@@ -206,9 +206,37 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   t.contains(lines, "Server version: 0.4.0")
   t.contains(lines, "Target PICO-8 version: 0.2.7")
   t.contains(lines, "plugin [1], server [1]")
-  -- Included .lua attaches in cart context and pull seeds parent snapshots.
+  -- Health check reports filetype detection, LSP config/enabled state, and binary.
+  local health_messages = {}
+  local old_health = vim.health
+  local function record(kind)
+    return function(msg)
+      health_messages[#health_messages + 1] = { kind = kind, msg = tostring(msg) }
+    end
+  end
+  vim.health = {
+    start = record("start"),
+    ok = record("ok"),
+    warn = record("warn"),
+    error = record("error"),
+    info = record("info"),
+  }
+  local health_ok, health_err = pcall(require("picolsp.health").check)
+  vim.health = old_health
+  t.ok(health_ok, "health check: " .. tostring(health_err))
+  local health_text = {}
+  for _, message in ipairs(health_messages) do
+    health_text[#health_text + 1] = message.msg
+  end
+  health_text = table.concat(health_text, "\n")
+  t.contains(health_text, "filetype detection registered: .p8 -> pico8")
+  t.contains(health_text, "Lua filetype detection: .lua in a .p8 workspace -> pico8-lua; otherwise lua")
+  t.contains(health_text, "LSP config registered and enabled: picolsp")
+  t.contains(health_text, "server binary resolved from cmd:")
+  -- Included .lua is detected as pico8-lua inside a .p8 workspace; the server
+  -- still analyzes included files in parent cart context.
   vim.cmd("edit " .. vim.fn.fnameescape(lib))
-  t.eq(vim.bo.filetype, "lua")
+  t.eq(vim.bo.filetype, "pico8-lua")
   wait_for(10000, function()
     local s = pico.status(0)
     return s ~= nil and s.primary.unit.uri == game_uri
@@ -233,6 +261,7 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   wait_for(500, function()
     return vim.bo.filetype == "lua"
   end, "plain lua filetype")
+  t.eq(#vim.lsp.get_clients({ name = "picolsp", bufnr = vim.api.nvim_get_current_buf() }), 0, "no client on non-PICO-8 lua")
   vim.cmd("PicoLSPEnableLua")
   t.eq(vim.bo.filetype, "pico8-lua")
   wait_for(10000, function()
@@ -381,6 +410,30 @@ t.test("real server integration: custom hook disabled keeps standard LSP", funct
   t.ok(req and req.err == nil, "standard code lens request error")
   t.ok(type(req.result) == "table" and #req.result > 0, "standard code lens budget fallback")
   t.eq(#vim.lsp.get_clients({ name = "picolsp" }), 1)
+  stop_clients()
+  clean_ui()
+end)
+
+t.test("real server integration: lua_attachment overrides pre-setup workspace lua detection", function()
+  local bin = build_server("0.4.0")
+  local project = vim.fn.tempname()
+  vim.fn.mkdir(project, "p")
+  local game = project .. "/game.p8"
+  local lib = project .. "/lib.lua"
+  write_file(game, cart_text("x=1\n#include lib.lua\n"))
+  write_file(lib, "x=1\n")
+  clean_ui()
+  stop_clients()
+  vim.lsp.enable("picolsp", false)
+  vim.cmd("edit " .. vim.fn.fnameescape(lib))
+  t.eq(vim.bo.filetype, "pico8-lua", "pre-setup workspace detection")
+  local pico = require("picolsp")
+  pico.setup({ cmd = bin, log_file = project .. "/picolsp.log", lua_attachment = "never" })
+  t.eq(vim.bo.filetype, "lua", "never resets automatic pico8-lua detection")
+  vim.wait(300, function()
+    return false
+  end)
+  t.eq(#vim.lsp.get_clients({ name = "picolsp" }), 0, "never avoids attaching workspace lua")
   stop_clients()
   clean_ui()
 end)
