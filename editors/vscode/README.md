@@ -172,8 +172,9 @@ target, and runs `version --json` on the host target.
 
 Publishing metadata uses publisher `asimmons91` (extension ID
 `asimmons91.picolsp`), MIT license, and self-authored grammar (no third-party
-attribution). Marketplace/Open VSX tokens are maintainer-provided CI secrets
-in Phase 8; pre-release builds can be produced with `--pre-release`.
+attribution). Marketplace/Open VSX publishing is intentionally not configured;
+VSIX assets attach to GitHub Releases, and pre-release builds can be produced
+with `--pre-release`.
 
 ## Testing
 

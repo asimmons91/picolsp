@@ -1,0 +1,7 @@
+{
+  "$schema": "../../docs/schemas/picolsp.schema.json",
+  "metaFiles": ["*.meta.lua"],
+  "budget": {
+    "warningThreshold": 80
+  }
+}
