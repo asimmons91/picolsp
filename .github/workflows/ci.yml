@@ -25,6 +25,12 @@ jobs:
         run: mise run vet
       - name: Script tests
         run: mise run test-scripts
+      - name: LSP spike vet and tests
+        run: |
+          set -eu
+          cd spikes/lsp-hello
+          go vet ./...
+          go test -race ./...
 
   lint:
     runs-on: ubuntu-latest
@@ -74,6 +80,10 @@ jobs:
             }
           ' "$version_json"
           test "$(printf 'a=1' | "./${bin}" tokens -)" = "-: 3 tokens, 3 chars"
+          if "./${bin}" </dev/null >/dev/null 2>&1; then
+            echo "expected no-argument picolsp with closed stdin to exit non-zero" >&2
+            exit 1
+          fi
           "./${bin}" check testdata/includes/basic/main.p8 >/dev/null
 
   cross-build:

@@ -73,10 +73,23 @@ export function evaluateGate(rows) {
   const findings = [];
   for (const row of rows) {
     const threshold = THRESHOLDS[row.metric];
-    if (!threshold || !row.significant || row.deltaPercent <= 0) {
+    if (!threshold || row.deltaPercent <= 0) {
       continue;
     }
     const label = `${row.pkg ? `${row.pkg} ` : ""}${row.name} ${row.metric} ${row.deltaText} (p=${row.p})`;
+    if (!row.significant) {
+      if (row.deltaPercent > threshold.failPercent) {
+        findings.push({
+          severity: "warning",
+          metric: row.metric,
+          name: row.name,
+          pkg: row.pkg,
+          deltaPercent: row.deltaPercent,
+          message: `${label} is not statistically significant (p > 0.05) but exceeds +${threshold.failPercent}%; noisy/manual review recommended`,
+        });
+      }
+      continue;
+    }
     if (row.deltaPercent > threshold.failPercent) {
       findings.push({
         severity: "failure",

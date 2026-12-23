@@ -152,7 +152,8 @@ is required for the current release process.
   minimal `contents: read` default, `contents: write` only on the benchmark
   job for baseline updates; concurrency cancel-in-progress):
   - `fmt-vet`: `mise run fmt-check`, `mise run vet`, `mise run test-scripts`
-    (`node --test scripts/benchmark-gate.test.mjs`).
+    (`node --test scripts/benchmark-gate.test.mjs`), and LSP spike vet/race
+    tests (`spikes/lsp-hello`).
   - `lint`: `mise run lint` (`.golangci.yml` minimal linters `govet`,
     `staticcheck`, `ineffassign`, `unused`, `errcheck` with documented
     exclusions, plus `actionlint` on workflows).
@@ -209,9 +210,9 @@ code remain checked; CI never auto-commits fixes.
 - Gate (`scripts/benchmark-gate.mjs`): fail on statistically significant
   (p ≤ 0.05) `sec/op` regression > 25%; 15–25% `sec/op` regressions are
   warnings; fail on significant `B/op` or `allocs/op` regression > 30%.
-  Missing baseline warns/skips until seeded; noisy results surface as
-  warnings/manual review. PR artifacts contain current/baseline/comparison
-  files.
+  Missing baseline warns/skips until seeded; non-significant large regressions
+  are reported as warnings for manual review. PR artifacts contain
+  current/baseline/comparison files.
 
 ### 4.4 Fuzz targets
 

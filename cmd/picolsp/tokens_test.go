@@ -136,12 +136,12 @@ func TestTokensJSONZeroValuesAndErrorFieldSchema(t *testing.T) {
 	if out.SchemaVersion != 1 || len(out.Files) != 2 {
 		t.Fatalf("unexpected JSON envelope: %+v", out)
 	}
-	wantPath, err := json.Marshal(empty)
-	if err != nil {
-		t.Fatal(err)
+	var gotPath string
+	if err := json.Unmarshal(out.Files[0]["path"], &gotPath); err != nil {
+		t.Fatalf("files[0].path = %s: %v", out.Files[0]["path"], err)
 	}
-	if string(out.Files[0]["path"]) != string(wantPath) {
-		t.Fatalf("files[0].path = %s, want %q", out.Files[0]["path"], empty)
+	if gotPath != empty {
+		t.Fatalf("files[0].path = %q, want %q", gotPath, empty)
 	}
 	if _, ok := out.Files[0]["error"]; ok {
 		t.Fatalf("valid file entry unexpectedly has error field: %s", stdout.String())

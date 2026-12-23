@@ -13,14 +13,28 @@ if [ ! -f "$input" ]; then
   exit 1
 fi
 
+repo_root="$(git rev-parse --show-toplevel)"
 remote="${GIT_REMOTE:-origin}"
+remote_url="$(git -C "$repo_root" remote get-url "$remote")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp"
-remote_url="$(git remote get-url "$remote")"
-git -C "$tmp" remote add origin "$remote_url"
+git -C "$tmp" remote add "$remote" "$remote_url"
 
-if git ls-remote --exit-code --heads "$remote" benchmarks >/dev/null 2>&1; then
+# actions/checkout authenticates the workspace repo with a local extraheader
+# that a fresh temp repo does not inherit. Reapply it for GitHub HTTPS remotes
+# when a token is available (CI), without printing or persisting it outside the
+# temporary repo.
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  case "$remote_url" in
+    https://github.com/*)
+      auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\r\n')"
+      git -C "$tmp" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${auth}"
+      ;;
+  esac
+fi
+
+if git -C "$repo_root" ls-remote --exit-code --heads "$remote" benchmarks >/dev/null 2>&1; then
   git -C "$tmp" fetch -q --depth=1 "$remote" benchmarks
   git -C "$tmp" checkout -q -B benchmarks FETCH_HEAD
 else
@@ -47,5 +61,5 @@ fi
 git -C "$tmp" -c user.name="github-actions[bot]" \
   -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
   commit -q -m "chore(benchmarks): update baseline"
-git -C "$tmp" push -q origin HEAD:refs/heads/benchmarks
+git -C "$tmp" push -q "$remote" HEAD:refs/heads/benchmarks
 echo "updated benchmarks branch latest.txt" >&2

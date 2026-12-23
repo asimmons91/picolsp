@@ -21,8 +21,14 @@ node scripts/verify-release-assets.mjs --dist dist --version "$version"
 
 echo "== Cosign signature smoke (ephemeral local key; CI uses keyless OIDC)" >&2
 cleanup() {
-  chmod -R u+w "${tmp:-}" "${clean:-}" 2>/dev/null || true
-  rm -rf "${tmp:-}" "${clean:-}"
+  if [ -n "${tmp:-}" ]; then
+    chmod -R u+w "$tmp" 2>/dev/null || true
+    rm -rf "$tmp"
+  fi
+  if [ -n "${clean:-}" ]; then
+    chmod -R u+w "$clean" 2>/dev/null || true
+    rm -rf "$clean"
+  fi
 }
 tmp="$(mktemp -d)"
 clean=""
@@ -71,7 +77,7 @@ echo "== Clean-environment local go install check" >&2
 (
   export GOBIN="$clean/gobin"
   export GOPATH="$clean/gopath"
-  export GOCACHE="${GOCACHE:-$clean/gocache}"
+  export GOCACHE="$clean/gocache"
   mkdir -p "$GOBIN" "$GOPATH"
   go install ./cmd/picolsp
   "$GOBIN/picolsp" version --json >/dev/null

@@ -52,8 +52,9 @@ test("applies sec/op 25% fail and 15-25% warning thresholds", () => {
   ];
   const findings = evaluateGate(rows);
   assert.equal(findings.filter((f) => f.severity === "failure").length, 1);
-  assert.equal(findings.filter((f) => f.severity === "warning").length, 2);
+  assert.equal(findings.filter((f) => f.severity === "warning").length, 3);
   assert.equal(findings[0].name, "BenchFail");
+  assert.equal(findings.filter((f) => f.name === "BenchNoise" && f.severity === "warning").length, 1);
 });
 
 test("applies B/op and allocs/op 30% fail thresholds", () => {
@@ -62,7 +63,9 @@ test("applies B/op and allocs/op 30% fail thresholds", () => {
   const failures = findings.filter((f) => f.severity === "failure");
   assert.equal(failures.filter((f) => f.metric === "B/op").length, 1);
   assert.equal(failures.filter((f) => f.metric === "allocs/op").length, 0);
-  assert.equal(failures.filter((f) => f.name === "BenchmarkNoise-8").length, 0);
+  const noisy = findings.filter((f) => f.name === "BenchmarkNoise-8");
+  assert.equal(noisy.length, 1);
+  assert.equal(noisy[0].severity, "warning");
 });
 
 function quietly(fn) {

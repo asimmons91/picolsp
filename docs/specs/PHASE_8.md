@@ -380,8 +380,9 @@ Phase 8 is complete when:
   checks archive roots, checksums, SBOM, and host binary output;
   `scripts/release-dry-run.sh` runs config check, snapshot build, verification,
   cosign local-key smoke, clean unpack, and a fresh local `go install`.
-- **CI/quality:** `.github/workflows/ci.yml` has `fmt-vet`, `lint`, `test`
-  matrix (ubuntu race, macOS/Windows `go test`), `cross-build`, `plugins`
+- **CI/quality:** `.github/workflows/ci.yml` has `fmt-vet` (plus LSP spike
+  vet/race tests), `lint`, `test` matrix (ubuntu race, macOS/Windows
+  `go test`), `cross-build`, `plugins`
   (Neovim headless; VS Code unit/build, Xvfb extension-host smoke, one-target
   VSIX packaging/verification), `benchmark` (Go-change filter, benchstat
   comparison via `scripts/benchmark-gate.mjs`, artifact upload, main baseline

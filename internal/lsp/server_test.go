@@ -148,7 +148,10 @@ func startSession(t *testing.T) *testSession {
 		}
 		return jsonrpc2.MethodNotFoundHandler(context.Background(), req)
 	}
-	conn.Go(rpcCtx, protocol.Handlers(protocol.ClientHandler(client, fallback)))
+	// Handle client notifications inline in wire order; the test client never
+	// calls back into the server, and async dispatch can reorder notifications
+	// (e.g. diagnostics for several URIs) relative to their send order.
+	conn.Go(rpcCtx, protocol.ClientHandler(client, fallback))
 	srv := protocol.ServerDispatcher(conn)
 	s := &testSession{t: t, client: client, srv: srv, conn: conn, ctx: rpcCtx, done: done, logs: logs, cancel: cancel}
 	t.Cleanup(func() {
@@ -979,7 +982,7 @@ func TestDidChangeConfigurationRepullAndWorkspaceFolders(t *testing.T) {
 	bURI := source.FileURI(filepath.Join(rootB, "b.p8"))
 	if err := s.srv.DidChangeWorkspaceFolders(s.ctx, &protocol.DidChangeWorkspaceFoldersParams{
 		Event: protocol.WorkspaceFoldersChangeEvent{
-			Added: []protocol.WorkspaceFolder{{URI: uri.URI(rootB), Name: "b"}},
+			Added: []protocol.WorkspaceFolder{{URI: uri.File(rootB), Name: "b"}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -990,7 +993,7 @@ func TestDidChangeConfigurationRepullAndWorkspaceFolders(t *testing.T) {
 	}
 	if err := s.srv.DidChangeWorkspaceFolders(s.ctx, &protocol.DidChangeWorkspaceFoldersParams{
 		Event: protocol.WorkspaceFoldersChangeEvent{
-			Removed: []protocol.WorkspaceFolder{{URI: uri.URI(rootB), Name: "b"}},
+			Removed: []protocol.WorkspaceFolder{{URI: uri.File(rootB), Name: "b"}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -1247,7 +1250,7 @@ func TestStandalonePico8LuaOptInAndRootURIFallback(t *testing.T) {
 		writeTestFile(t, cartPath, testCart("if"))
 		cartURI := source.FileURI(cartPath)
 		s := startSession(t)
-		rootURI := uri.URI(root)
+		rootURI := uri.File(root)
 		params := &protocol.InitializeParams{
 			Capabilities: protocol.ClientCapabilities{},
 			RootURI:      &rootURI,
