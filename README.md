@@ -48,9 +48,22 @@ PicoLSP is a hobby/best-effort project with no SLA or guaranteed timelines.
 See [SUPPORT.md](SUPPORT.md) for support expectations and
 [SECURITY.md](SECURITY.md) for private vulnerability reporting.
 
-## Text-only demo
+## Demo
 
-Count the example cart and its included `lib.lua` from a checkout:
+PicoLSP in VS Code — budget code lens, inferred type/parameter inlay hints,
+and the budget status bar:
+
+![PicoLSP in VS Code showing the budget code lens, inlay hints, and budget status bar](docs/images/vscode-quickstart.png)
+
+PicoLSP in Neovim — syntax highlighting, inlay hints, and the budget
+status line:
+
+![PicoLSP in Neovim showing syntax highlighting, inlay hints, and budget statusline](docs/images/neovim-quickstart.png)
+
+Screenshots show the runnable [`examples/quickstart/`](examples/quickstart/)
+project.
+
+From a checkout, count the example cart and its included `lib.lua`:
 
 ```sh
 go run ./cmd/picolsp tokens examples/quickstart/main.p8
