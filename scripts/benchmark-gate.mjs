@@ -128,8 +128,11 @@ function parseArgs(argv) {
 }
 
 function readMaybeFile(value) {
-  if (value.includes("\n") || !fs.existsSync(value)) {
+  if (value.includes("\n")) {
     return value;
+  }
+  if (!fs.existsSync(value)) {
+    throw new Error(`benchmark CSV input not found: ${value}`);
   }
   return fs.readFileSync(value, "utf8");
 }

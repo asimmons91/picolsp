@@ -65,10 +65,30 @@ test("applies B/op and allocs/op 30% fail thresholds", () => {
   assert.equal(failures.filter((f) => f.name === "BenchmarkNoise-8").length, 0);
 });
 
+function quietly(fn) {
+  const logs = [];
+  const errors = [];
+  const oldLog = console.log;
+  const oldError = console.error;
+  console.log = (...args) => logs.push(args.join(" "));
+  console.error = (...args) => errors.push(args.join(" "));
+  try {
+    return { result: fn(), logs, errors };
+  } finally {
+    console.log = oldLog;
+    console.error = oldError;
+  }
+}
+
 test("CLI exits non-zero on failures and zero on warnings", () => {
-  assert.equal(runCli(["sample.csv", sampleCSV]), 1);
+  const fail = quietly(() => runCli([sampleCSV]));
+  assert.equal(fail.result, 1);
+  assert(fail.errors.some((line) => line.includes("BenchmarkLexMaxCart-8")));
   const warningOnly = sampleCSV
     .replace(/\+30\.00%,p=0\.000/g, "+20.00%,p=0.000")
     .replace(/\+40\.00%,p=0\.000/g, "+10.00%,p=0.000");
-  assert.equal(runCli(["sample.csv", warningOnly]), 0);
+  const warn = quietly(() => runCli([warningOnly]));
+  assert.equal(warn.result, 0);
+  assert(warn.logs.some((line) => line.includes("warning")));
+  assert.throws(() => runCli(["does-not-exist.csv"]), /not found/);
 });
