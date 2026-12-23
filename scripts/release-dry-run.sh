@@ -40,7 +40,11 @@ echo "== Clean-environment manual unpack check" >&2
 clean="$(mktemp -d)"
 (
   cd "$repo_root/dist"
-  sha256sum -c checksums.txt >/dev/null
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -c checksums.txt >/dev/null
+  else
+    shasum -a 256 -c checksums.txt >/dev/null
+  fi
 )
 host_os="$(go env GOOS)"
 host_arch="$(go env GOARCH)"

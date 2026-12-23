@@ -143,6 +143,9 @@ export function runCli(argv = process.argv.slice(2)) {
   for (const input of inputs) {
     rows.push(...parseBenchstatCSV(readMaybeFile(input)));
   }
+  if (rows.length === 0) {
+    throw new Error("no benchmark measurements found in benchstat CSV input");
+  }
   const findings = evaluateGate(rows);
   const githubActions = process.env.GITHUB_ACTIONS === "true";
   for (const finding of findings) {

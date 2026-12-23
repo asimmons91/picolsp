@@ -4,6 +4,8 @@ set -euo pipefail
 # Run every tracked Go fuzz target for a short fixed budget.
 # Usage: scripts/fuzz-smoke.sh [duration] (default: 30s or $FUZZTIME)
 DURATION="${1:-${FUZZTIME:-30s}}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
 
 targets=(
   "FuzzLexer:./internal/lexer"

@@ -161,11 +161,17 @@ jobs:
       - name: Compare against baseline
         if: steps.changes.outputs.run == 'true' && steps.baseline.outputs.has == '1'
         shell: bash
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           set -eu
           benchstat baseline.txt current.txt > comparison.txt
           benchstat -format csv baseline.txt current.txt > comparison.csv 2>/dev/null
-          node scripts/benchmark-gate.mjs comparison.csv
+          if printf ',%s,' "$PR_LABELS" | grep -q ',benchmark-regression-ok,'; then
+            echo "::warning::benchmark-regression-ok label present; benchmark gate waived by maintainer"
+          else
+            node scripts/benchmark-gate.mjs comparison.csv
+          fi
       - name: Upload benchmark artifacts
         if: always() && steps.changes.outputs.run == 'true'
         uses: actions/upload-artifact@v7.0.2
