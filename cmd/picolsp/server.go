@@ -78,7 +78,7 @@ func openServerLogger(opts serverOptions, stderr io.Writer) (*log.Logger, func()
 	out := stderr
 	closeFn := func() {}
 	if opts.logFile != "" {
-		f, err := os.Create(opts.logFile)
+		f, err := os.OpenFile(opts.logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
 			return nil, nil, err
 		}

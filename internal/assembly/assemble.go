@@ -87,8 +87,10 @@ func (b *builder) addContributor(c Contributor) ContributorKey {
 		if b.contributors[idx].Label == "" {
 			b.contributors[idx].Label = c.Label
 		}
+		b.contributors[idx].Occurrences++
 		return c.Key
 	}
+	c.Occurrences = 1
 	b.contribIndex[string(c.Key)] = len(b.contributors)
 	b.contributors = append(b.contributors, c)
 	return c.Key

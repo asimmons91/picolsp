@@ -4,8 +4,18 @@ package version
 // Version is the PicoLSP server SemVer version (without a leading "v").
 // It defaults to "dev" and can be set at build time with:
 //
-//	-ldflags "-X github.com/asimmons91/picolsp/internal/version.Version=0.3.0"
+//	-ldflags "-X github.com/asimmons91/picolsp/internal/version.Version=0.4.0"
 var Version = "dev"
 
 // PICO8Version is the PICO-8 release targeted by this build.
 const PICO8Version = "0.2.7"
+
+// BudgetProtocolVersion is the custom budget protocol version implemented by
+// this server.
+const BudgetProtocolVersion = 1
+
+// BudgetProtocolVersions returns the supported custom budget protocol
+// versions in ascending order.
+func BudgetProtocolVersions() []int {
+	return []int{BudgetProtocolVersion}
+}

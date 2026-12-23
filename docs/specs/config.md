@@ -59,7 +59,7 @@ workspace/LSP layers; later phases add keys alongside these.
 | `metaFiles` | string[] | `[]` | Active Phase 4 (validated POSIX-style globs relative to workspace folder; explicit meta stub files loaded outside cart budgets) |
 | `inlayHints.types` | boolean | `true` | Active Phase 6 (type inlay hints toggle; unknown key warns in earlier phases) |
 | `inlayHints.parameterNames` | boolean | `true` | Active Phase 6 (parameter-name inlay hints toggle; unknown key warns in earlier phases) |
-| `experimental.budgetNotifications` | boolean | `true` | Reserved; active Phase 7 (toggles the optional custom budget protocol; `false` sends no custom messages/capabilities, standard LSP only) |
+| `experimental.budgetNotifications` | boolean | `true` | Active Phase 7 (toggles the optional custom budget protocol; `false` omits custom capabilities and sends no custom notifications/messages, standard LSP only; runtime changes stop notifications and disable `picolsp.getBudget`) |
 
 ## Normative validation rules
 
@@ -165,10 +165,9 @@ nested-root ownership.
 
 ## Open unknowns / probe tasks
 
-- `experimental.budgetNotifications` activation remains a Phase 7 task and
-  must update this spec and `docs/schemas/picolsp.schema.json` together.
-- Editor `$schema` association/documentation wording beyond the checked-in
-  schema file is deferred to Phase 7 plugin/docs work.
+- Editor `$schema` association/documentation wiring for plugins is documented
+  in the editor READMEs (`editors/neovim/README.md`,
+  `editors/vscode/README.md`).
 
 ## Change log
 
@@ -179,3 +178,6 @@ nested-root ownership.
   all type/annotation codes in `diagnostics.severities`; schema updated.
 - 2026-12-22: Phase 6 activates `inlayHints.types` and
   `inlayHints.parameterNames` (boolean defaults true); schema updated.
+- 2026-12-23: Phase 7 activates `experimental.budgetNotifications`
+  (custom budget protocol negotiation/runtime gating); schema description
+  updated.

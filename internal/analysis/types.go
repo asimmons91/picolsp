@@ -44,17 +44,18 @@ type Diagnostic struct {
 
 // BreakdownEntry is one contributor's token/character attribution.
 type BreakdownEntry struct {
-	Key        string
-	Label      string
-	URI        string
-	Kind       string
-	Path       string
-	Tab        int
-	HasTab     bool
-	Tokens     int
-	Chars      int
-	AnchorURI  string
-	AnchorSpan source.Span
+	Key         string
+	Label       string
+	URI         string
+	Kind        string
+	Path        string
+	Tab         int
+	HasTab      bool
+	Tokens      int
+	Chars       int
+	Occurrences int
+	AnchorURI   string
+	AnchorSpan  source.Span
 }
 
 // Unit is an immutable analyzed compilation/budget unit.

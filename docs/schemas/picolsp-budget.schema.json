@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/asimmons91/picolsp/docs/schemas/picolsp-budget.schema.json",
+  "title": "PicoLSP custom budget protocol v1",
+  "description": "Budget snapshot notification payload and pull response schema for protocol version 1.",
+  "$defs": {
+    "budgetUnit": {
+      "type": "object",
+      "required": ["uri", "name", "kind"],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "Canonical document URI of the unit root."
+        },
+        "name": {
+          "type": "string",
+          "description": "File basename of the unit root."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["cart", "standalone"]
+        }
+      },
+      "additionalProperties": true
+    },
+    "budgetMetric": {
+      "type": "object",
+      "required": ["used", "limit", "remaining", "over", "level"],
+      "properties": {
+        "used": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "remaining": { "type": "integer", "minimum": 0 },
+        "over": { "type": "integer", "minimum": 0 },
+        "level": { "type": "string", "enum": ["ok", "warning", "limit"] }
+      },
+      "additionalProperties": true
+    },
+    "budgetContributor": {
+      "type": "object",
+      "required": ["label", "kind", "uri", "tokens", "chars"],
+      "properties": {
+        "label": { "type": "string" },
+        "kind": { "type": "string", "enum": ["cart-tab", "file"] },
+        "uri": { "type": "string" },
+        "tab": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0-based tab ordinal; present only for kind cart-tab."
+        },
+        "tokens": { "type": "integer", "minimum": 0 },
+        "chars": { "type": "integer", "minimum": 0 },
+        "occurrences": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Additive optional v1 field: number of include expansions/sites attributed to this contributor. Absent means 1."
+        }
+      },
+      "additionalProperties": true
+    },
+    "budgetSnapshot": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["protocolVersion", "state", "unit", "tokens", "characters", "warningThreshold", "contributors"],
+          "properties": {
+            "protocolVersion": { "const": 1 },
+            "state": { "const": "updated" },
+            "unit": { "$ref": "#/$defs/budgetUnit" },
+            "tokens": { "$ref": "#/$defs/budgetMetric" },
+            "characters": { "$ref": "#/$defs/budgetMetric" },
+            "warningThreshold": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "contributors": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/budgetContributor" }
+            }
+          },
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "required": ["protocolVersion", "state", "unit"],
+          "properties": {
+            "protocolVersion": { "const": 1 },
+            "state": { "const": "removed" },
+            "unit": { "$ref": "#/$defs/budgetUnit" }
+          },
+          "additionalProperties": true
+        }
+      ]
+    },
+    "getBudgetResponse": {
+      "type": "object",
+      "required": ["protocolVersion", "snapshots"],
+      "properties": {
+        "protocolVersion": { "const": 1 },
+        "snapshots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/budgetSnapshot" }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "$ref": "#/$defs/budgetSnapshot"
+}

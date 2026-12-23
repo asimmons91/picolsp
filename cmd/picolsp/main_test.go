@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,43 @@ func TestRunVersion(t *testing.T) {
 		if stderr.Len() != 0 {
 			t.Fatalf("run(%v) stderr = %q, want empty", args, stderr.String())
 		}
+	}
+}
+
+func TestRunVersionJSON(t *testing.T) {
+	for _, args := range [][]string{{"version", "--json"}, {"--version", "--json"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("run(%v) exit code = %d, want 0; stderr=%q", args, code, stderr.String())
+		}
+		var got struct {
+			SchemaVersion          int    `json:"schemaVersion"`
+			ServerVersion          string `json:"serverVersion"`
+			Pico8Version           string `json:"pico8Version"`
+			BudgetProtocolVersions []int  `json:"budgetProtocolVersions"`
+			Extra                  any    `json:"-"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+			t.Fatalf("run(%v) invalid JSON %q: %v", args, stdout.String(), err)
+		}
+		if got.SchemaVersion != 1 || got.ServerVersion != "dev" || got.Pico8Version != "0.2.7" ||
+			len(got.BudgetProtocolVersions) != 1 || got.BudgetProtocolVersions[0] != 1 {
+			t.Fatalf("run(%v) JSON = %+v", args, got)
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(stdout.Bytes(), &raw); err != nil {
+			t.Fatal(err)
+		}
+		if len(raw) != 4 {
+			t.Fatalf("run(%v) JSON keys = %v", args, raw)
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("run(%v) stderr = %q, want empty", args, stderr.String())
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"version", "--json", "extra"}, &stdout, &stderr); code == 0 {
+		t.Fatal("extra args accepted")
 	}
 }
 
