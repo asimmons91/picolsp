@@ -3,7 +3,7 @@
 A Language Server Protocol (LSP) server tailored for PICO-8 development that
 understands PICO-8 Lua's differences from standard Lua.
 
-**Status:** Early development — Phases 0–6 implemented. The repository
+**Status:** Early development — Phases 0–7 implemented. The repository
 currently contains specifications, bootstrap tooling, the pure-Go PICO-8
 lexer/lossless CST/error-tolerant parser and token/character counters, the
 lossless `.p8` cart model, include assembly/source maps, budget analysis,
@@ -18,10 +18,13 @@ tokens, configurable inlay hints, and folding ranges), a stdio LSP server
 (cart/type/workspace diagnostics, budget code lens, hover, completion,
 signature help, go-to-definition, references, rename, document/workspace
 symbols, formatting, code actions, semantic tokens, inlay hints, folding,
-config pull/watch, file operations), the cart-aware `picolsp tokens` CLI and
+config pull/watch, file operations, Phase 7 custom budget protocol
+notifications/pull), the cart-aware `picolsp tokens` CLI and
 `picolsp check`, oracle/probe/workspace/formatting/semantic-token/inlay-hint/
-folding/code-action golden fixtures, and the Phase 0 LSP spike. Editor plugins
-and release tooling are later phases.
+folding/code-action golden fixtures, the Phase 0 LSP spike, and the Phase 7
+Neovim plugin, VS Code extension, and optional custom budget protocol
+(`picolsp version --json`, `picolsp/budget` notifications,
+`picolsp.getBudget`). Release tooling is Phase 8.
 
 - **Target PICO-8 version:** 0.2.7 (latest stable only)
 - **Go module:** `github.com/asimmons91/picolsp`
@@ -33,7 +36,10 @@ and release tooling are later phases.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — phased implementation roadmap
 - [`docs/specs/`](docs/specs/) — detailed phase specs and living domain specs
 - [`docs/schemas/picolsp.schema.json`](docs/schemas/picolsp.schema.json) — `.picolsp.json` / LSP settings schema
-- [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — optional budget protocol outline
+- [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — optional custom budget protocol v1
+- [`docs/schemas/picolsp-budget.schema.json`](docs/schemas/picolsp-budget.schema.json) — budget protocol schema
+- [`editors/neovim/README.md`](editors/neovim/README.md) — Neovim plugin (0.11+)
+- [`editors/vscode/README.md`](editors/vscode/README.md) — VS Code extension
 - [`docs/specs/catalog-workflow.md`](docs/specs/catalog-workflow.md) — API catalog authoring, pinned LuaCATS subset, validation/update workflow
 
 ## Development
@@ -51,10 +57,12 @@ mise run build   # build ./picolsp
 ## Usage
 
 PicoLSP ships as a single static `picolsp` binary that runs an LSP server over
-stdio; thin editor plugins for Neovim and VS Code are planned for Phase 7.
+stdio, plus thin editor plugins for Neovim (`editors/neovim/`) and VS Code
+(`editors/vscode/`). The server remains fully usable without either plugin.
 
 ```sh
 picolsp version                 # print server and supported PICO-8 versions
+picolsp version --json          # machine-readable version/compatibility info
 picolsp tokens [--json] FILE... # count flat Lua or text .p8 carts (or - for stdin)
 picolsp check [--json] FILE...  # report cart/include/syntax/budget diagnostics
 picolsp                          # LSP server over stdio (same as --stdio)
@@ -97,17 +105,20 @@ settings), and folding for blocks, long tokens, tabs, cart sections, and
 `#region` markers. API documentation/signatures come from the embedded PICO-8
 0.2.7 catalog and user symbols resolve across cart tabs and `#include`d files.
 
-Neovim 0.11+ built-in LSP example:
+For quick setup, use the bundled plugins:
 
-```lua
-vim.lsp.start({
-  name = "picolsp",
-  cmd = { "picolsp", "--stdio" },
-  root_dir = vim.fn.getcwd(),
-  settings = { picolsp = { budget = { warningThreshold = 90 }, inlayHints = { types = true, parameterNames = true } } },
-})
-```
+- Neovim 0.11+: add `editors/neovim/` to `runtimepath` and call
+  `require('picolsp').setup({})`. See
+  [`editors/neovim/README.md`](editors/neovim/README.md) for options, verified
+  downloads/updates, commands, and statusline snippets.
+- VS Code 1.91+: install the platform-specific VSIX from
+  `editors/vscode/` (see
+  [`editors/vscode/README.md`](editors/vscode/README.md) for packaging,
+  settings, commands, and logs).
 
-Set `vim.bo.filetype = "pico8"` for `.p8` carts and `"pico8-lua"` to opt a
-`.lua` buffer into standalone analysis; server logs go to stderr or
-`--log-file <path>`.
+Manual LSP client setup remains possible: `.p8` carts use language ID
+`pico8`; standalone PICO-8 `.lua` uses explicit `pico8-lua` (or
+`files.standaloneLuaGlobs`), and plain `lua` files attach only in Pico-8
+project contexts. Standard LSP budget code lens/diagnostics/hover work
+without the optional custom budget protocol; `experimental.budgetNotifications`
+controls the custom notifications/pull command.

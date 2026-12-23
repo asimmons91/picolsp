@@ -1,6 +1,6 @@
 # Phase 7 — Editor Plugins and Custom Protocol
 
-**Status:** Draft
+**Status:** Stable (Phase 7 implemented; see §10)
 **Phase:** 7
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -499,3 +499,72 @@ from the snapshot `contributors` only (no extra server call beyond pull).
   Phase 8 release automation beyond hooks listed here.
 - Budget protocol features beyond snapshots/pull (no diagnostic pushes, no
   editing commands, no multi-user state).
+
+## 10. Implementation notes
+
+- **Server protocol:** `internal/lsp/phase7.go` implements capability
+  negotiation, `picolsp/budget` notifications, `picolsp.getBudget` pull, and
+  runtime config gating; `internal/analysis`/`internal/assembly` carry
+  contributor occurrence counts; `internal/version` exports budget protocol
+  version `1`; `cmd/picolsp` adds `version --json` / `--version --json`
+  (schema v1). `internal/lsp/phase7_test.go` covers the negotiation matrix,
+  payload fields/levels/remaining/over, unchanged-snapshot skipping, changed
+  and removed notifications, occurrence counts, mixed-root config gating,
+  runtime disabling with `RequestFailed`, pull responses for carts/included
+  `.lua`/standalone/inert/binary/unknown URIs, and `InvalidParams` argument
+  validation. `docs/PROTOCOL.md` is finalized with
+  `docs/schemas/picolsp-budget.schema.json`; the additive optional
+  `occurrences` contributor field is documented in v1.
+- **Resolved decisions:**
+  - Protocol/config negotiation: plugins omit their budget client capability
+    when their own `picolsp.experimental.budgetNotifications` setting is
+    false; the server reads workspace-root `.picolsp.json` at `initialize`
+    and omits custom capabilities when all roots explicitly disable the
+    protocol. Mixed roots advertise globally and gate per unit at runtime.
+    Runtime disabling stops notifications immediately and makes
+    `picolsp.getBudget` return `RequestFailed` with a clear configuration
+    message; re-enabling emits fresh snapshots.
+  - Version/publishing constants: server minimum and plugin pinned server
+    version `0.4.0`; Neovim and VS Code plugin versions `0.4.0`;
+    VS Code publisher/extension ID `asimmons91.picolsp`; VS Code
+    `engines.vscode` `^1.91.0` with `vscode-languageclient` `^12.0.0`.
+  - Neovim: Neovim 0.11+ built-in `vim.lsp.config()`/`vim.lsp.enable()`;
+    snapshot storage/active-context selection/compact text/Markdown breakdown
+    in `lua/picolsp/statusline.lua`; checksum-verified downloader uses
+    `curl` + `tar`/`unzip`, `vim.fn.sha256`, atomic cache swaps, and cleans
+    old versions after success; server logs append to the cache log with a
+    timestamped header and POSIX stderr redirection; commands registered by
+    `setup()`; optional `:checkhealth picolsp`. Headless tests use
+    `nvim --headless -u tests/minimal_init.lua -l tests/run.lua` (19 passing
+    with Neovim 0.13.0).
+  - VS Code: extension settings flatten `picolsp.*` keys and map onto the
+    server section via a custom `workspace/configuration` middleware that
+    excludes `binaryPath`, `files.attachToLua`, and `trace.server`; server
+    stderr/logs go to the `PicoLSP` log output channel; esbuild bundles
+    `dist/extension.js`; six target VSIXs are staged with only their matching
+    `bin/<target>/picolsp[.exe]`. `scripts/package-targets.mjs` supports local
+    stripped `CGO_ENABLED=0` cross-builds (default) and checksum-verified
+    release archive downloads (`--release`);
+    `scripts/verify-packages.mjs` inspects all six VSIXs and runs
+    `version --json` on the host target. Unit tests (`vitest`) cover settings
+    mapping/validation, SemVer/compatibility checks, snapshot storage/active
+    selection/compact text, Markdown breakdown, and binary resolution;
+    extension-host smoke tests launch VS Code against the real built server
+    (including custom-disabled standard LSP fallback and old-server version
+    mismatch handling); verification: 16 VS Code unit tests, 19 Neovim
+    headless tests, extension-host smoke passed on VS Code 1.151.1 under
+    Xvfb, and all six VSIXs packaged/verified with local stripped static
+    builds and host `version --json` execution; Go `mise run check` (fmt,
+    vet, race, build, spike, CLI smoke) and `mise run cross` pass.
+- **Docs/assets:** `editors/README.md`, `editors/neovim/README.md`, and
+  `editors/vscode/README.md` document setup, settings, commands/statusline
+  snippets, language opt-in, download/update security, compatibility,
+  packaging, tests, and manual smoke checklists. The VS Code grammar and
+  language configuration are self-authored (no third-party attribution); the
+  extension is MIT-licensed. `docs/specs/config.md` and
+  `docs/schemas/picolsp.schema.json` mark `experimental.budgetNotifications`
+  active.
+- **Deferred to Phase 8:** CI plugin jobs, release upload workflows,
+  Marketplace/Open VSX account secrets and publishing, and release notes/tag
+  dry runs. Tests/packaging run locally now; `mise.toml` pins Node
+  `24.24.0` in addition to Go `1.27.5`.

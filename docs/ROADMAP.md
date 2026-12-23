@@ -1114,8 +1114,9 @@ folding ranges, inlay hints, formatting, and code actions.
 
 ## Phase 7 — Editor plugins and custom protocol
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-protocol spec, implementation, tests, and publishing setup pending.
+**Status:** Implemented — custom budget protocol, Neovim plugin, VS Code
+extension, tests, six-target packaging/verification, and docs complete (see
+[PHASE_7.md](specs/PHASE_7.md) §10).
 
 **Goal:** Easy setup in Neovim and VS Code, with the optional budget hook
 implemented and both plugins kept thin.
@@ -1263,23 +1264,17 @@ implemented and both plugins kept thin.
   grammar.
 
 ### Remaining open items
-- Finalize and write `docs/PROTOCOL.md` (method/capability names, JSON schema,
-  examples, versioning rules) and implement server-side notification/command
-  with mock-client tests.
-- Fill in concrete plugin details during implementation: Neovim option/command
-  names and defaults, downloader/test harness specifics; VS Code exact
-  `engines.vscode`/`vscode-languageclient` versions, grammar authoring/license
-  review, settings contribution metadata, publisher ID and marketplace/Open
-  VSX accounts, and platform VSIX packaging verification.
-- Finalize language-attach UX details (how included `.lua` buffers attach in
-  each editor, setting names, avoiding interference with other Lua LSPs) and
-  command/keybinding docs.
-- Statusline default formatting/options, multi-parent cart ordering/primary
-  selection, and breakdown UI rendering details.
-- Version constants/error wording and tests for mismatch, explicit update
-  paths, checksum failures, and offline behavior.
-- Plugin test fixtures/CI integration and release artifacts (Phase 8 pipeline
-  hooks), plus attribution/license notices for any reused grammar/assets.
+- Resolved during Phase 7 implementation (see [PHASE_7.md](specs/PHASE_7.md)
+  §10 and [PROTOCOL.md](PROTOCOL.md)): finalized protocol v1 schema/examples
+  (including additive `occurrences`), server negotiation/notifications/pull
+  tests, Neovim plugin modules/headless tests (Neovim 0.13.0), VS Code
+  extension (`engines.vscode ^1.91.0`, `vscode-languageclient ^12.0.0`),
+  self-authored grammar, settings mapping, vitest unit tests, extension-host
+  smoke, six-target VSIX packaging/verification, publisher `asimmons91`,
+  version `0.4.0` constants, statusline/breakdown/command docs, and
+  download/update/version-mismatch error handling.
+- Deferred to Phase 8: CI plugin jobs, release artifact uploads, actual
+  Marketplace/Open VSX publishing secrets/accounts, and tag/release dry runs.
 
 ---
 
