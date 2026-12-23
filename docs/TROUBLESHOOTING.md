@@ -30,7 +30,9 @@ In editors:
 - **Neovim plugin:** default log is
   `stdpath('cache')/picolsp/picolsp.log` (override with `log_file` in
   `setup()`); `:PicoLSPLog` opens it. Check `:PicoLSPInfo` for plugin/server/
-  PICO-8 versions and `:checkhealth picolsp` for resolved binary/client state.
+  PICO-8 versions and `:checkhealth picolsp` for setup status, filetype
+  detection registration, LSP config/enabled state, resolved binary, and
+  active clients.
 - **VS Code extension:** open **PicoLSP: Show Logs** (the `PicoLSP` output
   channel); `picolsp.trace.server` controls language-client tracing. **Show
   Version Info** reports extension, server, PICO-8, and protocol versions.
@@ -68,12 +70,22 @@ In editors:
 - **`.p8` files** should open with language ID `pico8`. Opening a `.p8.png`
   or `.p8.rom` file intentionally produces an `unsupported-cart-format`
   warning instead of analysis; convert/export to text `.p8` to edit.
-- **Standalone `.lua` files are opt-in.** Plain `lua` buffers attach only when
-  a Pico-8 project context (`.p8` or `.picolsp.json`) is present (Neovim:
-  `lua_attachment = 'auto'`; VS Code: `picolsp.files.attachToLua` default
-  true). Use language ID `pico8-lua`, the **Enable for this Lua File** command
-  / `:PicoLSPEnableLua`, or configure `files.standaloneLuaGlobs` in the
+- **Standalone `.lua` files are opt-in.** In Neovim, the default
+  `lua_attachment = 'auto'` detects `.lua` files inside a `.p8` workspace as
+  `pico8-lua` (so PicoLSP attaches and `lua_ls` stays out); `.lua` files
+  outside PICO-8 workspaces remain plain `lua` for `lua_ls`. Plain `lua`
+  buffers attach only when a Pico-8 project context (`.p8` or `.picolsp.json`)
+  is present (Neovim `lua_attachment = 'auto'`; VS Code
+  `picolsp.files.attachToLua` default true). Outside those contexts use
+  language ID `pico8-lua`, the **Enable for this Lua File** command /
+  `:PicoLSPEnableLua`, or configure `files.standaloneLuaGlobs` in the
   workspace-root `.picolsp.json`.
+- **LazyVim / `lua_ls`:** `.lua` files in a workspace containing a `.p8` cart
+  should use filetype `pico8-lua`; check `:checkhealth picolsp` and see the
+  [LazyVim section](../editors/neovim/README.md#lazyvim-and-lazynvim) for the
+  plugin spec, lualine component, and LuaLS notes. A Lua-only project with
+  `.picolsp.json` but no `.p8` cart keeps `.lua` as `lua`, so configure
+  `lua_ls` or add a `pico8-lua` filetype rule if its diagnostics conflict.
 - `.lua` files included by a discovered cart are analyzed in each parent cart
   context; cart inclusion takes precedence over standalone mode.
 - Files in hidden directories, outside workspace folders, or matching

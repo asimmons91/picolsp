@@ -61,7 +61,7 @@ exception is editor file-rename rewriting of the filename portion of
 | `internal/refactor` | Workspace rename planning, conflict checks, `#include` path rewrite planning |
 | `internal/workspace` | Folders, discovery, overlays, include graph, immutable snapshots, caches, watchers, multi-root config |
 | `internal/lsp` | LSP framing/transport, capabilities, handlers for diagnostics, budget feedback, navigation, completion, formatting, code actions, semantic tokens, inlay hints, folding, file operations; optional custom budget protocol |
-| `editors/neovim` | Neovim 0.11+ Lua plugin: setup/commands/statusline/breakdown, binary resolution, verified downloader |
+| `editors/neovim` | Neovim 0.11+ Lua plugin: ftdetect/filetype detection, setup/commands/statusline/breakdown, binary resolution, verified downloader, health check |
 | `editors/vscode` | TypeScript VS Code 1.150+ extension: settings bridge, status bar/breakdown, binary resolution, six-target VSIX packaging |
 
 ## Key invariants

@@ -2,6 +2,7 @@
 local config = require("picolsp.config")
 local binary = require("picolsp.binary")
 local download = require("picolsp.download")
+local filetype = require("picolsp.filetype")
 local statusline = require("picolsp.statusline")
 
 local existing = package.loaded["picolsp"] or package.loaded["picolsp.init"]
@@ -357,17 +358,21 @@ function M.setup(opts)
   statusline.reset()
   statusline.setup_highlights()
 
-  vim.filetype.add({ extension = { p8 = "pico8" } })
+  filetype.register()
   pcall(vim.treesitter.language.register, "lua", { "pico8", "pico8-lua" })
   register_autocmds()
 
-  -- Existing .p8 buffers opened before setup get the registered filetype.
+  -- Existing buffers opened before setup get the registered filetype.
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(buf) then
       local name = vim.api.nvim_buf_get_name(buf)
       local ft = vim.bo[buf].filetype
       if name:lower():match("%.p8$") and (ft == "" or ft == "text") then
         vim.bo[buf].filetype = "pico8"
+      elseif name:lower():match("%.lua$") and ft == "lua" and opts.lua_attachment == "auto" then
+        if filetype.lua_filetype(name, buf) == "pico8-lua" then
+          vim.bo[buf].filetype = "pico8-lua"
+        end
       end
     end
   end

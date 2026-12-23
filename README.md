@@ -42,7 +42,9 @@ embedded PICO-8 0.2.7 API catalog.
 PicoLSP supports **text `.p8` cartridges only** for carts. `.p8.png` and
 `.p8.rom` files are never parsed, decoded, or edited; opening one reports an
 unsupported-format warning. Standalone PICO-8 `.lua` files can be analyzed
-when explicitly configured or opened as `pico8-lua`.
+when explicitly configured or opened as `pico8-lua`; the Neovim plugin also
+detects `.lua` files in a `.p8` workspace as `pico8-lua` by default, leaving
+non-PICO-8 `.lua` files to `lua_ls`.
 
 PicoLSP is a hobby/best-effort project with no SLA or guaranteed timelines.
 See [SUPPORT.md](SUPPORT.md) for support expectations and
@@ -97,7 +99,9 @@ manual-LSP details.
   a plugin release tag or add it to `runtimepath`, then call
   `require('picolsp').setup({})`. It can use `picolsp` on `PATH`, an explicit
   `cmd`, or opt-in verified GitHub Release downloads (`auto_download = true`,
-  `:PicoLSPUpdate`).
+  `:PicoLSPUpdate`). See the
+  [LazyVim/lazy.nvim recipe](editors/neovim/README.md#lazyvim-and-lazynvim)
+  for LazyVim setup.
 - **VS Code 1.150+:** download the platform-specific VSIX
   (`picolsp-<version>-<target>.vsix`) attached to the `vscode/v<X.Y.Z>`
   release and install it with VS Code, or build/package locally from
@@ -123,9 +127,12 @@ manual-LSP details.
 1. Install PicoLSP for your editor (or put `picolsp` on `PATH`).
 2. Open a text `.p8` cart or the example `examples/quickstart/main.p8`.
    `.p8` files use language ID `pico8`.
-3. For standalone PICO-8 `.lua` files, use language ID `pico8-lua`, run
-   **Pico-8: Enable for this Lua File** / `:PicoLSPEnableLua`, or configure
-   `files.standaloneLuaGlobs` in `.picolsp.json`.
+3. In Neovim, `.lua` files inside a `.p8` workspace are detected as
+   `pico8-lua` automatically; other `.lua` files stay `lua` for `lua_ls`.
+   For standalone PICO-8 `.lua` files outside a `.p8` workspace, use language
+   ID `pico8-lua`, run **Pico-8: Enable for this Lua File** /
+   `:PicoLSPEnableLua`, or configure `files.standaloneLuaGlobs` in
+   `.picolsp.json`.
 4. Check budget feedback:
    - Neovim: `:PicoLSPBudget`, `:PicoLSPInfo`, `:checkhealth picolsp`
    - VS Code: **PicoLSP: Show Budget Breakdown**, **Show Version Info**,
@@ -198,9 +205,10 @@ stdin handling, and examples.
   plugin binary resolution order, and the PicoLSP log output. Bundled plugins
   require server version `0.4.0` or newer for optional custom budget features;
   standard LSP features still work when custom budget features are disabled.
-- **Standalone `.lua` is inert:** plain `lua` attaches only in Pico-8 project
-  contexts; use `pico8-lua`, **Enable for this Lua File** /
-  `:PicoLSPEnableLua`, or `files.standaloneLuaGlobs`.
+- **Standalone `.lua` is inert:** outside a `.p8` workspace plain `lua` files
+  need `pico8-lua`, **Enable for this Lua File** / `:PicoLSPEnableLua`, or
+  `files.standaloneLuaGlobs` (Neovim detects `.lua` files under a `.p8`
+  workspace as `pico8-lua` by default).
 - **`.p8.png` / `.p8.rom` warning:** binary carts are intentionally
   unsupported; use a text `.p8` cartridge.
 - **Config warnings:** unknown keys/invalid values warn and fall back to

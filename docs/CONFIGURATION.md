@@ -245,8 +245,11 @@ Editor settings override file keys and do not modify `.picolsp.json`.
 - **Neovim:** pass the same server keys under `settings = { ... }` in
   `require('picolsp').setup({...})`; plugin options include `cmd`,
   `auto_download`, `server_version`, `lua_attachment`, `server_log_level`,
-  `log_file`, and `statusline`. See
-  [`editors/neovim/README.md`](../editors/neovim/README.md).
+  `log_file`, and `statusline`. With the default `lua_attachment = 'auto'`,
+  `.lua` files inside a `.p8` workspace are detected as `pico8-lua` while
+  non-PICO-8 `.lua` files stay `lua` for `lua_ls`; see the
+  [Neovim README](../editors/neovim/README.md) (including the
+  [LazyVim section](../editors/neovim/README.md#lazyvim-and-lazynvim)).
 
 Example VS Code `settings.json` fragment:
 
