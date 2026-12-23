@@ -261,6 +261,7 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   wait_for(500, function()
     return vim.bo.filetype == "lua"
   end, "plain lua filetype")
+  t.eq(#vim.lsp.get_clients({ name = "picolsp", bufnr = vim.api.nvim_get_current_buf() }), 0, "no client on non-PICO-8 lua")
   vim.cmd("PicoLSPEnableLua")
   t.eq(vim.bo.filetype, "pico8-lua")
   wait_for(10000, function()
@@ -409,6 +410,30 @@ t.test("real server integration: custom hook disabled keeps standard LSP", funct
   t.ok(req and req.err == nil, "standard code lens request error")
   t.ok(type(req.result) == "table" and #req.result > 0, "standard code lens budget fallback")
   t.eq(#vim.lsp.get_clients({ name = "picolsp" }), 1)
+  stop_clients()
+  clean_ui()
+end)
+
+t.test("real server integration: lua_attachment overrides pre-setup workspace lua detection", function()
+  local bin = build_server("0.4.0")
+  local project = vim.fn.tempname()
+  vim.fn.mkdir(project, "p")
+  local game = project .. "/game.p8"
+  local lib = project .. "/lib.lua"
+  write_file(game, cart_text("x=1\n#include lib.lua\n"))
+  write_file(lib, "x=1\n")
+  clean_ui()
+  stop_clients()
+  vim.lsp.enable("picolsp", false)
+  vim.cmd("edit " .. vim.fn.fnameescape(lib))
+  t.eq(vim.bo.filetype, "pico8-lua", "pre-setup workspace detection")
+  local pico = require("picolsp")
+  pico.setup({ cmd = bin, log_file = project .. "/picolsp.log", lua_attachment = "never" })
+  t.eq(vim.bo.filetype, "lua", "never resets automatic pico8-lua detection")
+  vim.wait(300, function()
+    return false
+  end)
+  t.eq(#vim.lsp.get_clients({ name = "picolsp" }), 0, "never avoids attaching workspace lua")
   stop_clients()
   clean_ui()
 end)

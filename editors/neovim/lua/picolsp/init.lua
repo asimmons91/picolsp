@@ -362,16 +362,20 @@ function M.setup(opts)
   pcall(vim.treesitter.language.register, "lua", { "pico8", "pico8-lua" })
   register_autocmds()
 
-  -- Existing buffers opened before setup get the registered filetype.
+  -- Existing buffers opened before setup get the configured filetype. Under
+  -- auto, detect workspace .lua files; under never/always, undo pre-setup
+  -- ftdetect workspace detection so plain lua overrides still apply.
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(buf) then
       local name = vim.api.nvim_buf_get_name(buf)
       local ft = vim.bo[buf].filetype
       if name:lower():match("%.p8$") and (ft == "" or ft == "text") then
         vim.bo[buf].filetype = "pico8"
-      elseif name:lower():match("%.lua$") and ft == "lua" and opts.lua_attachment == "auto" then
-        if filetype.lua_filetype(name, buf) == "pico8-lua" then
+      elseif name:lower():match("%.lua$") then
+        if opts.lua_attachment == "auto" and ft == "lua" and filetype.lua_filetype(name, buf) == "pico8-lua" then
           vim.bo[buf].filetype = "pico8-lua"
+        elseif opts.lua_attachment ~= "auto" and ft == "pico8-lua" and filetype.is_pico8_workspace(name) then
+          vim.bo[buf].filetype = "lua"
         end
       end
     end

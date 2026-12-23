@@ -558,7 +558,7 @@ from the snapshot `contributors` only (no extra server call beyond pull).
     `.lua` under a `.p8` workspace is detected as `pico8-lua` (LuaLS stays out)
     and other `.lua` remains `lua`; `"never"`/`"always"` keep plain `lua`.
     Headless tests use
-    `nvim --headless -u tests/minimal_init.lua -l tests/run.lua` (24 passing
+    `nvim --headless -u tests/minimal_init.lua -l tests/run.lua` (25 passing
     with Neovim 0.13.0).
   - VS Code: extension settings flatten `picolsp.*` keys and map onto the
     server section via a custom `workspace/configuration` middleware that
