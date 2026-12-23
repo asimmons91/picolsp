@@ -1280,8 +1280,10 @@ implemented and both plugins kept thin.
 
 ## Phase 8 — Release hardening, distribution, and maintenance
 
-**Status:** Approach decisions recorded (see "Decisions recorded" below);
-release tooling, accounts, and execution pending.
+**Status:** Implemented — release/CI/maintenance tooling, fuzz/benchmark
+gates, PICO-8 update/release documentation, backlog, and community files
+complete; local dry-run verification recorded (see
+[PHASE_8.md](specs/PHASE_8.md) §11).
 
 **Goal:** Make PicoLSP easy to install and update, trustworthy in CI, and
 sustainable as a hobby project across Pico-8 and editor changes.
@@ -1406,24 +1408,22 @@ sustainable as a hobby project across Pico-8 and editor changes.
   secrets.
 
 ### Remaining open items
-- Concrete release tooling/config: GoReleaser/CI workflow files, artifact
-  naming/archive formats, pre-release channel mechanics, plugin release
-  packaging/tag automation, and the written release checklist.
-- Finalize CI details during implementation: required-check list, benchmark
-  suite/baseline storage and exact regression thresholds/statistical method,
-  lint configuration, scheduled fuzz budgets, and confirming macOS/Windows
-  runner behavior.
-- Cosign/SBOM tooling setup and verification documentation; whether to
-  advertise signature verification; publish accounts/secrets (VS Code
-  Marketplace PAT, optional Open VSX); verify `go install` module hygiene.
-- Write actual community files (CoC contact, security reporting setup, issue/
-  PR template wording, CONTRIBUTING text); decide on enabling Discussions or
-  a docs site later.
-- Pico-8 release watch cadence/owner, `SUPPORTED_PICO8` location/format, and
-  running the update checklist dry run with recorded results.
-- Verify Phase 8 exit criteria: clean-environment install tests for manual
-  binary and plugins, tagged-release dry run across all six targets, and
-  backlog recorded in docs.
+- Resolved during Phase 8 implementation (see
+  [PHASE_8.md](specs/PHASE_8.md) §11 and
+  [RELEASING.md](RELEASING.md)): GoReleaser config/artifacts/SBOM/cosign
+  hooks, CI matrix/lint/plugins/benchmark/fuzz/vuln workflows, Dependabot,
+  benchmark gate/baseline seeding policy, fuzz targets, PICO-8 update and
+  release checklists with dry-run records, backlog, community/security/issue
+  files, version policy/docs, `SUPPORTED_PICO8`, and local clean-environment
+  dry-run verification.
+- Not executed by maintainer decision: creating immutable tags/GitHub
+  Releases, keyless cosign signing in CI, published-artifact clean-install
+  verification, and marketplace/Open VSX publishing (VS Code VSIX assets are
+  attached to GitHub Releases only). CI on `main` will seed the `benchmarks`
+  branch; pull requests warn/skip until it exists.
+- Deferred candidates live in [BACKLOG.md](BACKLOG.md); historical PICO-8
+  profiles, binary cart import/write, and richer optional plugins remain
+  deferred as documented.
 
 ---
 

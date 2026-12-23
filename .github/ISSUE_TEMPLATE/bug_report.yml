@@ -1,0 +1,70 @@
+name: Bug report
+description: Report incorrect server, plugin, CLI, or LSP behavior.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Include a minimal reproduction and logs
+        where possible. For security issues, use private vulnerability
+        reporting instead of a public issue.
+  - type: input
+    id: pico8-version
+    attributes:
+      label: PICO-8 version/build
+      description: Output of PICO-8's version command or the exact release/build/platform.
+      placeholder: "0.2.7 linux-amd64"
+    validations:
+      required: true
+  - type: input
+    id: server-version
+    attributes:
+      label: PicoLSP server version
+      description: Output of `picolsp version --json` or `picolsp version`.
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: input
+    id: plugin-versions
+    attributes:
+      label: Plugin/editor versions
+      description: Neovim/plugin version and/or VS Code/extension version, or "CLI only"/"manual LSP".
+      placeholder: "Neovim 0.13.0 / picolsp.nvim 0.4.0; VS Code 1.100 / extension 0.4.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Linux x64, macOS arm64, Windows x64"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Paste a minimal `.p8` cart and any `#include` files/config, or exact steps.
+      render: lua
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / steps / additional context
+      description: Server logs (`:PicoLSPLog` / PicoLSP output channel / `--log-file`), LSP trace, or diagnostic output.
+    validations:
+      required: false

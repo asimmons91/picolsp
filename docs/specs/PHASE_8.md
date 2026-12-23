@@ -1,6 +1,6 @@
 # Phase 8 — Release Hardening, Distribution, and Maintenance
 
-**Status:** Draft
+**Status:** Stable (Phase 8 implemented; see §11)
 **Phase:** 8
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -366,3 +366,70 @@ Phase 8 is complete when:
   hosted benchmark dashboards; docs site (until needed); GitHub Discussions
   (until needed); telemetry; new language features (all feature work belongs
   to earlier phases or the deferred backlog).
+
+## 11. Implementation notes
+
+- **Release tooling:** `.goreleaser.yaml` builds six `CGO_ENABLED=0`,
+  `-trimpath`, `-s -w` static-server archives named
+  `picolsp_<version>_<goos>_<goarch>.{tar.gz,zip}` with archive-root
+  `picolsp`/`picolsp.exe`, `LICENSE`, `README.md`; `checksums.txt` covers all
+  archives plus `picolsp_<version>_sbom.cdx.json` (Syft CycloneDX JSON with
+  `picolsp` metadata/version and Go module components); `signs` config signs
+  `checksums.txt` into `checksums.txt.sigstore.json` (keyless GitHub OIDC in
+  CI; local-key smoke in the dry run). `scripts/verify-release-assets.mjs`
+  checks archive roots, checksums, SBOM, and host binary output;
+  `scripts/release-dry-run.sh` runs config check, snapshot build, verification,
+  cosign local-key smoke, clean unpack, and a fresh local `go install`.
+- **CI/quality:** `.github/workflows/ci.yml` has `fmt-vet`, `lint`, `test`
+  matrix (ubuntu race, macOS/Windows `go test`), `cross-build`, `plugins`
+  (Neovim headless; VS Code unit/build, Xvfb extension-host smoke, one-target
+  VSIX packaging/verification), `benchmark` (Go-change filter, benchstat
+  comparison via `scripts/benchmark-gate.mjs`, artifact upload, main baseline
+  update to orphan `benchmarks` branch via
+  `scripts/publish-benchmark-baseline.sh`; warns/skips when baseline absent),
+  main/dispatch `fuzz-smoke`, and `govulncheck`. `.github/workflows/schedule.yml`
+  runs weekly/manual fuzz-smoke and govulncheck. `.github/dependabot.yml`
+  covers Go modules, Actions, and `editors/vscode` npm dependencies.
+  `.golangci.yml` (v2) enables only `govet`, `staticcheck`, `ineffassign`,
+  `unused`, `errcheck` with documented exclusions for existing CLI/cleanup
+  patterns and baseline findings; `actionlint` validates workflows.
+- **Fuzz/benchmarks:** added `FuzzLuaCATS`, renamed assembly fuzz target to
+  `FuzzAssembly`, split counting benchmarks to
+  `BenchmarkCountTokensMaxCart`/`BenchmarkCountCharsMaxCart`, added
+  `BenchmarkCartParse`, and renamed tracked benchmarks to the §5.2 names
+  (`BenchmarkLexMaxCart`, `BenchmarkParseMaxCart`, `BenchmarkAssembleCart`,
+  `BenchmarkCompletionMaxCart`, `BenchmarkInlayHintsMaxCart`,
+  `BenchmarkWorkspaceIndexLarge`, `BenchmarkReferencesLarge`,
+  `BenchmarkRenamePlanLarge`, `BenchmarkWorkspaceSymbolsLarge`,
+  `BenchmarkFormattingMaxCart`, `BenchmarkSemanticTokensMaxCart`).
+  `scripts/fuzz-smoke.sh` runs all seven targets with `FUZZTIME`/duration
+  override; `scripts/benchmark-gate.mjs` parses benchstat CSV (ignoring
+  ungated `B/s` tables) with 25% sec/op fail, 15-25% sec/op warning, 30%
+  B/op/allocs/op fail gates and Node unit tests.
+- **Maintainer decisions recorded during implementation:** local release dry
+  run only (no tags, GitHub Releases, or publishing yet); VS Code release
+  assets are attached to GitHub Releases only (no Marketplace/Open VSX
+  publishing steps); `CODE_OF_CONDUCT.md` contact is the maintainer GitHub
+  profile `@asimmons91` (no email); benchmark baseline is auto-seeded/updated
+  by CI on `main` with missing baseline warning/skip on PRs; local validation
+  tools pinned in `mise.toml` (`goreleaser 2.20.7`, `golangci-lint 2.16.0`,
+  `cosign 3.1.7`, `syft 1.58.0`, `actionlint 1.7.12`, `govulncheck v1.11.0`,
+  `benchstat` pseudo-version, `neovim 0.13.0`).
+- **Docs/community:** added `CHANGELOG.md`, `docs/RELEASING.md` (versioning,
+  artifacts/verification, release checklist, CI gates, benchmark/fuzz policy,
+  PICO-8 update checklist + 0.2.7 dry-run record, clean-env verification and
+  local dry-run record, rollback/support), `docs/BACKLOG.md`, `CONTRIBUTING.md`,
+  `CODE_OF_CONDUCT.md` (Contributor Covenant v2.1), `SECURITY.md` (GitHub
+  private vulnerability reporting), issue forms (`bug_report.yml`,
+  `feature_request.yml`, `pico8_release.yml`, `config.yml`), PR template,
+  updated `README.md` quick start/link map/support statement, and
+  `internal/version.SUPPORTED_PICO8` alias. `README`/docs link map verified;
+  local checks (`mise run check`, `lint`, `vuln`, `cross`, `test-scripts`,
+  `fuzz-smoke` 1s smoke, `release-dry-run`), Neovim 20 tests, VS Code 17 unit
+  tests + extension-host smoke + six VSIX packaging/verification, clean-unpack,
+  local `go install`, and clean VSIX install checks passed on Linux amd64.
+- **Deferred/not executed by decision:** immutable tags, GitHub Release
+  creation, keyless OIDC signing in CI, published server assets for VSIX
+  download, post-release verification from published artifacts, and
+  marketplace/Open VSX publishing. CI on `main` will seed the `benchmarks`
+  branch; PRs warn until it exists.

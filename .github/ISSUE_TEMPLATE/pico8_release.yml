@@ -1,0 +1,48 @@
+name: New stable PICO-8 release
+description: Report a new stable PICO-8 release so the update checklist can run.
+title: "[PICO-8 release]: "
+labels:
+  - pico8-update
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pre-release/beta PICO-8 builds are not targeted. Report stable releases
+        only; the maintainer runs the PICO-8 update checklist in
+        `docs/RELEASING.md`.
+  - type: input
+    id: version
+    attributes:
+      label: PICO-8 version
+      placeholder: "0.2.7"
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build / platform
+      description: Exact build identifier and platform from PICO-8 if available.
+      placeholder: "linux-amd64"
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Official source / release notes URL
+      placeholder: "https://www.lexaloffle.com/bbs/?tid=..."
+    validations:
+      required: true
+  - type: textarea
+    id: highlights
+    attributes:
+      label: Changelog highlights
+      description: API, dialect, token/character limit, cart format, or include behavior changes you noticed.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Example carts / affected behavior
+      description: Optional minimal examples or cart files demonstrating behavior changes.
+    validations:
+      required: false
