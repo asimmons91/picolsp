@@ -21,7 +21,9 @@ for `1.0.0`.
 
 ### VS Code
 
-- No unreleased VS Code extension changes yet.
+- Updated extension dev dependencies (`@types/vscode`, `esbuild`,
+  `typescript`, `@vscode/test-electron`, `@vscode/vsce`) and raised the
+  minimum supported VS Code version to 1.150 (`engines.vscode: ^1.150.0`).
 
 ## [0.4.0] - 2026-12-23
 

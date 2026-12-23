@@ -1268,7 +1268,7 @@ implemented and both plugins kept thin.
   §10 and [PROTOCOL.md](PROTOCOL.md)): finalized protocol v1 schema/examples
   (including additive `occurrences`), server negotiation/notifications/pull
   tests, Neovim plugin modules/headless tests (Neovim 0.13.0), VS Code
-  extension (`engines.vscode ^1.91.0`, `vscode-languageclient ^12.0.0`),
+  extension (`engines.vscode ^1.150.0`, `vscode-languageclient ^12.0.0`),
   self-authored grammar, settings mapping, vitest unit tests, extension-host
   smoke, six-target VSIX packaging/verification, publisher `asimmons91`,
   version `0.4.0` constants, statusline/breakdown/command docs, and

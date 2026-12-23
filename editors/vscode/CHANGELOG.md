@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Raised the minimum supported VS Code version to 1.150
+  (`engines.vscode: ^1.150.0`) and updated extension dev dependencies.
+
 ## 0.4.0
 
 - Initial VS Code extension release for PicoLSP 0.4.0.

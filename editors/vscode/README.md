@@ -7,7 +7,7 @@ budget feedback in a status bar item and Markdown breakdown.
 
 ## Requirements
 
-- VS Code **1.91+** (`engines.vscode: ^1.91.0`, pinned
+- VS Code **1.150+** (`engines.vscode: ^1.150.0`, pinned
   `vscode-languageclient` 12)
 - One of the platform-specific VSIXs, or a custom `picolsp.binaryPath`
 - Supported bundled targets: `linux-x64`, `linux-arm64`, `darwin-x64`,

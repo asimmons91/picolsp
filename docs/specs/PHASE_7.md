@@ -269,7 +269,7 @@ plugin.
   `src/breakdown.ts`, `src/settings.ts`, `syntaxes/pico8.tmLanguage.json`,
   `language-configuration.json`, `scripts/package-targets.*`, tests,
   `README.md`, `CHANGELOG.md`, `LICENSE`.
-- `engines.vscode`: recent stable baseline **`^1.90.0`** (exact value
+- `engines.vscode`: recent stable baseline **`^1.150.0`** (exact value
   recorded at implementation together with the pinned
   `vscode-languageclient` major version).
 - Contributions:
@@ -527,7 +527,7 @@ from the snapshot `contributors` only (no extra server call beyond pull).
   - Version/publishing constants: server minimum and plugin pinned server
     version `0.4.0`; Neovim and VS Code plugin versions `0.4.0`;
     VS Code publisher/extension ID `asimmons91.picolsp`; VS Code
-    `engines.vscode` `^1.91.0` with `vscode-languageclient` `^12.0.0`.
+    `engines.vscode` `^1.150.0` with `vscode-languageclient` `^12.0.0`.
   - Neovim: Neovim 0.11+ built-in `vim.lsp.config()`/`vim.lsp.enable()`;
     snapshot storage/active-context selection/compact text/Markdown breakdown
     in `lua/picolsp/statusline.lua`; checksum-verified downloader uses
