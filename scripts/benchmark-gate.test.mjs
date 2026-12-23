@@ -83,6 +83,19 @@ function quietly(fn) {
   }
 }
 
+test("--skip-sec-op ignores timing regressions but keeps allocation gates", () => {
+  const rows = parseBenchstatCSV(sampleCSV);
+  const findings = evaluateGate(rows, { skipSecOp: true });
+  assert.equal(findings.some((f) => f.metric === "sec/op"), false);
+  assert.equal(findings.filter((f) => f.severity === "failure").length, 1);
+  assert.equal(findings.find((f) => f.severity === "failure").metric, "B/op");
+  const allocationOnly = sampleCSV
+    .replace("100,0%,140,0%,+40.00%,p=0.000", "100,0%,110,0%,+10.00%,p=0.000")
+    .replace("100,0%,140,0%,+40.00%,p=0.200", "100,0%,110,0%,+10.00%,p=0.200");
+  const pass = quietly(() => runCli(["--skip-sec-op", allocationOnly]));
+  assert.equal(pass.result, 0);
+});
+
 test("CLI exits non-zero on failures and zero on warnings", () => {
   const fail = quietly(() => runCli([sampleCSV]));
   assert.equal(fail.result, 1);
