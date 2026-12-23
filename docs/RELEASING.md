@@ -317,10 +317,10 @@ On a new stable release:
   the CI `benchmark` job auto-seeds the `benchmarks` branch on the first `main`
   run and warns/skips comparison until it exists.
 
-**Tag-triggered steps not executed in the local dry run** (maintainer chose no
-tags/releases yet): pushing tags, creating GitHub Releases, keyless OIDC
-signing, downloading a published server release for VSIX bundling, and plugin
-tag releases. Run the checklist above when the maintainer approves a release.
+**Tag-triggered steps not exercised by the local dry run:** pushing tags,
+creating GitHub Releases, keyless OIDC signing, downloading a published server
+release for VSIX bundling, and plugin tag releases. Run the checklist above
+for each publication.
 
 ## 7. Support expectations and maintenance
 
