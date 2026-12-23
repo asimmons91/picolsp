@@ -57,7 +57,7 @@ exception is editor file-rename rewriting of the filename portion of
 | `internal/analysis` | Pure per-unit analysis: assembled cart/standalone analysis snapshot, diagnostics/budget/breakdown, symbols, completion/hover/signatures/definitions/references, semantic tokens, inlay hints, folding, formatting/code-action models |
 | `internal/format` | Whitespace/indentation-only formatter, range planning, token-invariant and budget checks |
 | `internal/config` | `.picolsp.json`/LSP settings validation, precedence/layering, POSIX-style glob matching |
-| `internal/index` | Workspace-wide symbol/reference/include index and queries |
+| `internal/index` | Workspace-wide immutable symbol occurrence/reference index and queries (references, rename candidates, workspace symbols) |
 | `internal/refactor` | Workspace rename planning, conflict checks, `#include` path rewrite planning |
 | `internal/workspace` | Folders, discovery, overlays, include graph, immutable snapshots, caches, watchers, multi-root config |
 | `internal/lsp` | LSP framing/transport, capabilities, handlers for diagnostics, budget feedback, navigation, completion, formatting, code actions, semantic tokens, inlay hints, folding, file operations; optional custom budget protocol |
