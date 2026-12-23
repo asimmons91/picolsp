@@ -157,9 +157,9 @@ is required for the current release process.
   - `lint`: `mise run lint` (`.golangci.yml` minimal linters `govet`,
     `staticcheck`, `ineffassign`, `unused`, `errcheck` with documented
     exclusions, plus `actionlint` on workflows).
-  - `test` matrix: `ubuntu-latest` runs `mise run race`; `macos-latest` and
-    `windows-latest` run `mise run test`; all run build + CLI/`version --json`
-    smoke + cart check.
+  - `test` matrix: `ubuntu-latest` runs `mise run race`; `macos-15-intel`
+    (amd64, per ROADMAP) and `windows-latest` run `mise run test`; all run
+    build + CLI/`version --json` smoke + cart check.
   - `cross-build`: `mise run cross` (`CGO_ENABLED=0` all six targets).
   - `plugins`: Neovim headless tests; VS Code `npm ci`, unit tests/build,
     extension-host smoke under Xvfb, and one-target VSIX packaging/verification

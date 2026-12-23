@@ -158,7 +158,7 @@ schedule):
 - **`.github/workflows/ci.yml`** (pull_request, push main; minimal
   permissions; concurrency cancel-in-progress):
   - `fmt-vet`: `gofmt -l` check, `go vet ./...`.
-  - `test` (matrix ubuntu-latest full; macos-latest + windows-latest):
+  - `test` (matrix ubuntu-latest full; macos-15-intel + windows-latest amd64):
     ubuntu runs `go test -race ./...`, other OS run `go test ./...`;
     includes catalog/schema/config/CLI/LSP integration tests per platform
     where supported; schema validation (`docs/schemas/picolsp.schema.json`
@@ -381,8 +381,8 @@ Phase 8 is complete when:
   `scripts/release-dry-run.sh` runs config check, snapshot build, verification,
   cosign local-key smoke, clean unpack, and a fresh local `go install`.
 - **CI/quality:** `.github/workflows/ci.yml` has `fmt-vet` (plus LSP spike
-  vet/race tests), `lint`, `test` matrix (ubuntu race, macOS/Windows
-  `go test`), `cross-build`, `plugins`
+  vet/race tests), `lint`, `test` matrix (ubuntu race, macOS Intel/Windows
+  amd64 `go test`), `cross-build`, `plugins`
   (Neovim headless; VS Code unit/build, Xvfb extension-host smoke, one-target
   VSIX packaging/verification), `benchmark` (Go-change filter, benchstat
   comparison via `scripts/benchmark-gate.mjs`, artifact upload, main baseline
