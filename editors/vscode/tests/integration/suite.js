@@ -1,0 +1,205 @@
+"use strict";
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vscode = require("vscode");
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitFor(description, predicate, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const value = await predicate();
+      if (value) {
+        return value;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+    await sleep(100);
+  }
+  throw new Error(
+    `timed out waiting for ${description}${lastError ? `: ${lastError.message || lastError}` : ""}`,
+  );
+}
+
+async function run() {
+  const workspace = process.env.PICOLSP_TEST_WORKSPACE;
+  const serverPath = process.env.PICOLSP_TEST_SERVER;
+  assert(workspace, "PICOLSP_TEST_WORKSPACE is required");
+  assert(serverPath, "PICOLSP_TEST_SERVER is required");
+
+  const extension = vscode.extensions.getExtension("asimmons91.picolsp");
+  assert(extension, "extension asimmons91.picolsp not found");
+  const api = await extension.activate();
+  assert(api && api.manager, "extension activation did not return the test API");
+
+  const languages = await vscode.languages.getLanguages();
+  assert(languages.includes("pico8"), "pico8 language not contributed");
+  assert(languages.includes("pico8-lua"), "pico8-lua language not contributed");
+
+  await waitFor("language client running with snapshots", async () => {
+    return api.manager.running && api.compatibility && api.snapshots.length > 0;
+  });
+  assert.strictEqual(api.compatibility.customEnabled, true, "custom budget protocol should negotiate");
+  assert.strictEqual(api.compatibility.protocolVersion, 1);
+  assert.strictEqual(api.resolution && api.resolution.source, "override");
+
+  const gamePath = path.join(workspace, "game.p8");
+  const gameUri = vscode.Uri.file(gamePath);
+  const gameDoc = await vscode.workspace.openTextDocument(gameUri);
+  assert.strictEqual(gameDoc.languageId, "pico8");
+  const editor = await vscode.window.showTextDocument(gameDoc);
+  assert.strictEqual(editor.document.languageId, "pico8");
+
+  const gameSnapshot = await waitFor("game.p8 budget snapshot", async () => {
+    return api.snapshots.find((snap) => snap.unit.uri === gameUri.toString());
+  });
+  assert.strictEqual(gameSnapshot.unit.name, "game.p8");
+  assert.strictEqual(gameSnapshot.unit.kind, "cart");
+  assert.strictEqual(gameSnapshot.warningThreshold, 95, "settings were not bridged to the server");
+  assert(gameSnapshot.tokens && gameSnapshot.tokens.limit === 8192);
+  assert(gameSnapshot.contributors && gameSnapshot.contributors.some((c) => c.kind === "cart-tab"));
+
+  await waitFor("status bar text for cart", async () => {
+    return typeof api.activeStatusText === "string" && api.activeStatusText.startsWith("PICO-8 ");
+  });
+  assert(/^PICO-8 \d+\/8192 tok · \d+\/65535 ch$/.test(api.activeStatusText), `unexpected status text: ${api.activeStatusText}`);
+  assert.strictEqual(api.outputChannel.name, "PicoLSP");
+
+  // Budget breakdown command opens an untitled Markdown document.
+  await vscode.commands.executeCommand("picolsp.showBudgetBreakdown");
+  const mdEditor = await waitFor("budget breakdown editor", async () => {
+    const active = vscode.window.activeTextEditor;
+    return active && active.document.languageId === "markdown" ? active : undefined;
+  });
+  const breakdown = mdEditor.document.getText();
+  assert(breakdown.includes("# PICO-8 Budget — game.p8"), "breakdown heading missing");
+  assert(breakdown.includes("**Warning threshold:** 95%"), "breakdown threshold missing");
+  assert(breakdown.includes("| **Total** | |"), "breakdown total missing");
+  await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+
+  // Version info command returns extension/server/PICO-8/protocol versions.
+  const versionLines = await vscode.commands.executeCommand("picolsp.showVersionInfo");
+  const versionText = Array.isArray(versionLines) ? versionLines.join("\n") : String(versionLines ?? "");
+  assert(versionText.includes("PicoLSP extension version: 0.4.0"), "version info missing extension version");
+  assert(versionText.includes("Server version: 0.4.0"), "version info missing server version");
+  assert(versionText.includes("Target PICO-8 version: 0.2.7"), "version info missing target PICO-8 version");
+  assert(versionText.includes("extension [1], server [1]"), "version info missing protocol versions");
+
+  // Logs command reveals the output channel without throwing.
+  await vscode.commands.executeCommand("picolsp.showLogs");
+
+  // Included .lua attaches in parent cart context and breakdown includes summary.
+  const libPath = path.join(workspace, "lib.lua");
+  const libDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(libPath));
+  assert.strictEqual(libDoc.languageId, "lua");
+  await vscode.window.showTextDocument(libDoc);
+  await waitFor("included lua status", async () => {
+    return typeof api.activeStatusText === "string" && api.activeStatusText.startsWith("PICO-8 ");
+  });
+  const libUri = vscode.Uri.file(libPath).toString();
+  await vscode.commands.executeCommand("picolsp.showBudgetBreakdown");
+  const includedEditor = await waitFor("included lua breakdown editor", async () => {
+    const active = vscode.window.activeTextEditor;
+    return active && active.document.languageId === "markdown" ? active : undefined;
+  });
+  const includedBreakdown = includedEditor.document.getText();
+  assert(includedBreakdown.includes("This file contributes:"), "included breakdown missing contribution summary");
+  assert(includedBreakdown.includes("(occurrences: 1)"), "included breakdown missing occurrence count");
+  await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+
+  // Explicit pico8-lua opt-in and standalone snapshot.
+  const lonePath = path.join(workspace, "lone.lua");
+  const loneDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(lonePath));
+  assert.strictEqual(loneDoc.languageId, "lua");
+  await vscode.window.showTextDocument(loneDoc);
+  await vscode.commands.executeCommand("picolsp.enableForCurrentFile");
+  const loneUri = vscode.Uri.file(lonePath).toString();
+  await waitFor("pico8-lua language mode", async () => {
+    const active = vscode.window.activeTextEditor;
+    return active && active.document.languageId === "pico8-lua";
+  });
+  await waitFor("standalone snapshot", async () => {
+    return api.snapshots.find((snap) => snap.unit.uri === loneUri && snap.unit.kind === "standalone");
+  });
+  await waitFor("standalone status", async () => {
+    return typeof api.activeStatusText === "string" && api.activeStatusText.startsWith("PICO-8 (standalone) ");
+  });
+
+  // Restart command recreates the client and snapshots still arrive.
+  await vscode.commands.executeCommand("picolsp.restartServer");
+  await waitFor("client restarted with snapshots", async () => {
+    return api.manager.running && api.snapshots.length > 0;
+  });
+
+  // Disabling the custom hook omits custom capability/status but standard LSP
+  // code lens remains available as complete budget fallback.
+  const configuration = vscode.workspace.getConfiguration("picolsp");
+  await configuration.update("experimental.budgetNotifications", false, vscode.ConfigurationTarget.Workspace);
+  await waitFor("config-disabled client restart", async () => {
+    return (
+      api.manager.running &&
+      api.compatibility &&
+      api.compatibility.customEnabled === false &&
+      api.compatibility.reason === "config-disabled"
+    );
+  });
+  const reopenedGame = await vscode.workspace.openTextDocument(gameUri);
+  await vscode.window.showTextDocument(reopenedGame);
+  await waitFor("custom status hidden when disabled", async () => {
+    return api.activeStatusText === undefined;
+  });
+  const lenses = await vscode.commands.executeCommand(
+    "vscode.executeCodeLensProvider",
+    gameUri,
+  );
+  assert(Array.isArray(lenses) && lenses.length > 0, "standard code lens budget feedback missing when custom hook disabled");
+
+  // Older server binary produces a clear compatibility failure while keeping
+  // standard LSP features enabled.
+  const oldServerPath = process.env.PICOLSP_TEST_OLD_SERVER;
+  assert(oldServerPath, "PICOLSP_TEST_OLD_SERVER is required");
+  await configuration.update(
+    "experimental.budgetNotifications",
+    true,
+    vscode.ConfigurationTarget.Workspace,
+  );
+  await waitFor("custom protocol re-enabled", async () => {
+    return api.manager.running && api.compatibility && api.compatibility.customEnabled === true;
+  });
+  await configuration.update("binaryPath", oldServerPath, vscode.ConfigurationTarget.Workspace);
+  await waitFor("old-server compatibility check", async () => {
+    return (
+      api.manager.running &&
+      api.compatibility &&
+      api.compatibility.reason === "server-too-old" &&
+      api.compatibility.customEnabled === false &&
+      api.compatibility.serverVersion === "0.3.0"
+    );
+  });
+  const oldGame = await vscode.workspace.openTextDocument(gameUri);
+  await vscode.window.showTextDocument(oldGame);
+  const oldLenses = await waitFor("standard code lens with old server", async () => {
+    const result = await vscode.commands.executeCommand(
+      "vscode.executeCodeLensProvider",
+      gameUri,
+    );
+    return Array.isArray(result) && result.length > 0 ? result : undefined;
+  });
+  assert(oldLenses.length > 0, "standard LSP fallback missing for old server");
+  await waitFor("old server custom status hidden", async () => {
+    return api.activeStatusText === undefined;
+  });
+
+  if (process.env.PICOLSP_TEST_RESULT) {
+    fs.writeFileSync(process.env.PICOLSP_TEST_RESULT, "PICO_LSP_SMOKE_OK\n");
+  }
+  console.log("PicoLSP extension-host smoke test passed");
+}
+
+module.exports = { run };

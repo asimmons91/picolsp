@@ -1,5 +1,6 @@
 [tools]
 go = "1.27.5"
+node = "24.24.0"
 
 [tasks.build]
 description = "Build the picolsp binary"
