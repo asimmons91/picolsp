@@ -411,8 +411,9 @@ Phase 8 is complete when:
   ungated `B/s` tables) with 25% sec/op fail, 15-25% sec/op warning, 30%
   B/op/allocs/op fail gates and Node unit tests.
 - **Maintainer decisions recorded during implementation:** local release dry
-  run only (no tags, GitHub Releases, or publishing yet); VS Code release
-  assets are attached to GitHub Releases only (no Marketplace/Open VSX
+  run is used for validation before publication, while tags, GitHub Releases,
+  and plugin publishing are triggered separately by the maintainer; VS Code
+  release assets are attached to GitHub Releases only (no Marketplace/Open VSX
   publishing steps); `CODE_OF_CONDUCT.md` contact is the maintainer GitHub
   profile `@asimmons91` (no email); benchmark baseline is auto-seeded/updated
   by CI on `main` with missing baseline warning/skip on PRs; local validation

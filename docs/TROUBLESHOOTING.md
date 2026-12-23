@@ -46,7 +46,7 @@ In editors:
 - Verify the binary directly: `picolsp version --json` (or run the path
   configured in the plugin with that argument).
 - **Neovim binary resolution order:** `opts.cmd` → `picolsp` on `PATH` →
-  cached `stdpath('data')/picolsp/<version>/picolsp[.exe]` → optional
+  cached `stdpath('data')/picolsp/0.4.0/picolsp[.exe]` → optional
   `auto_download = true` GitHub Release download. If `opts.cmd` is set,
   `:PicoLSPUpdate` refuses to overwrite it. Check `:checkhealth picolsp`.
 - **VS Code binary resolution:** `picolsp.binaryPath` (if non-empty) → bundled

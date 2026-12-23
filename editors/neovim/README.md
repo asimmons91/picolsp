@@ -139,7 +139,7 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 
 1. `opts.cmd` explicit server binary path.
 2. `picolsp` executable on `PATH` (covers Mason or system installs).
-3. Cached `stdpath('data')/picolsp/<version>/picolsp[.exe]`.
+3. Cached `stdpath('data')/picolsp/0.4.0/picolsp[.exe]`.
 4. If `auto_download = true`, download and verify the pinned/configured
    version from GitHub Releases (see below); otherwise show an error with
    install instructions. Discovery/download failure never prevents Neovim
@@ -148,9 +148,9 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 ### Download contract and security
 
 Downloads use HTTPS from
-`https://github.com/asimmons91/picolsp/releases/download/v<version>/`:
+`https://github.com/asimmons91/picolsp/releases/download/v0.4.0/`:
 
-- `picolsp_<version>_<goos>_<goarch>.tar.gz` on Linux/Darwin, `.zip` on
+- `picolsp_0.4.0_<goos>_<goarch>.tar.gz` on Linux/Darwin, `.zip` on
   Windows (`goos` = `linux|darwin|windows`, `goarch` = `amd64|arm64`).
 - `checksums.txt` lists `<64-hex-sha256>  <asset-filename>` lines.
 - The archive SHA-256 is verified with `vim.fn.sha256` against `checksums.txt`
@@ -159,7 +159,7 @@ Downloads use HTTPS from
 - The archive is extracted into a temporary directory under the cache with
   `tar`/`unzip`; the extracted `picolsp[.exe]` is optionally checked against a
   published binary checksum line, marked executable, and atomically swapped
-  into `<cache>/<version>/picolsp[.exe]`. A failed check or extraction leaves
+  into `<cache>/0.4.0/picolsp[.exe]`. A failed check or extraction leaves
   any previous binary intact.
 - Old cached versions are removed after a successful swap.
 - `auto_download` runs only during setup/start when no binary exists; there

@@ -19,9 +19,8 @@ expectations.
   over stdio. Server binaries and VSIXs target Linux, macOS, and Windows on
   `amd64`/`arm64`.
 
-> Note: public tags/releases are still being prepared for the initial release;
-> commands and asset names in the docs use `<version>`/`v<X.Y.Z>` placeholders
-> until the first tag is published.
+> **Current release:** server `v0.4.0`, VS Code extension `vscode/v0.4.0`,
+> and Neovim plugin `nvim/v0.4.0`.
 
 ## Where to get help
 

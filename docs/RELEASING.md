@@ -272,8 +272,7 @@ On a new stable release:
 ## 6. Clean-environment verification and dry-run record
 
 **Local release dry run (2026-12-23, Linux amd64, Go 1.27.5, GoReleaser
-2.20.7, cosign 3.1.7, syft 1.58.0; no tags/Releases created per maintainer
-decision):**
+2.20.7, cosign 3.1.7, syft 1.58.0):**
 
 - `mise run release-dry-run`:
   - `goreleaser check`: configuration valid (`.goreleaser.yaml`).
@@ -298,9 +297,10 @@ decision):**
     default `dev`; tagged `go install ...@vX.Y.Z` is verified after an actual
     release is published).
 - Plugin/clean-install checks recorded in Phase 7 and re-run for this branch:
-  Neovim 20 headless tests pass (including PATH/cmd/cache resolution and
-  mocked verified download/checksum failures); VS Code 17 unit tests,
-  extension-host smoke (real server + older-server compatibility), and
+  Neovim 25 headless tests pass (including PATH/cmd/cache resolution, LazyVim
+  filetype detection, and mocked verified download/checksum failures); VS Code
+  17 unit tests, extension-host smoke (real server + older-server
+  compatibility), and
   six-target VSIX packaging/verification pass; VSIX bundles are verified by
   `scripts/verify-packages.mjs` (archive inspection and host `version --json`).
   Clean-environment plugin checks also exercised: a snapshot server unpacked
