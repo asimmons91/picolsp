@@ -1,149 +1,239 @@
 # PicoLSP
 
-A Language Server Protocol (LSP) server tailored for PICO-8 development that
-understands PICO-8 Lua's differences from standard Lua.
+PICO-8-aware language support for Neovim and VS Code, powered by a
+pure-Go Language Server Protocol (LSP) server. PicoLSP understands PICO-8
+Lua's dialect, `.p8` carts, `#include`s, token/character budgets, and the
+embedded PICO-8 0.2.7 API catalog.
 
-**Status:** Phases 0–8 implemented. PicoLSP includes the pure-Go PICO-8
-lexer/lossless CST/error-tolerant parser and exact token/character counters,
-the lossless `.p8` cart model, include assembly/source maps, budget analysis,
-configuration/workspace snapshots, the embedded PICO-8 0.2.7 API catalog and
-symbol analysis, LuaCATS annotations/types with meta files, workspace-wide
-index/references/rename/workspace symbols, formatting/code actions/semantic
-tokens/inlay hints/folding, the optional custom budget protocol
-(`picolsp/budget` and `picolsp.getBudget`), the Neovim plugin, the VS Code
-extension, and release/CI/maintenance tooling.
+> **Release status:** PicoLSP is preparing its first public release. No
+> public tags or GitHub Releases have been published yet; installation
+> examples use `<version>` / `v<X.Y.Z>` placeholders until the first tag is
+> available.
 
-- **Target PICO-8 version:** 0.2.7 (latest stable only; `SUPPORTED_PICO8`)
-- **Go module:** `github.com/asimmons91/picolsp`
-- **License:** MIT
-- **Support:** hobby/best-effort project. No SLA or timelines; supported
-  versions are the current server/plugin release and latest stable PICO-8.
-  See [`SECURITY.md`](SECURITY.md) for private vulnerability reporting and
-  [`CONTRIBUTING.md`](CONTRIBUTING.md) for development/review expectations.
+## What PicoLSP gives you
+
+- **Exact PICO-8 budget feedback:** token and character counts match PICO-8
+  `INFO` on the assembled program, with diagnostics at the warning threshold
+  and over-limit, plus code lens/hover breakdowns in the editor.
+- **Cart-aware analysis:** text `.p8` carts with `__lua__` sections, `-->8`
+  tabs, multi-tab `.p8:N` includes, and nested/repeated `#include` handling.
+- **PICO-8 dialect support:** PICO-8 shorthand (`?`, `+=`, `!=`, `//`, memory
+  operators, single-line `if`/`while`), error-tolerant parsing, and
+  PICO-8-specific syntax diagnostics.
+- **PICO-8 0.2.7 API catalog:** completion, hover documentation, signature
+  help, go-to-definition, references, rename, and workspace symbols.
+- **LuaCATS types:** annotations, classes/aliases/enums, type checking,
+  user `metaFiles` stubs, and shared included-`.lua` diagnostics.
+- **Editor features:** formatting (whitespace/indentation only), conservative
+  quick fixes, semantic tokens, inlay hints, folding ranges, and workspace
+  file-rename `#include` rewrites.
+- **CLI tools:** `picolsp tokens` and `picolsp check` for scripts and CI.
+
+## Supported versions and platforms
+
+| Component | Supported |
+|---|---|
+| PICO-8 | **0.2.7** (latest stable only) |
+| Server binaries | Linux, macOS, Windows; `amd64` and `arm64` static archives |
+| Neovim plugin | Neovim **0.11+** |
+| VS Code extension | VS Code **1.150+**; target-specific VSIXs |
+| Manual LSP clients | Any client that starts `picolsp` over stdio |
+
+PicoLSP supports **text `.p8` cartridges only** for carts. `.p8.png` and
+`.p8.rom` files are never parsed, decoded, or edited; opening one reports an
+unsupported-format warning. Standalone PICO-8 `.lua` files can be analyzed
+when explicitly configured or opened as `pico8-lua`.
+
+PicoLSP is a hobby/best-effort project with no SLA or guaranteed timelines.
+See [SUPPORT.md](SUPPORT.md) for support expectations and
+[SECURITY.md](SECURITY.md) for private vulnerability reporting.
+
+## Text-only demo
+
+Count the example cart and its included `lib.lua` from a checkout:
+
+```sh
+go run ./cmd/picolsp tokens examples/quickstart/main.p8
+```
+
+```text
+examples/quickstart/main.p8: 55 tokens, 351 chars
+  Tab 1: 43 tokens, 241 chars
+  lib.lua: 12 tokens, 110 chars
+```
+
+`picolsp check` reports cart/include/syntax/budget/type diagnostics and exits
+non-zero on error-severity diagnostics:
+
+```sh
+go run ./cmd/picolsp check examples/quickstart/main.p8
+```
+
+In Neovim or VS Code, open `examples/quickstart/main.p8` with PicoLSP
+installed to see the budget code lens/status bar, diagnostics, hover, and
+completion. Try `:PicoLSPBudget` / `:PicoLSPInfo` in Neovim, or **Show Budget
+Breakdown** / **Show Version Info** in VS Code.
+
+## Install
+
+Choose the channel that matches your editor; see
+[`docs/INSTALL.md`](docs/INSTALL.md) for verification, upgrade, and
+manual-LSP details.
+
+- **Neovim 0.11+:** install [`editors/neovim/`](editors/neovim/README.md) from
+  a plugin release tag or add it to `runtimepath`, then call
+  `require('picolsp').setup({})`. It can use `picolsp` on `PATH`, an explicit
+  `cmd`, or opt-in verified GitHub Release downloads (`auto_download = true`,
+  `:PicoLSPUpdate`).
+- **VS Code 1.150+:** download the platform-specific VSIX
+  (`picolsp-<version>-<target>.vsix`) attached to the `vscode/v<X.Y.Z>`
+  release and install it with VS Code, or build/package locally from
+  [`editors/vscode/`](editors/vscode/README.md). The VSIX bundles the matching
+  static server binary; `picolsp.binaryPath` overrides it.
+  Marketplace/Open VSX publishing is not configured.
+- **Manual server binary:** download
+  `picolsp_<version>_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
+  (Windows) from the server GitHub Releases, verify it against
+  `checksums.txt`, unpack `picolsp`/`picolsp.exe`, and check
+  `picolsp version --json`.
+- **`go install`:** once a server tag is published:
+
+  ```sh
+  go install github.com/asimmons91/picolsp/cmd/picolsp@v<X.Y.Z>
+  ```
+
+- **From source:** `go build ./cmd/picolsp` (requires the Go toolchain in
+  `mise.toml`; see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Quick start
 
-### Manual binary (GitHub Releases)
+1. Install PicoLSP for your editor (or put `picolsp` on `PATH`).
+2. Open a text `.p8` cart or the example `examples/quickstart/main.p8`.
+   `.p8` files use language ID `pico8`.
+3. For standalone PICO-8 `.lua` files, use language ID `pico8-lua`, run
+   **Pico-8: Enable for this Lua File** / `:PicoLSPEnableLua`, or configure
+   `files.standaloneLuaGlobs` in `.picolsp.json`.
+4. Check budget feedback:
+   - Neovim: `:PicoLSPBudget`, `:PicoLSPInfo`, `:checkhealth picolsp`
+   - VS Code: **PicoLSP: Show Budget Breakdown**, **Show Version Info**,
+     **Show Logs**
+5. Run the CLI checks:
 
-Download `picolsp_<version>_<goos>_<goarch>.tar.gz` (Linux/Darwin) or `.zip`
-(Windows) from the [server GitHub Releases](https://github.com/asimmons91/picolsp/releases),
-verify it against `checksums.txt`, and unpack `picolsp`/`picolsp.exe`,
-`LICENSE`, and `README.md`:
+   ```sh
+   picolsp tokens game.p8
+   picolsp check game.p8
+   picolsp version --json
+   ```
 
-```sh
-sha256sum -c checksums.txt
-cosign verify-blob \
-  --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github\.com/asimmons91/picolsp/\.github/workflows/release\.yml@refs/tags/v' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  checksums.txt   # optional keyless signature verification
-picolsp version --json
+## Configuration
+
+PicoLSP reads one workspace-root `.picolsp.json` per workspace folder.
+Editor `picolsp` settings override file keys; built-in defaults are lowest.
+Only the workspace-root file is read (no nested project configs).
+
+Minimal example:
+
+```json
+{
+  "files": {
+    "standaloneLuaGlobs": ["src/**/*.lua"]
+  },
+  "workspace": {
+    "exclude": ["vendor/**", "build"]
+  },
+  "metaFiles": ["*.meta.lua"],
+  "budget": {
+    "warningThreshold": 85,
+    "warnings": true,
+    "codeLens": true
+  },
+  "inlayHints": {
+    "types": true,
+    "parameterNames": false
+  }
+}
 ```
 
-`picolsp` runs the LSP server over stdio with no subcommand (or `--stdio`).
+Key options include `workspace.exclude`, `metaFiles`,
+`files.standaloneLuaGlobs`, `budget.*`, `diagnostics.severities`,
+`inlayHints.*`, and `experimental.budgetNotifications`. Full reference,
+examples, and severity codes are in
+[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) and the
+[JSON schema](docs/schemas/picolsp.schema.json).
 
-### Bonus `go install` channel
-
-Once a server tag is published:
-
-```sh
-go install github.com/asimmons91/picolsp/cmd/picolsp@v<X.Y.Z>
-```
-
-### Editor plugins
-
-- **Neovim 0.11+:** install `editors/neovim/` from a plugin release tag (or
-  add it to `runtimepath`) and call `require('picolsp').setup({})`. It can use
-  `picolsp` on `PATH`, an explicit `cmd`, or opt-in verified GitHub Release
-  downloads (`auto_download = true`, `:PicoLSPUpdate`). See
-  [`editors/neovim/README.md`](editors/neovim/README.md) for options,
-  commands, logs, statusline snippets, and tests.
-- **VS Code 1.150+:** download the platform-specific VSIX
-  (`picolsp-<version>-<target>.vsix`) attached to the
-  `vscode/v<X.Y.Z>` release and install it with VS Code, or build/package
-  locally from `editors/vscode/`. The VSIX bundles the matching static server
-  binary; `picolsp.binaryPath` overrides it. Marketplace/Open VSX publishing
-  is not configured in the release workflow. See
-  [`editors/vscode/README.md`](editors/vscode/README.md).
-
-Manual LSP client setup remains possible: `.p8` carts use language ID
-`pico8`; standalone PICO-8 `.lua` uses explicit `pico8-lua` (or
-`files.standaloneLuaGlobs`); plain `lua` files attach only in Pico-8 project
-contexts. Standard LSP budget code lens/diagnostics/hover work without the
-optional custom budget protocol; `experimental.budgetNotifications` controls
-the custom notifications/pull command.
-
-## CLI usage
+## CLI
 
 ```sh
-picolsp version                  # print server and supported PICO-8 versions
-picolsp version --json           # machine-readable schema v1 version info
-picolsp tokens [--json] FILE...  # count flat Lua or text .p8 carts (- stdin)
-picolsp check [--json] FILE...   # report cart/include/syntax/budget/type diagnostics
-picolsp                          # LSP server over stdio (same as --stdio)
+picolsp version [--json]          # server and supported PICO-8 versions
+picolsp tokens [--json] FILE...   # count tokens/chars; .p8 carts use includes
+picolsp check [--json] FILE...    # cart/include/syntax/budget/type diagnostics
+picolsp                           # LSP server over stdio (same as --stdio)
 ```
 
 Server flags: `--stdio` (default), `--log-level error|warn|info|debug`
 (default `warn`), `--log-file <path>` (appended), and `--tcp <host:port>` for a
-debug-only TCP listener (one session per connection, sequential; no auth).
-stdout carries only LSP frames; logs go to stderr or the log file.
+debug-only TCP listener (one sequential session per connection; no auth;
+loopback recommended). stdout carries only LSP frames; logs go to stderr or
+the log file. See [`docs/CLI.md`](docs/CLI.md) for JSON fields, exit codes,
+stdin handling, and examples.
 
-`picolsp tokens` accepts text `.p8` carts (assembled totals, per-tab/per-file
-breakdown, include/structural diagnostics) and flat `.lua`/text files or `-`
-stdin; `.p8.png`/`.p8.rom` are rejected. `picolsp check` reports
-cart/include/syntax/budget/type diagnostics for carts and standalone
-`.lua`/flat files (resolving the outermost workspace-root `.picolsp.json`
-within the nearest `.git` boundary for `metaFiles`/severity overrides),
-exiting non-zero on error-severity diagnostics or I/O/usage errors.
+## Troubleshooting
 
-The server advertises completion (`.`/`:`), signature help (`(`/`,`), hover,
-go-to-definition, references, prepareRename/rename, workspace symbols,
-document symbols, workspace file operations (`willRenameFiles` include-path
-rewrites), dynamic watchers, background indexing progress, document/range
-formatting, quick-fix code actions, semantic tokens (full/range), inlay hints,
-folding ranges, and the Phase 2 budget surfaces plus optional custom budget
-protocol notifications/pull. Diagnostics are on by default for syntax,
-budget threshold/limit, and LuaCATS types; `metaFiles` user stubs and
-`experimental.budgetNotifications` are configurable via `.picolsp.json` and
-your editor's `picolsp` settings section.
+- **No diagnostics or budget feedback:** confirm the file uses `pico8` (or
+  explicit `pico8-lua`) language mode and that the server starts cleanly.
+- **Server not found / wrong version:** check `picolsp version --json`, the
+  plugin binary resolution order, and the PicoLSP log output. Bundled plugins
+  require server version `0.4.0` or newer for optional custom budget features;
+  standard LSP features still work when custom budget features are disabled.
+- **Standalone `.lua` is inert:** plain `lua` attaches only in Pico-8 project
+  contexts; use `pico8-lua`, **Enable for this Lua File** /
+  `:PicoLSPEnableLua`, or `files.standaloneLuaGlobs`.
+- **`.p8.png` / `.p8.rom` warning:** binary carts are intentionally
+  unsupported; use a text `.p8` cartridge.
+- **Config warnings:** unknown keys/invalid values warn and fall back to
+  defaults; run `picolsp check` or check the editor log for messages.
 
-## Documentation map
+See [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) for logs, health
+checks, and detailed fixes.
 
-- [`CHANGELOG.md`](CHANGELOG.md) — Keep a Changelog entries (`Server`,
-  `Neovim`, `VS Code` sections)
-- [`docs/IDEA.md`](docs/IDEA.md) — vision and locked high-level decisions
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) — phased implementation roadmap
-- [`docs/RELEASING.md`](docs/RELEASING.md) — versioning, release process,
-  verification, PICO-8 update checklist, dry-run record, CI gates
-- [`docs/BACKLOG.md`](docs/BACKLOG.md) — deferred demand-driven candidates
-- [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — custom budget protocol v1
-- [`docs/schemas/picolsp.schema.json`](docs/schemas/picolsp.schema.json) — `.picolsp.json` / LSP settings schema
-- [`docs/schemas/picolsp-budget.schema.json`](docs/schemas/picolsp-budget.schema.json) — budget protocol schema
-- [`docs/specs/`](docs/specs/) — phase specs and domain specs
-- [`docs/specs/catalog-workflow.md`](docs/specs/catalog-workflow.md) — API catalog authoring/update workflow
+## Documentation
+
+**Using PicoLSP**
+
+- [`docs/INSTALL.md`](docs/INSTALL.md) — server archives, checksum/cosign
+  verification, plugin install/update, manual LSP setup
+- [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — `.picolsp.json` and
+  editor settings reference, globs, meta files, severity codes
+- [`docs/CLI.md`](docs/CLI.md) — `tokens`, `check`, `version`, server flags,
+  JSON outputs, exit codes
+- [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) — common problems and
+  diagnostics collection
 - [`editors/neovim/README.md`](editors/neovim/README.md) — Neovim plugin
+  commands, statusline, download security, health check
 - [`editors/vscode/README.md`](editors/vscode/README.md) — VS Code extension
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — development, tests, fixtures/specs workflow, PRs
+  settings, commands, status bar, packaging
+- [`examples/quickstart/`](examples/quickstart/) — runnable cart/include/meta
+  example
+- [`SUPPORT.md`](SUPPORT.md) — support scope and issue reporting
+- [`SECURITY.md`](SECURITY.md) — private vulnerability reporting
+
+**Developing and maintaining PicoLSP**
+
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — development setup, tests, fixtures,
+  PR expectations
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — package layout and data flow
+- [`CHANGELOG.md`](CHANGELOG.md) — release history
+- [`docs/RELEASING.md`](docs/RELEASING.md) — versioning, release/verification
+  process, CI gates, PICO-8 update checklist
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — phased implementation plan and
+  decisions
+- [`docs/IDEA.md`](docs/IDEA.md) — vision and locked high-level decisions
+- [`docs/BACKLOG.md`](docs/BACKLOG.md) — deferred candidates
+- [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — optional custom budget protocol v1
+- [`docs/schemas/`](docs/schemas/) — configuration and budget protocol schemas
+- [`docs/specs/`](docs/specs/) — phase specs and domain specs
 - [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — Contributor Covenant v2.1
-- [`SECURITY.md`](SECURITY.md) — supported versions and private vulnerability reporting
 
-## Development
+## License
 
-Requires [mise](https://mise.jdx.dev/); `mise.toml` pins Go (`1.27.5`),
-Node (`24.24.0`), Neovim (`0.13.0`), GoReleaser, golangci-lint, cosign, syft,
-actionlint, govulncheck, and benchstat.
-
-```sh
-mise install
-mise run check           # fmt-check, vet, lint, script tests, race, build, spike, CLI smoke
-mise run test            # go test ./...
-mise run lint            # golangci-lint + actionlint workflows
-mise run vuln            # govulncheck ./...
-mise run test-scripts    # Node unit tests for benchmark gate
-mise run fuzz-smoke      # timed fuzz smoke (FUZZTIME=30s default)
-mise run cross           # six-target CGO_ENABLED=0 compile check
-mise run release-dry-run # local GoReleaser snapshot + verification (no tags/publishing)
-```
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for plugin test commands, fixture/probe
-conventions, and PR expectations.
+MIT — see [LICENSE](LICENSE).
