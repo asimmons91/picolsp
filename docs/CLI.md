@@ -33,7 +33,7 @@ picolsp --version --json
 Human output:
 
 ```text
-picolsp 0.4.0 (PICO-8 0.2.7)
+picolsp <version> (PICO-8 0.2.7)
 ```
 
 `dev` appears instead of a release version for unstamped development builds.
@@ -43,7 +43,7 @@ picolsp 0.4.0 (PICO-8 0.2.7)
 ```json
 {
   "schemaVersion": 1,
-  "serverVersion": "0.4.0",
+  "serverVersion": "<version>",
   "pico8Version": "0.2.7",
   "budgetProtocolVersions": [1]
 }
@@ -127,7 +127,7 @@ Per-file entry fields:
 
 In JSON mode per-file errors are recorded in `files[].error`; human-mode
 errors go to stderr and processing continues with the remaining paths. JSON is
-written to stdout with human errors suppressed from stdout.
+written to stdout; configuration warnings may still appear on stderr.
 
 ## `picolsp check`
 

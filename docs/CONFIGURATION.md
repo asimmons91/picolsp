@@ -46,7 +46,7 @@ entry for editor completion; the server validates and ignores it:
 
 ```json
 {
-  "$schema": "./docs/schemas/picolsp.schema.json",
+  "$schema": "https://raw.githubusercontent.com/asimmons91/picolsp/main/docs/schemas/picolsp.schema.json",
   "files": {
     "standaloneLuaGlobs": ["src/**/*.lua", "tools/*.lua"]
   },

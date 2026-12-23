@@ -227,8 +227,12 @@ negotiated by capability and is documented in [`PROTOCOL.md`](PROTOCOL.md).
 
 ```sh
 picolsp version --json
-# {"schemaVersion":1,"serverVersion":"0.4.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}
+# {"schemaVersion":1,"serverVersion":"<version>","pico8Version":"0.2.7","budgetProtocolVersions":[1]}
+```
 
+From a repository checkout (or substitute any `.p8` file):
+
+```sh
 picolsp tokens examples/quickstart/main.p8
 picolsp check examples/quickstart/main.p8
 ```
