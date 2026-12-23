@@ -255,6 +255,36 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   clean_ui()
 end)
 
+t.test("real server integration: default empty settings are sent as an object", function()
+  local bin = build_server("0.4.0")
+  local project = vim.fn.tempname()
+  vim.fn.mkdir(project, "p")
+  local game = project .. "/game.p8"
+  local log_path = project .. "/picolsp.log"
+  write_file(game, cart_text("a=1\n"))
+  clean_ui()
+  stop_clients()
+  local statusline = require("picolsp.statusline")
+  local pico = require("picolsp")
+  pico.setup({ cmd = bin, log_file = log_path })
+  vim.cmd("edit " .. vim.fn.fnameescape(game))
+  wait_for(10000, function()
+    return statusline.statusline(0) ~= ""
+  end, "default-settings statusline snapshot")
+  local client = current_client()
+  t.ok(client ~= nil and client.settings.picolsp ~= nil, "client settings applied")
+  local f = io.open(log_path, "r")
+  t.ok(f ~= nil, "server log exists")
+  local log = f and f:read("*a") or ""
+  if f then
+    f:close()
+  end
+  t.eq(log:find("invalid workspace/configuration settings", 1, true), nil, "no invalid settings warning")
+  t.eq(log:find("configuration must be a JSON object", 1, true), nil, "empty settings are JSON object")
+  stop_clients()
+  clean_ui()
+end)
+
 t.test("real server integration: old server version disables custom features", function()
   local bin = build_server("0.3.0")
   local project = vim.fn.tempname()

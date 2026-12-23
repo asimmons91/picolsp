@@ -41,6 +41,11 @@ function M.resolve(opts)
     end
     out.settings = vim.deepcopy(opts.settings)
   end
+  -- Neovim encodes an empty Lua table as an array; ensure the top-level
+  -- picolsp settings object is sent as `{}` rather than `[]`.
+  if next(out.settings) == nil then
+    out.settings = vim.empty_dict()
+  end
   if opts.auto_download ~= nil then
     if type(opts.auto_download) ~= "boolean" then
       error("picolsp.setup: auto_download must be a boolean")
