@@ -9,6 +9,8 @@ import {
   MIN_SERVER_VERSION,
   normalizeConfig,
   parseSemver,
+  explicitConfigValue,
+  readServerSettingsOverrides,
   readSettingsFromGetter,
   SUPPORTED_BUDGET_PROTOCOL_VERSIONS,
   versionAtLeast,
@@ -51,6 +53,46 @@ describe("settings mapping", () => {
     expect("binaryPath" in (mapped as object)).toBe(false);
     expect("attachToLua" in (mapped.files as object)).toBe(false);
     expect("trace" in (mapped as object)).toBe(false);
+  });
+
+
+  it("sends only explicitly configured server overrides to preserve .picolsp.json precedence", () => {
+    const values: Record<string, Record<string, unknown>> = {
+      "files.standaloneLuaGlobs": {
+        defaultValue: [],
+        workspaceFolderValue: ["sub/*.lua"],
+        workspaceValue: ["other/*.lua"],
+        globalValue: ["global/*.lua"],
+      },
+      "budget.warningThreshold": { defaultValue: 90, workspaceValue: 80 },
+      "budget.warnings": { defaultValue: true, workspaceValue: true },
+      "diagnostics.severities": {
+        defaultValue: {},
+        globalValue: { deprecated: "warning", bogus: "nope" },
+      },
+      "experimental.budgetNotifications": { defaultValue: true, workspaceValue: false },
+      "binaryPath": { defaultValue: "", workspaceValue: "/opt/picolsp" },
+      "files.attachToLua": { defaultValue: true, workspaceValue: false },
+      "trace.server": { defaultValue: "off", workspaceValue: "verbose" },
+      "inlayHints.types": { defaultValue: true },
+    };
+    expect(explicitConfigValue(undefined)).toBeUndefined();
+    expect(explicitConfigValue({ defaultValue: 90 })).toBeUndefined();
+    expect(
+      explicitConfigValue({ defaultValue: 90, globalValue: 70, workspaceValue: 80 }),
+    ).toBe(80);
+    const overrides = readServerSettingsOverrides((key) => values[key]);
+    expect(overrides).toEqual({
+      files: { standaloneLuaGlobs: ["sub/*.lua"] },
+      budget: { warningThreshold: 80, warnings: true },
+      diagnostics: { severities: { deprecated: "warning" } },
+      experimental: { budgetNotifications: false },
+    });
+    expect(overrides).not.toHaveProperty("binaryPath");
+    expect(overrides).not.toHaveProperty("trace");
+    expect(overrides.files).not.toHaveProperty("attachToLua");
+    expect(overrides).not.toHaveProperty("inlayHints");
+    expect(readServerSettingsOverrides(() => ({ defaultValue: 1 }))).toEqual({});
   });
 
   it("falls back to defaults for missing or invalid values", () => {

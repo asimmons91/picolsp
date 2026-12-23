@@ -384,6 +384,10 @@ function M.ensure(opts, deps)
   deps = deps or default_deps()
   opts = opts or config.resolve({})
   local version = opts.server_version or config.PINNED_SERVER_VERSION
+  local verr = M.validate_version(version)
+  if verr then
+    return nil, verr
+  end
   local target = M.cache_path(version, deps)
   if not opts.force and deps.exists(target) and deps.executable(target) then
     return target

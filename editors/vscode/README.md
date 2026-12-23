@@ -77,8 +77,10 @@ read by the server and is not duplicated in the settings UI.
 
 `picolsp.binaryPath` and `picolsp.files.attachToLua` are extension-only and
 are never sent to the server. Settings are pulled by the server through
-`workspace/configuration`; the extension returns only server settings and
-excludes extension-only keys.
+`workspace/configuration`; the extension returns only explicitly configured
+server settings (leaving unset keys to `.picolsp.json` under the server's
+defaults < file < editor-settings precedence) and excludes extension-only
+keys.
 
 ## Commands, status bar, breakdown, and logs
 

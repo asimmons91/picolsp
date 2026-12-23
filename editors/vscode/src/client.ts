@@ -20,7 +20,9 @@ import {
   MIN_SERVER_VERSION,
   NormalizedExtensionConfig,
   PINNED_SERVER_VERSION,
+  readServerSettingsOverrides,
   readSettingsFromGetter,
+  ServerSettingsOverrides,
   SUPPORTED_BUDGET_PROTOCOL_VERSIONS,
   TARGET_PICO8_VERSION,
 } from "./settings";
@@ -36,6 +38,11 @@ export function readWorkspaceConfig(resource?: vscode.Uri): NormalizedExtensionC
       .getConfiguration(undefined, resource)
       .get(`picolsp.${key}`, defaultValue);
   return readSettingsFromGetter(get);
+}
+
+export function readWorkspaceServerOverrides(resource?: vscode.Uri): ServerSettingsOverrides {
+  const config = vscode.workspace.getConfiguration(undefined, resource);
+  return readServerSettingsOverrides((key) => config.inspect(`picolsp.${key}`));
 }
 
 class PicolspLanguageClient extends LanguageClient {
@@ -183,7 +190,7 @@ export class PicolspClientManager {
             params.items.map((item) => {
               const resource = item.scopeUri ? vscode.Uri.parse(item.scopeUri) : undefined;
               if (item.section === "picolsp" || item.section === undefined) {
-                return readWorkspaceConfig(resource).server;
+                return readWorkspaceServerOverrides(resource);
               }
               return null;
             }),
@@ -333,6 +340,11 @@ export class PicolspClientManager {
       }
     } catch (err) {
       this.logError(`budget pull failed for ${uri}`, err);
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes("disabled by configuration")) {
+        this.store.clear();
+        this.onDidChange();
+      }
     }
   }
 

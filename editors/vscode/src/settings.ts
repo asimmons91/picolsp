@@ -179,6 +179,100 @@ export function mapServerSettings(raw: RawPicoLspConfig | NormalizedExtensionCon
   return normalizeConfig(raw as RawPicoLspConfig).server;
 }
 
+
+export interface ServerSettingsOverrides {
+  files?: { standaloneLuaGlobs?: string[] };
+  workspace?: { exclude?: string[] };
+  metaFiles?: string[];
+  budget?: { warningThreshold?: number; warnings?: boolean; codeLens?: boolean };
+  diagnostics?: { severities?: Record<string, ServerSeverity> };
+  inlayHints?: { types?: boolean; parameterNames?: boolean };
+  experimental?: { budgetNotifications?: boolean };
+}
+
+export interface ConfigInspection {
+  defaultValue?: unknown;
+  globalValue?: unknown;
+  workspaceValue?: unknown;
+  workspaceFolderValue?: unknown;
+}
+
+/** Pick the highest-precedence explicitly configured value, ignoring defaults. */
+export function explicitConfigValue(info: ConfigInspection | undefined): unknown {
+  if (!info) {
+    return undefined;
+  }
+  for (const value of [info.workspaceFolderValue, info.workspaceValue, info.globalValue]) {
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Build a partial server settings layer containing only keys explicitly set in
+ * VS Code configuration. Leaving keys out lets `.picolsp.json` values apply
+ * under the server's defaults < file < editor-settings precedence; explicitly
+ * set values (including values equal to the manifest default) override it.
+ */
+export function readServerSettingsOverrides(
+  inspect: (key: string) => ConfigInspection | undefined,
+): ServerSettingsOverrides {
+  const out: ServerSettingsOverrides = {};
+  const explicit = (key: string): unknown => explicitConfigValue(inspect(key));
+
+  const globs = explicit("files.standaloneLuaGlobs");
+  if (globs !== undefined) {
+    out.files = { standaloneLuaGlobs: stringArray(globs, []) };
+  }
+  const exclude = explicit("workspace.exclude");
+  if (exclude !== undefined) {
+    out.workspace = { exclude: stringArray(exclude, []) };
+  }
+  const metaFiles = explicit("metaFiles");
+  if (metaFiles !== undefined) {
+    out.metaFiles = stringArray(metaFiles, []);
+  }
+  const budget: NonNullable<ServerSettingsOverrides["budget"]> = {};
+  const warningThreshold = explicit("budget.warningThreshold");
+  if (warningThreshold !== undefined) {
+    budget.warningThreshold = thresholdValue(warningThreshold);
+  }
+  const warnings = explicit("budget.warnings");
+  if (warnings !== undefined) {
+    budget.warnings = boolValue(warnings, true);
+  }
+  const codeLens = explicit("budget.codeLens");
+  if (codeLens !== undefined) {
+    budget.codeLens = boolValue(codeLens, true);
+  }
+  if (Object.keys(budget).length > 0) {
+    out.budget = budget;
+  }
+  const severities = explicit("diagnostics.severities");
+  if (severities !== undefined) {
+    out.diagnostics = { severities: severitiesValue(severities) };
+  }
+  const inlayHints: NonNullable<ServerSettingsOverrides["inlayHints"]> = {};
+  const inlayTypes = explicit("inlayHints.types");
+  if (inlayTypes !== undefined) {
+    inlayHints.types = boolValue(inlayTypes, true);
+  }
+  const parameterNames = explicit("inlayHints.parameterNames");
+  if (parameterNames !== undefined) {
+    inlayHints.parameterNames = boolValue(parameterNames, true);
+  }
+  if (Object.keys(inlayHints).length > 0) {
+    out.inlayHints = inlayHints;
+  }
+  const budgetNotifications = explicit("experimental.budgetNotifications");
+  if (budgetNotifications !== undefined) {
+    out.experimental = { budgetNotifications: boolValue(budgetNotifications, true) };
+  }
+  return out;
+}
+
 export function budgetProtocolEnabled(config: NormalizedExtensionConfig): boolean {
   return config.server.experimental.budgetNotifications;
 }

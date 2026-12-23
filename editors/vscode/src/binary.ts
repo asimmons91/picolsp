@@ -116,7 +116,9 @@ function ensureExecutable(binaryPath: string, deps: BinaryDeps, label: string): 
   const access = deps.accessSync ?? fs.accessSync;
   const isWindows = deps.isWindows ?? process.platform === "win32";
   if (!exists(binaryPath)) {
-    throw new BinaryResolutionError(`${label} does not exist: ${binaryPath}`);
+    throw new BinaryResolutionError(
+      `${label} does not exist: ${binaryPath}. Install the PicoLSP extension package matching your platform, set picolsp.binaryPath to a PicoLSP server binary, or see the PicoLSP documentation for manual installation.`,
+    );
   }
   try {
     access(binaryPath, isWindows ? fs.constants.F_OK : fs.constants.X_OK);

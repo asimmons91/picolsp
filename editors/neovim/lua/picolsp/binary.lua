@@ -48,6 +48,10 @@ function M.resolve(opts, deps)
     return on_path, nil, "path"
   end
   local version = opts.server_version or config.PINNED_SERVER_VERSION
+  local verr = download.validate_version(version)
+  if verr then
+    return nil, verr, "cache"
+  end
   local cached = download.cache_path(version, deps)
   if deps.exists(cached) and deps.executable(cached) then
     return cached, nil, "cache"

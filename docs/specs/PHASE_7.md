@@ -539,7 +539,9 @@ from the snapshot `contributors` only (no extra server call beyond pull).
     with Neovim 0.13.0).
   - VS Code: extension settings flatten `picolsp.*` keys and map onto the
     server section via a custom `workspace/configuration` middleware that
-    excludes `binaryPath`, `files.attachToLua`, and `trace.server`; server
+    sends only explicitly configured overrides (preserving `.picolsp.json`
+    precedence for unset keys) and excludes `binaryPath`,
+    `files.attachToLua`, and `trace.server`; server
     stderr/logs go to the `PicoLSP` log output channel; esbuild bundles
     `dist/extension.js`; six target VSIXs are staged with only their matching
     `bin/<target>/picolsp[.exe]`. `scripts/package-targets.mjs` supports local
@@ -551,7 +553,7 @@ from the snapshot `contributors` only (no extra server call beyond pull).
     selection/compact text, Markdown breakdown, and binary resolution;
     extension-host smoke tests launch VS Code against the real built server
     (including custom-disabled standard LSP fallback and old-server version
-    mismatch handling); verification: 16 VS Code unit tests, 19 Neovim
+    mismatch handling); verification: 17 VS Code unit tests, 20 Neovim
     headless tests, extension-host smoke passed on VS Code 1.151.1 under
     Xvfb, and all six VSIXs packaged/verified with local stripped static
     builds and host `version --json` execution; Go `mise run check` (fmt,

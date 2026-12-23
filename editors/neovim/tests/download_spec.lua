@@ -73,6 +73,24 @@ t.test("asset naming, cache paths, and checksum parsing", function()
   t.eq(parsed["bad"], nil)
 end)
 
+t.test("download rejects unsafe server version paths", function()
+  local deps = download.default_deps()
+  deps.stdpath_data = function()
+    return "/data"
+  end
+  deps.is_windows = function()
+    return false
+  end
+  local bad = config.resolve({ server_version = "../escape" })
+  local path, err = download.ensure(bad, deps)
+  t.eq(path, nil)
+  t.match(err, "invalid server version", "unsafe ensure version")
+  local bpath, berr, bsource = binary.resolve(bad, deps)
+  t.eq(bpath, nil)
+  t.match(berr, "invalid server version", "unsafe resolve version")
+  t.eq(bsource, "cache")
+end)
+
 t.test("binary resolution order and version info", function()
   local calls = {}
   local deps = download.default_deps()

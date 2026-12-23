@@ -290,7 +290,15 @@ function M.pull_for_buffer(bufnr)
       command = "picolsp.getBudget",
       arguments = { { uri = uri } },
     }, function(err, result)
-      if err or type(result) ~= "table" or type(result.snapshots) ~= "table" then
+      if err then
+        local message = type(err) == "table" and tostring(err.message or "") or tostring(err)
+        if message:find("disabled by configuration", 1, true) then
+          statusline.reset()
+          statusline.on_active_change(bufnr, state.opts)
+        end
+        return
+      end
+      if type(result) ~= "table" or type(result.snapshots) ~= "table" then
         return
       end
       statusline.store_snapshots(result.snapshots)
