@@ -310,14 +310,18 @@ Editor settings override file keys and do not modify `.picolsp.json`.
   `[pico8]`/`[pico8-lua]`, which users can override or set to `"never"` in a
   language-scoped block. See
   [`editors/vscode/README.md`](../editors/vscode/README.md).
-- **Neovim:** pass the same server keys under `settings = { ... }` in
+- **Neovim:** install the standalone
+  [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+  plugin and pass the same server keys under `settings = { ... }` in
   `require('picolsp').setup({...})`; plugin options include `cmd`,
-  `auto_download`, `server_version`, `lua_attachment`, `server_log_level`,
-  `log_file`, `fix_on_save`, and `statusline`. With the default `lua_attachment = 'auto'`,
-  `.lua` files inside a `.p8` workspace are detected as `pico8-lua` while
-  non-PICO-8 `.lua` files stay `lua` for `lua_ls`; see the
-  [Neovim README](../editors/neovim/README.md) (including the
-  [LazyVim section](../editors/neovim/README.md#lazyvim-and-lazynvim)).
+  `auto_download` (default `true`), `server_version`, `lua_attachment`,
+  `server_log_level`, `log_file`, `fix_on_save`, and `statusline`. With the
+  default `lua_attachment = 'auto'`, `.lua` files inside a `.p8` workspace are
+  detected as `pico8-lua` while non-PICO-8 `.lua` files stay `lua` for
+  `lua_ls`; see the
+  [plugin README](https://github.com/asimmons91/picolsp.nvim#readme)
+  (including the
+  [LazyVim section](https://github.com/asimmons91/picolsp.nvim#lazyvim-and-lazynvim)).
 
 Example VS Code `settings.json` fragment:
 

@@ -1,18 +1,22 @@
 # Installing PicoLSP
 
 PicoLSP ships as a single static `picolsp` server binary (Linux, macOS, and
-Windows on `amd64`/`arm64`) plus thin editor plugins for Neovim and VS Code.
-The server works with any LSP client over stdio; the plugins are optional.
+Windows on `amd64`/`arm64`) plus thin editor plugins: the standalone
+[`picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim) Neovim plugin and
+the VS Code extension. The server works with any LSP client over stdio; the
+plugins are optional.
 
 > **Current release:** server `v0.5.0`, VS Code extension `vscode/v0.5.0`,
-> and Neovim plugin `nvim/v0.5.0`. The examples below use version `0.5.0`;
-> use the matching version for later releases.
+> and standalone Neovim plugin
+> [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+> `v0.5.0`. Server/VS Code examples below use version `0.5.0`; use the matching
+> version for later releases.
 
 ## Choose an installation path
 
 | You use | Install |
 |---|---|
-| Neovim 0.11+ (including LazyVim) | [`editors/neovim/`](../editors/neovim/README.md), with `picolsp` on `PATH`, `cmd`, or opt-in verified downloads |
+| Neovim 0.11+ (including LazyVim) | [Standalone `picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim), with `picolsp` on `PATH`, `cmd`, or verified downloads enabled by default |
 | VS Code 1.150+ | Platform-specific VSIX from the `vscode/v0.5.0` release |
 | Another LSP client | Manual `picolsp` binary over stdio |
 | CLI only (`tokens`/`check`) | Manual binary or `go install` |
@@ -123,51 +127,43 @@ See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for repository setup and tasks.
 
 ## Neovim plugin
 
-Requirements: Neovim **0.11+** and a server binary (or `curl` plus `tar`/`unzip`
-for opt-in verified downloads).
+Requirements: Neovim **0.11+** and a PicoLSP server binary (or `curl` plus
+`tar`/`unzip` for verified downloads).
 
-The plugin lives at [`editors/neovim/`](../editors/neovim/README.md). Add it to
-`runtimepath` and call `setup()`:
-
-```lua
-vim.opt.rtp:prepend('/path/to/picolsp/editors/neovim')
-require('picolsp').setup({})
-```
-
-With a local plugin manager (for example lazy.nvim or LazyVim), use the
-checkout path (the plugin lives in the `editors/neovim/` monorepo subdirectory;
-point `dir` at it):
+The plugin lives in the standalone
+[`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+repository. Install it with lazy.nvim (or your plugin manager):
 
 ```lua
 {
-  dir = '/path/to/picolsp/editors/neovim',
-  name = 'picolsp',
+  'asimmons91/picolsp.nvim',
   main = 'picolsp',
-  lazy = false,
+  ft = { 'pico8', 'pico8-lua' },
   opts = {},
 }
 ```
 
-For a LazyVim recipe including `opts`, suggested keymaps, lualine, lazy
-filetype loading, and LuaLS coexistence, see the
-[LazyVim section](../editors/neovim/README.md#lazyvim-and-lazynvim).
+For manual `runtimepath` installation, clone the standalone repository, add
+it to `runtimepath`, and call `setup()`; see the
+[plugin README](https://github.com/asimmons91/picolsp.nvim#readme) for setup
+options, commands, statusline/breakdown snippets, download security, version
+compatibility, and the LazyVim/lazy.nvim recipe. The old `editors/neovim/`
+directory in this repository is a redirect note only.
 
 Server resolution order:
 
 1. `opts.cmd` (explicit executable path)
 2. `picolsp` on `PATH`
 3. Cached download under `stdpath('data')/picolsp/0.5.0/picolsp[.exe]`
-4. If `auto_download = true`, download checksum-verified server release assets
-   for the plugin's pinned/configured `server_version` and cache the binary
+4. If `auto_download` is `true` (default), download checksum-verified server
+   release assets for the plugin's pinned/configured `server_version` and
+   cache the binary; set `auto_download = false` to disable downloads and
+   require a local or cached binary
 
-For a local server binary, either put it on `PATH` or pass
-`cmd = '/absolute/path/to/picolsp'`. `auto_download = true` needs a published
-server release; `:PicoLSPUpdate` explicitly re-downloads the configured
-version when downloads are enabled. The plugin also provides
-`:PicoLSPRestart`, `:PicoLSPLog`, `:PicoLSPBudget`, `:PicoLSPInfo`,
-`:PicoLSPEnableLua`, and `:checkhealth picolsp`. See the
-[Neovim README](../editors/neovim/README.md) for settings, statusline
-components, download verification, and version compatibility.
+`:PicoLSPUpdate` explicitly re-downloads the configured server version when
+downloads are enabled. The plugin also provides `:PicoLSPRestart`,
+`:PicoLSPLog`, `:PicoLSPBudget`, `:PicoLSPInfo`, `:PicoLSPEnableLua`, and
+`:checkhealth picolsp`.
 
 `pico8` filetype is registered for `.p8` buffers. By default
 (`lua_attachment = 'auto'`), `.lua` buffers inside a `.p8` workspace are
@@ -251,10 +247,12 @@ build and matches the release version for archives/plugin-bundled binaries.
 
 - **Server binary:** download and verify the new release archive, replace the
   binary, and restart your editor/client.
-- **Neovim plugin:** update the plugin through your plugin manager or from the
-  new tag; use `:PicoLSPUpdate` to refresh a cached downloaded binary. Remove
-  the plugin from your plugin manager/`runtimepath`; optional cache lives under
-  `stdpath('data')/picolsp/`.
+- **Neovim plugin:** update the standalone
+  [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+  plugin through your plugin manager or from a new plugin release tag; use
+  `:PicoLSPUpdate` to refresh a cached downloaded server binary. Remove the
+  plugin from your plugin manager/`runtimepath`; optional server cache lives
+  under `stdpath('data')/picolsp/`.
 - **VS Code extension:** install the new VSIX (or uninstall the extension from
   the Extensions view). `binaryPath` overrides are user-managed.
 - **CLI/go install:** replace the binary or rerun `go install` with the new

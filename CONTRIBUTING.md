@@ -23,12 +23,9 @@ mise run fuzz-smoke # timed fuzz targets (FUZZTIME=30s default)
 mise run release-dry-run
 ```
 
-Plugin checks can be run from their directories:
+VS Code extension checks can be run from its directory:
 
 ```sh
-cd editors/neovim
-nvim --headless -u tests/minimal_init.lua
-
 cd editors/vscode
 npm ci
 npm test
@@ -36,6 +33,12 @@ npm run test:integration   # uses xvfb-run when available; real server smoke
 npm run package:targets -- --targets linux-x64 --out-dir artifacts
 npm run package:verify -- --targets linux-x64 --out-dir artifacts
 ```
+
+The Neovim plugin lives in the standalone
+[`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+repository; run its headless tests with
+`nvim --headless -u tests/minimal_init.lua` from that checkout (see its README
+for real-server test binaries).
 
 ## Specs, fixtures, and quirks workflow
 
@@ -51,8 +54,9 @@ npm run package:verify -- --targets linux-x64 --out-dir artifacts
   When a probe resolves, update `docs/specs/quirks.md`, the relevant domain
   spec, schema (if config-visible), fixtures, and tests together.
 - Update `docs/specs/PHASE_N.md` implementation notes and `CHANGELOG.md`
-  (under `Unreleased` with `Server`/`Neovim`/`VS Code` headings) for
-  user-visible changes. Keep the schema and docs in sync.
+  (under `Unreleased` with `Server`/`VS Code` headings) for user-visible
+  changes here. The standalone Neovim plugin maintains its own changelog in
+  `asimmons91/picolsp.nvim`. Keep the schema and docs in sync.
 
 ## Pull requests
 

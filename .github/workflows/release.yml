@@ -5,7 +5,6 @@ on:
     tags:
       - "v*"
       - "vscode/v*"
-      - "nvim/v*"
 
 permissions:
   contents: write
@@ -17,7 +16,7 @@ concurrency:
 
 jobs:
   server:
-    if: startsWith(github.ref_name, 'v') && !startsWith(github.ref_name, 'vscode/') && !startsWith(github.ref_name, 'nvim/')
+    if: startsWith(github.ref_name, 'v') && !startsWith(github.ref_name, 'vscode/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -98,63 +97,5 @@ jobs:
           if printf '%s' "$EXT_VERSION" | grep -q '-'; then prerelease_args="--prerelease"; fi
           gh release create "$GITHUB_REF_NAME" artifacts/picolsp-*.vsix artifacts/checksums.txt \
             --title "PICO-8 VS Code extension v${EXT_VERSION}" \
-            --notes-file release-notes.md \
-            $prerelease_args
-
-  nvim:
-    if: startsWith(github.ref_name, 'nvim/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
-      - name: Validate tag and resolve pinned versions
-        id: versions
-        shell: bash
-        run: |
-          set -eu
-          nvim_version="${GITHUB_REF_NAME#nvim/v}"
-          plugin_version="$(sed -n 's/^M.PLUGIN_VERSION = "\(.*\)"$/\1/p' editors/neovim/lua/picolsp/config.lua)"
-          pinned="$(sed -n 's/^M.PINNED_SERVER_VERSION = "\(.*\)"$/\1/p' editors/neovim/lua/picolsp/config.lua)"
-          if [ "$nvim_version" != "$plugin_version" ]; then
-            echo "tag version $nvim_version does not match PLUGIN_VERSION $plugin_version" >&2
-            exit 1
-          fi
-          if [ -z "$pinned" ]; then
-            echo "could not read PINNED_SERVER_VERSION" >&2
-            exit 1
-          fi
-          echo "nvim_version=${nvim_version}" >> "$GITHUB_OUTPUT"
-          echo "pinned_server_version=${pinned}" >> "$GITHUB_OUTPUT"
-      - name: Test Neovim plugin
-        run: |
-          cd editors/neovim
-          nvim --headless -u tests/minimal_init.lua
-      - name: Create GitHub release with plugin notes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NVIM_VERSION: ${{ steps.versions.outputs.nvim_version }}
-          PINNED_SERVER_VERSION: ${{ steps.versions.outputs.pinned_server_version }}
-        shell: bash
-        run: |
-          set -eu
-          cat > release-notes.md <<NOTES
-          **PicoLSP Neovim plugin ${NVIM_VERSION}** — targeted PICO-8 version: **0.2.7**.
-
-          Pinned server version: **${PINNED_SERVER_VERSION}**. Budget protocol version: **1**.
-
-          ## Installation
-
-          Use this plugin from tag \`nvim/v${NVIM_VERSION}\` with Neovim 0.11+ and call \`require('picolsp').setup({})\`. The plugin can use a server on \`PATH\`, a cached verified download (\`auto_download = true\` / \`:PicoLSPUpdate\`), or an explicit \`cmd\` path. See \`editors/neovim/README.md\` for options, commands, statusline snippets, and verification details.
-
-          ## Verification
-
-          Run \`cd editors/neovim && nvim --headless -u tests/minimal_init.lua\` from the checked-out tag; release checksum verification for downloaded server binaries uses the server release \`checksums.txt\`. See \`docs/RELEASING.md\`.
-
-          Support is hobby/best-effort for the current plugin/server release and latest stable PICO-8 version only.
-          NOTES
-          prerelease_args=""
-          if printf '%s' "$NVIM_VERSION" | grep -q '-'; then prerelease_args="--prerelease"; fi
-          gh release create "$GITHUB_REF_NAME" \
-            --title "PICO-8 Neovim plugin v${NVIM_VERSION}" \
             --notes-file release-notes.md \
             $prerelease_args

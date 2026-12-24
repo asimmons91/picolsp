@@ -93,10 +93,6 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y xvfb
           fi
-      - name: Neovim headless tests
-        run: |
-          cd editors/neovim
-          nvim --headless -u tests/minimal_init.lua
       - name: VS Code extension unit tests and build
         run: |
           cd editors/vscode

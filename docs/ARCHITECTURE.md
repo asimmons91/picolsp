@@ -1,7 +1,8 @@
 # Architecture
 
-PicoLSP is a pure-Go PICO-8 language server plus thin Neovim and VS Code
-plugins. It has no cgo and no tree-sitter dependency; the front end is a
+PicoLSP is a pure-Go PICO-8 language server plus thin editor plugins (the
+standalone Neovim plugin and the VS Code extension). It has no cgo and no
+tree-sitter dependency; the front end is a
 hand-written lossless lexer, PICO-8 cart model, error-tolerant parser, and
 byte-accurate counters. PICO-8 0.2.7 is the behavior oracle.
 
@@ -62,7 +63,7 @@ exception is editor file-rename rewriting of the filename portion of
 | `internal/refactor` | Workspace rename planning, conflict checks, `#include` path rewrite planning |
 | `internal/workspace` | Folders, discovery, overlays, include graph, immutable snapshots, caches, watchers, multi-root config |
 | `internal/lsp` | LSP framing/transport, capabilities, handlers for diagnostics, budget feedback, navigation, completion, formatting, code actions, semantic tokens, inlay hints, folding, file operations; optional custom budget protocol |
-| `editors/neovim` | Neovim 0.11+ Lua plugin: ftdetect/filetype detection, setup/commands/statusline/breakdown, binary resolution, verified downloader, health check |
+| `editors/neovim` | Redirect README; the Neovim 0.11+ Lua plugin lives in the standalone [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim) repository (filetype detection, setup/commands/statusline/breakdown, binary resolution, verified downloader, health check) |
 | `editors/vscode` | TypeScript VS Code 1.150+ extension: settings bridge, status bar/breakdown, binary resolution, six-target VSIX packaging |
 
 ## Key invariants

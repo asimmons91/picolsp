@@ -30,7 +30,7 @@ body:
     id: plugin-versions
     attributes:
       label: Plugin/editor versions
-      description: Neovim/plugin version and/or VS Code/extension version, or "CLI only"/"manual LSP".
+      description: Neovim plugin (asimmons91/picolsp.nvim) and/or VS Code extension version, or "CLI only"/"manual LSP".
       placeholder: "Neovim 0.13.0 / picolsp.nvim 0.5.0; VS Code 1.150+ / extension 0.5.0"
     validations:
       required: true

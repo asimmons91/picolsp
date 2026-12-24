@@ -2,20 +2,24 @@
 
 ## Supported Versions
 
-Security fixes are provided for the latest released PicoLSP server, Neovim
-plugin, and VS Code extension, targeting the latest stable PICO-8 version
-(currently **0.2.7**). Older releases remain available for pinned users but
-are not actively patched. This is a hobby project with no bug bounty and no
-guaranteed response SLA.
+Security fixes are provided for the latest released PicoLSP server, VS Code
+extension, and standalone Neovim plugin
+([`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)),
+targeting the latest stable PICO-8 version (currently **0.2.7**). Older
+releases remain available for pinned users but are not actively patched. This
+is a hobby project with no bug bounty and no guaranteed response SLA.
 
 ## Reporting a Vulnerability
 
 Do **not** open a public issue for security problems. Use GitHub private
 vulnerability reporting:
 
-1. Open the repository's **Security** tab:
-   <https://github.com/asimmons91/picolsp/security/advisories/new>
-2. Choose **Report a vulnerability** and submit the advisory privately.
+1. Open the relevant repository's **Security** tab and choose **Report a
+   vulnerability**:
+   - Server/CLI/VS Code:
+     <https://github.com/asimmons91/picolsp/security/advisories/new>
+   - Standalone Neovim plugin:
+     <https://github.com/asimmons91/picolsp.nvim/security/advisories/new>
 
 Please include:
 

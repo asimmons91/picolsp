@@ -8,6 +8,13 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+### Neovim
+
+- Extracted the Neovim plugin to the standalone
+  [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+  repository. `editors/neovim/` is now a redirect README, and monorepo CI and
+  release workflows build/release only the server and VS Code extension.
+
 ## [0.5.0] - 2026-12-24
 
 ### Server
