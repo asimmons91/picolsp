@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/asimmons91/picolsp/internal/analysis"
 	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/counting"
@@ -427,7 +428,12 @@ func analyzeFormatCounts(path string, isStdin bool, data []byte, cfg config.Conf
 	ctx := &cliConfigContext{cfg: cfg}
 	kind := formatKindForPath(path)
 	if isStdin {
-		unit, _ := analyzeCLIFile("-", data, kind, ctx)
+		var unit *analysis.Unit
+		if path != "" && path != "-" {
+			unit, _ = analyzeCLIStdinWithPath(canonicalCLIPath(path), data, kind, ctx)
+		} else {
+			unit, _ = analyzeCLIFile("-", data, kind, ctx)
+		}
 		if unit == nil {
 			return 0, 0, errors.New("analysis failed")
 		}

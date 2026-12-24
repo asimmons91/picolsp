@@ -22,6 +22,7 @@ local state = {
   version_warned = false,
   binary_error_notified = false,
   binary = nil,
+  binary_override = nil,
   format_group = nil,
 }
 
@@ -99,8 +100,28 @@ local function client_capabilities(opts)
   return caps
 end
 
+local function usable_binary_override()
+  if not state.binary_override then
+    return nil
+  end
+  local usable = true
+  if state.deps and state.deps.executable then
+    usable = state.deps.executable(state.binary_override) and true or false
+  else
+    usable = vim.fn.executable(state.binary_override) == 1
+  end
+  if usable then
+    return state.binary_override
+  end
+  state.binary_override = nil
+  return nil
+end
+
 local function cmd_builder(dispatchers, lsp_config)
-  local path, err = binary.resolve(state.opts, state.deps)
+  local path, err = usable_binary_override(), nil
+  if not path then
+    path, err = binary.resolve(state.opts, state.deps)
+  end
   if not path then
     if not state.binary_error_notified then
       state.binary_error_notified = true
@@ -475,6 +496,24 @@ local function apply_action_edit(edit, bufnr, client, current_uri)
   return apply_text_edits_checked(current, bufnr, client.offset_encoding, "code action edit")
 end
 
+local function add_eventignore(current, event)
+  if current == "all" then
+    return current
+  end
+  local entries = {}
+  for item in current:gmatch("[^,]+") do
+    local trimmed = vim.trim(item)
+    if trimmed ~= "" then
+      if trimmed:lower() == event:lower() then
+        return current
+      end
+      entries[#entries + 1] = trimmed
+    end
+  end
+  entries[#entries + 1] = event
+  return table.concat(entries, ",")
+end
+
 local function write_buffer(bufnr, file)
   local bang = vim.v.cmdbang == 1 and "!" or ""
   local cmd = "silent write" .. bang
@@ -485,19 +524,18 @@ local function write_buffer(bufnr, file)
   if target ~= "" and not same then
     cmd = cmd .. " " .. vim.fn.fnameescape(target)
   end
-  -- Temporarily disable only this plugin's BufWriteCmd so the normal write
-  -- path runs and user BufWritePre/Post/FileWrite autocmds still fire.
-  if state.format_group then
-    pcall(vim.api.nvim_clear_autocmds, {
-      group = state.format_group,
-      buffer = bufnr,
-      event = "BufWriteCmd",
-    })
-  end
+  -- Suppress all BufWriteCmd handlers for the internal write only, then use
+  -- the normal write path so user BufWritePre/Post/FileWrite autocmds still
+  -- fire and other BufWriteCmd handlers are not re-entered.
   local ok, err = pcall(vim.api.nvim_buf_call, bufnr, function()
-    vim.cmd(cmd)
+    local previous = vim.o.eventignore
+    vim.o.eventignore = add_eventignore(previous, "BufWriteCmd")
+    local write_ok, write_err = pcall(vim.cmd, cmd)
+    vim.o.eventignore = previous
+    if not write_ok then
+      error(write_err)
+    end
   end)
-  install_format_autocmd(bufnr)
   if not ok then
     error(err)
   end
@@ -661,9 +699,15 @@ end
 local function on_exit(_code, _signal, client_id)
   state.compat[client_id] = nil
   state.client_info[client_id] = nil
-  statusline.reset()
   vim.schedule(function()
-    statusline.on_active_change(vim.api.nvim_get_current_buf(), state.opts)
+    local remaining = vim.lsp.get_clients({ name = "picolsp" })
+    local bufnr = vim.api.nvim_get_current_buf()
+    if #remaining == 0 then
+      statusline.reset()
+    else
+      M.pull_for_buffer(bufnr)
+    end
+    statusline.on_active_change(bufnr, state.opts)
     pcall(vim.cmd, "redrawstatus")
   end)
 end
@@ -735,6 +779,7 @@ function M.setup(opts)
   state.opts = opts
   clear_runtime_state()
   state.binary = nil
+  state.binary_override = nil
   statusline.setup_highlights()
 
   filetype.register()
@@ -796,7 +841,10 @@ function M.restart()
   stop_clients(1000)
   clear_runtime_state()
   state.binary = nil
-  local path, err = binary.resolve(state.opts, state.deps)
+  local path, err = usable_binary_override(), nil
+  if not path then
+    path, err = binary.resolve(state.opts, state.deps)
+  end
   if path then
     state.binary = path
   else
@@ -820,10 +868,12 @@ function M.update_server()
   end
   local had_clients = stop_clients(1000) > 0
   local previous_binary = state.binary
+  local previous_override = state.binary_override
   clear_runtime_state()
   local path, err = download.update(state.opts, state.deps)
   if not path then
     notify_error("server update failed: " .. tostring(err))
+    state.binary_override = previous_override
     if had_clients then
       state.binary = previous_binary
       M.restart()
@@ -834,6 +884,7 @@ function M.update_server()
     return nil, err
   end
   state.binary = path
+  state.binary_override = path
   notify(vim.log.levels.INFO, string.format("PicoLSP server updated to v%s", state.opts.server_version))
   -- Recreate clients against the new binary (the old process was stopped so
   -- Windows can replace the executable) and refresh statusline state.

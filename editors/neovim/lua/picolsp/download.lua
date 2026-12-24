@@ -9,7 +9,9 @@ M.SYSTEM_TIMEOUT_MS = 15000
 M.HTTP_TIMEOUT_MS = 120000
 M.EXTRACT_TIMEOUT_MS = 120000
 local LOCK_TIMEOUT_MS = 60000
-local LOCK_STALE_SECONDS = 300
+-- Longer than the worst-case HTTP/extract operation (2*HTTP + extract time)
+-- so a live install cannot be mistaken for a stale lock.
+local LOCK_STALE_SECONDS = 900
 
 local function default_deps()
   local uv = vim.uv or vim.loop
@@ -314,14 +316,52 @@ local function id_suffix()
   return string.format("%d-%d-%d", vim.fn.getpid(), os.time(), now % 1000000)
 end
 
+local function lock_token()
+  local uv = vim.uv or vim.loop
+  local now = uv.hrtime and uv.hrtime() or os.time()
+  return string.format("%d-%d-%.0f", vim.fn.getpid(), os.time(), now % 1000000000000)
+end
+
+local function read_lock_owner(lock)
+  local f = io.open(lock .. "/owner", "r")
+  if not f then
+    return nil
+  end
+  local data = f:read("*a")
+  f:close()
+  if type(data) ~= "string" then
+    return nil
+  end
+  return data:match("^%s*(.-)%s*$")
+end
+
+local function write_lock_owner(lock, token)
+  local f, err = io.open(lock .. "/owner", "w")
+  if not f then
+    return nil, err
+  end
+  f:write(token)
+  f:close()
+  return true
+end
+
 local function acquire_lock(root)
   local uv = vim.uv or vim.loop
   local lock = root .. "/.picolsp-install.lock"
+  local token = lock_token()
   local start = uv.now()
   while true do
     local ok = uv.fs_mkdir(lock, 448) -- 0700
     if ok then
-      return lock
+      local wrote, werr = write_lock_owner(lock, token)
+      if not wrote then
+        pcall(uv.fs_rmdir, lock)
+        return nil, nil, "failed to initialize PicoLSP cache lock: " .. tostring(werr)
+      end
+      return lock, token, nil
+    end
+    if uv.now() - start >= LOCK_TIMEOUT_MS then
+      return nil, nil, "timed out waiting for PicoLSP cache lock"
     end
     local st = uv.fs_stat(lock)
     if
@@ -331,18 +371,44 @@ local function acquire_lock(root)
       and st.mtime.sec
       and (os.time() - st.mtime.sec) > LOCK_STALE_SECONDS
     then
-      pcall(uv.fs_rmdir, lock)
-    else
-      if uv.now() - start >= LOCK_TIMEOUT_MS then
-        return nil, "timed out waiting for PicoLSP cache lock"
+      -- Re-check ownership and age before removing a stale lock; a failed
+      -- removal must back off and remain bounded by LOCK_TIMEOUT_MS.
+      local owner = read_lock_owner(lock)
+      local st2 = uv.fs_stat(lock)
+      local still_stale = st2
+        and st2.type == "directory"
+        and st2.mtime
+        and st2.mtime.sec
+        and (os.time() - st2.mtime.sec) > LOCK_STALE_SECONDS
+        and read_lock_owner(lock) == owner
+      if still_stale then
+        local removed = true
+        if owner ~= nil then
+          removed = uv.fs_unlink(lock .. "/owner") and true or false
+        end
+        if removed then
+          local rmdir_ok = uv.fs_rmdir(lock)
+          if not rmdir_ok then
+            vim.wait(25)
+          end
+        else
+          vim.wait(25)
+        end
+      else
+        vim.wait(25)
       end
+    else
       vim.wait(25)
     end
   end
 end
 
-local function release_lock(lock)
+local function release_lock(lock, token)
+  if read_lock_owner(lock) ~= token then
+    return
+  end
   local uv = vim.uv or vim.loop
+  pcall(uv.fs_unlink, lock .. "/owner")
   local ok = uv.fs_rmdir(lock)
   if not ok then
     pcall(vim.fn.delete, lock, "rf")
@@ -503,14 +569,14 @@ function M.install(opts, deps)
   if not ok then
     return nil, merr
   end
-  local lock, lerr = acquire_lock(root)
+  local lock, token, lerr = acquire_lock(root)
   if not lock then
     return nil, lerr
   end
   local pcall_ok, result, install_err = xpcall(function()
     return install_locked(version, goos, asset, ext, root, deps)
   end, debug.traceback)
-  release_lock(lock)
+  release_lock(lock, token)
   if not pcall_ok then
     return nil, tostring(result)
   end

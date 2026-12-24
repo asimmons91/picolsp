@@ -541,9 +541,11 @@ t.test("explicit update path failure, success, and cmd override refusal", functi
     notes[#notes + 1] = { msg = tostring(msg), level = level }
   end
   local prev_binary = pico._state.binary
+  local prev_override = pico._state.binary_override
   local prev_opts = pico._state.opts
   pico._state.opts = config.resolve({ server_version = "0.4.0" })
   pico._state.binary = "/old/picolsp"
+  pico._state.binary_override = nil
   downloader.update = function()
     return nil, "offline"
   end
@@ -559,6 +561,7 @@ t.test("explicit update path failure, success, and cmd override refusal", functi
   t.eq(err, nil, tostring(err))
   t.eq(path, "/cache/picolsp")
   t.eq(pico._state.binary, "/cache/picolsp")
+  t.eq(pico._state.binary_override, "/cache/picolsp", "updated binary remains authoritative for restarted clients")
   pico._state.opts = config.resolve({ cmd = "/custom/picolsp" })
   local refused, rerr = pico.update_server()
   t.eq(refused, nil)
@@ -566,5 +569,6 @@ t.test("explicit update path failure, success, and cmd override refusal", functi
   downloader.update = old_update
   vim.notify = old_notify
   pico._state.binary = prev_binary
+  pico._state.binary_override = prev_override
   pico._state.opts = prev_opts
 end)

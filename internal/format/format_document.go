@@ -147,7 +147,7 @@ func applyLineEndings(rendered string, breaks []renderBreak, original []byte, op
 		b.WriteString(eol)
 		lastEOL = eol
 	}
-	if orig.finalNL {
+	if orig.finalNL && !(len(segments) > 0 && endsWithLineEnding(segments[len(segments)-1])) {
 		eol := chosenEOL(opts, orig)
 		if unixOrWindows {
 			eol = forcedEOL
@@ -155,6 +155,14 @@ func applyLineEndings(rendered string, breaks []renderBreak, original []byte, op
 		b.WriteString(eol)
 	}
 	return b.String()
+}
+
+func endsWithLineEnding(s string) bool {
+	if s == "" {
+		return false
+	}
+	last := s[len(s)-1]
+	return last == '\n' || last == '\r'
 }
 
 func formatCode(src []byte, opts Options) ([]byte, error) {

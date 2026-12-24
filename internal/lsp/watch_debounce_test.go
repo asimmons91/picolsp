@@ -191,6 +191,62 @@ func TestWorkDoneProgressCancelMarksSnapshotStale(t *testing.T) {
 	}
 }
 
+type blockingProgressClient struct {
+	protocol.Client
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (c *blockingProgressClient) Progress(_ context.Context, _ *protocol.ProgressParams) error {
+	select {
+	case c.entered <- struct{}{}:
+	default:
+	}
+	<-c.release
+	return nil
+}
+
+func TestCancelBackgroundIndexDoesNotBlockOnProgressWrite(t *testing.T) {
+	srv := NewServer(nil)
+	client := &blockingProgressClient{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	ctx := protocol.WithClient(context.Background(), client)
+	srv.setSessionContext(ctx)
+	srv.indexMu.Lock()
+	srv.indexGen = 1
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	srv.indexCancel = cancel
+	srv.indexMu.Unlock()
+	sent := make(chan struct{})
+	go func() {
+		srv.sendIndexProgress(ctx, 1, protocol.WorkDoneProgressBegin{Kind: "begin"})
+		close(sent)
+	}()
+	select {
+	case <-client.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("progress write did not start")
+	}
+	canceled := make(chan struct{})
+	go func() {
+		srv.cancelBackgroundIndex()
+		close(canceled)
+	}()
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelBackgroundIndex blocked on an in-flight progress write")
+	}
+	if cancelCtx.Err() == nil {
+		t.Fatal("cancelBackgroundIndex did not cancel the active index")
+	}
+	close(client.release)
+	select {
+	case <-sent:
+	case <-time.After(2 * time.Second):
+		t.Fatal("progress write did not return")
+	}
+}
+
 func TestIndexProgressGenerationDropsStaleEnd(t *testing.T) {
 	srv := NewServer(nil)
 	client := newTestClient()

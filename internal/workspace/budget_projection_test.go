@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,6 +45,71 @@ func TestHypotheticalCharCountsUsesSnapshotBytesOnly(t *testing.T) {
 	after := snap.HypotheticalCharCounts(cartURI, formatted)
 	if len(after) != 1 || after[0].BeforeChars != after[0].AfterChars {
 		t.Fatalf("post-snapshot file leaked into projection: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestHypotheticalCharCountsIgnoresPostSnapshotSymlink(t *testing.T) {
+	root := t.TempDir()
+	libPath := filepath.Join(root, "lib.lua")
+	writeFile(t, libPath, "local y=2\n")
+	cartPath := filepath.Join(root, "main.p8")
+	writeFile(t, cartPath, cartContent("#include lib.lua\n#include missing.lua\nlocal x=1\n"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	cartURI := source.FileURI(cartPath)
+	formatted := []byte(cartContent("#include lib.lua\n#include missing.lua\nlocal x=1\n"))
+	before := snap.HypotheticalCharCounts(cartURI, formatted)
+	if len(before) != 1 {
+		t.Fatalf("projections = %+v", before)
+	}
+	if err := os.Symlink("lib.lua", filepath.Join(root, "missing.lua")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	after := snap.HypotheticalCharCounts(cartURI, formatted)
+	if len(after) != 1 || after[0].BeforeChars != before[0].BeforeChars || after[0].AfterChars != before[0].AfterChars ||
+		after[0].BeforeTokens != before[0].BeforeTokens || after[0].AfterTokens != before[0].AfterTokens {
+		t.Fatalf("post-snapshot symlink leaked into projection: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestHypotheticalCharCountsPreservesSnapshotSymlinkInclude(t *testing.T) {
+	root := t.TempDir()
+	libPath := filepath.Join(root, "lib.lua")
+	writeFile(t, libPath, "local y=2\n")
+	if err := os.Symlink("lib.lua", filepath.Join(root, "alias.lua")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	cartPath := filepath.Join(root, "main.p8")
+	writeFile(t, cartPath, cartContent("#include alias.lua\nlocal x=1\n"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	cartURI := source.FileURI(cartPath)
+	formatted := []byte(cartContent("#include alias.lua\nlocal x = 1\n"))
+	projs := snap.HypotheticalCharCounts(cartURI, formatted)
+	if len(projs) != 1 {
+		t.Fatalf("projections = %+v", projs)
+	}
+	if projs[0].AfterChars != projs[0].BeforeChars+2 {
+		t.Fatalf("snapshot symlink include projection = %+v, want +2 formatted chars", projs[0])
+	}
+}
+
+func TestSnapshotWithProgressCancellationAtFinalReport(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "main.p8"), cartContent("local x=1\n"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	snap, err := m.SnapshotWithProgress(ctx, func(done, total int) {
+		if total > 0 && done == total {
+			cancel()
+		}
+	})
+	if err == nil || snap != nil {
+		t.Fatalf("canceled snapshot = %v, %v; want nil, context.Canceled", snap, err)
 	}
 }
 

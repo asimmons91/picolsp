@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"bytes"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -27,10 +26,11 @@ type BudgetProjection struct {
 }
 
 type snapshotRootResolver struct {
-	files  map[string][]byte
-	uris   map[string]string
-	meta   map[string]bool
-	docURI string
+	files   map[string][]byte
+	uris    map[string]string
+	meta    map[string]bool
+	aliases map[string]string
+	docURI  string
 }
 
 func (r *snapshotRootResolver) lookup(path string) (string, []byte, bool) {
@@ -45,18 +45,31 @@ func (r *snapshotRootResolver) lookupFold(path string, foldCase bool) (string, [
 	if b, ok := r.files[p]; ok {
 		return p, b, true
 	}
-	var candidates []string
-	if resolved, err := filepath.EvalSymlinks(p); err == nil {
-		rp := canonicalFolderPath(resolved)
-		if b, ok := r.files[rp]; ok {
-			return rp, b, true
+	candidates := []string{p}
+	if r.aliases != nil {
+		if target, ok := r.aliases[p]; ok && target != p {
+			candidates = append(candidates, target)
+		} else if foldCase {
+			var matched string
+			for alias := range r.aliases {
+				if strings.EqualFold(alias, p) {
+					matched = alias
+					break
+				}
+			}
+			if matched != "" {
+				if target := r.aliases[matched]; target != "" && target != p {
+					candidates = append(candidates, target)
+				}
+			}
 		}
-		if rp != p {
-			candidates = append(candidates, rp)
+	}
+	for _, cand := range candidates[1:] {
+		if b, ok := r.files[cand]; ok {
+			return cand, b, true
 		}
 	}
 	if foldCase {
-		candidates = append([]string{p}, candidates...)
 		for _, cand := range candidates {
 			for k, b := range r.files {
 				if strings.EqualFold(k, cand) {
@@ -160,7 +173,7 @@ func (s *Snapshot) HypotheticalCharCounts(docURI string, formattedDoc []byte) []
 				meta[canonicalFolderPath(p)] = true
 			}
 		}
-		res := &snapshotRootResolver{files: files, uris: uris, meta: meta, docURI: docURI}
+		res := &snapshotRootResolver{files: files, uris: uris, meta: meta, aliases: s.symlinkAliases, docURI: docURI}
 		rootData := u.OriginSources[u.RootURI]
 		if u.RootURI == docURI {
 			rootData = formattedDoc

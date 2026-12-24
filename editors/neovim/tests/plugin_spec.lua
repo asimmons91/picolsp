@@ -119,6 +119,51 @@ t.test("save hook preserves user BufWrite and FileWrite autocmds", function()
   pcall(vim.api.nvim_buf_delete, buf, { force = true })
 end)
 
+t.test("save hook does not re-enter another BufWriteCmd handler", function()
+  local pico = require("picolsp")
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  local exe = dir .. "/picolsp"
+  write_file(exe, "#!/bin/sh\nexit 0\n")
+  vim.uv.fs_chmod(exe, 493)
+  pico.setup({ cmd = exe, log_file = dir .. "/picolsp.log" })
+  local path = dir .. "/game.p8"
+  local buf = make_buffer(path, { "x=1" })
+  vim.bo[buf].filetype = "pico8"
+  vim.bo[buf].modified = true
+  vim.lsp.config["picolsp"].on_attach({}, buf)
+  local calls = { other = 0, pre = 0, post = 0 }
+  local group = vim.api.nvim_create_augroup("PicoLSPTestOtherWriteCmd", { clear = true })
+  vim.api.nvim_create_autocmd("BufWriteCmd", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      calls.other = calls.other + 1
+    end,
+  })
+  for _, event in ipairs({ "BufWritePre", "BufWritePost" }) do
+    vim.api.nvim_create_autocmd(event, {
+      group = group,
+      buffer = buf,
+      callback = function()
+        calls[event == "BufWritePre" and "pre" or "post"] = calls[event == "BufWritePre" and "pre" or "post"] + 1
+      end,
+    })
+  end
+  vim.api.nvim_buf_call(buf, function()
+    vim.cmd("write")
+  end)
+  vim.api.nvim_del_augroup_by_id(group)
+  t.eq(calls.other, 1, "other BufWriteCmd handler runs once for the outer write")
+  t.ok(calls.pre > 0 and calls.post > 0, "user write events still fire")
+  t.eq(vim.bo[buf].modified, false, "buffer clean after save")
+  local f = assert(io.open(path, "r"))
+  local data = f:read("*a")
+  f:close()
+  t.contains(data, "x=1", "save hook wrote the buffer")
+  pcall(vim.api.nvim_buf_delete, buf, { force = true })
+end)
+
 t.test("format and code action save hooks validate results and apply edits once", function()
   local pico = require("picolsp")
   local dir = vim.fn.tempname()

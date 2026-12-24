@@ -101,6 +101,7 @@ export class PicolspClientManager {
   private markerWatchers: vscode.Disposable[] = [];
   private markerChangeTimer: ReturnType<typeof setTimeout> | undefined;
   private attachLuaActive = false;
+  private compatibilityReady = false;
   private lifecycleQueue: Promise<void> = Promise.resolve();
   private generation = 0;
 
@@ -186,10 +187,48 @@ export class PicolspClientManager {
       return;
     }
     this.disposeListeners();
+    this.disposeMarkerWatchers();
+    this.attachLuaActive = false;
+    this.compatibilityReady = false;
     this.client = undefined;
+    this.resolution = undefined;
     this.compatibility = undefined;
     this.store.clear();
     await this.disposeClient(client);
+    this.onDidChange();
+  }
+
+  private async restoreAfterAutomaticRestart(
+    client: PicolspLanguageClient,
+    generation: number,
+    config: NormalizedExtensionConfig,
+  ): Promise<void> {
+    const init = client.initializeResult as InitializeResult | undefined;
+    if (!init) {
+      return;
+    }
+    if (this.client !== client || generation !== this.generation || client.state !== State.Running) {
+      return;
+    }
+    this.compatibility = evaluateServerCompatibility(
+      init,
+      config,
+      (level, message) => this.notifyCompatibility(level, message),
+    );
+    this.compatibilityReady = true;
+    const serverVersion = init.serverInfo?.version ?? "unknown";
+    this.logInfo(
+      `PicoLSP server reinitialized after restart: version ${serverVersion}, custom budget=${this.compatibility.customEnabled} (${this.compatibility.reason})`,
+    );
+    await this.applyTraceFor(client, config);
+    if (this.client !== client || generation !== this.generation || client.state !== State.Running) {
+      return;
+    }
+    if (this.customEnabled) {
+      await this.pullActiveEditor();
+    } else {
+      this.store.clear();
+    }
     this.onDidChange();
   }
 
@@ -350,6 +389,11 @@ export class PicolspClientManager {
       if (event.newState !== State.Running) {
         this.compatibility = undefined;
         this.store.clear();
+        this.onDidChange();
+        return;
+      }
+      if (this.compatibility === undefined && this.compatibilityReady) {
+        void this.restoreAfterAutomaticRestart(client, generation, config);
       }
       this.onDidChange();
     });
@@ -376,6 +420,7 @@ export class PicolspClientManager {
       config,
       (level, message) => this.notifyCompatibility(level, message),
     );
+    this.compatibilityReady = true;
     const serverVersion = init?.serverInfo?.version ?? "unknown";
     this.logInfo(
       `PicoLSP server initialized: version ${serverVersion}, custom budget=${this.compatibility.customEnabled} (${this.compatibility.reason})`,
@@ -403,6 +448,8 @@ export class PicolspClientManager {
     this.attachLuaActive = false;
     const client = this.client;
     this.client = undefined;
+    this.resolution = undefined;
+    this.compatibilityReady = false;
     this.compatibility = undefined;
     this.store.clear();
     if (client) {

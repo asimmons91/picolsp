@@ -42,84 +42,146 @@ type lineDiffOp struct {
 }
 
 func diffTextLines(a, b []textDiffLine) []lineDiffOp {
-	n, m := len(a), len(b)
-	if n == 0 && m == 0 {
+	return diffTextRange(a, b)
+}
+
+func appendDeletes(ops []lineDiffOp, a []textDiffLine) []lineDiffOp {
+	for _, line := range a {
+		ops = append(ops, lineDiffOp{kind: '-', line: line})
+	}
+	return ops
+}
+
+func appendInserts(ops []lineDiffOp, b []textDiffLine) []lineDiffOp {
+	for _, line := range b {
+		ops = append(ops, lineDiffOp{kind: '+', line: line})
+	}
+	return ops
+}
+
+func appendReplace(ops []lineDiffOp, a, b []textDiffLine) []lineDiffOp {
+	ops = appendDeletes(ops, a)
+	return appendInserts(ops, b)
+}
+
+// diffTextRange computes a linear-space Myers diff: common prefixes/suffixes
+// are trimmed, then a middle snake bisect splits the remaining ranges. The
+// maximum retained state is O(n+m), avoiding the quadratic trace allocations
+// of a classic-table Myers implementation on large changed files.
+func diffTextRange(a, b []textDiffLine) []lineDiffOp {
+	if len(a) == 0 && len(b) == 0 {
 		return nil
 	}
-	max := n + m
-	offset := max
-	v := make([]int, 2*max+1)
-	var trace [][]int
-	foundD := -1
-	for d := 0; d <= max; d++ {
-		trace = append(trace, append([]int(nil), v...))
-		for k := -d; k <= d; k += 2 {
-			idx := offset + k
-			var x int
-			if k == -d || (k != d && v[idx-1] < v[idx+1]) {
-				x = v[idx+1]
-			} else {
-				x = v[idx-1] + 1
-			}
-			y := x - k
-			for x < n && y < m && a[x].full == b[y].full {
-				x++
-				y++
-			}
-			v[idx] = x
-			if x >= n && y >= m {
-				foundD = d
-				break
-			}
-		}
-		if foundD >= 0 {
-			break
-		}
+	if len(a) == 0 {
+		return appendInserts(nil, b)
 	}
-	if foundD < 0 {
-		// Fallback: report full replacement (should not happen).
-		var ops []lineDiffOp
-		for _, l := range a {
-			ops = append(ops, lineDiffOp{kind: '-', line: l})
+	if len(b) == 0 {
+		return appendDeletes(nil, a)
+	}
+	prefix := 0
+	for prefix < len(a) && prefix < len(b) && a[prefix].full == b[prefix].full {
+		prefix++
+	}
+	suffix := 0
+	for suffix < len(a)-prefix && suffix < len(b)-prefix &&
+		a[len(a)-1-suffix].full == b[len(b)-1-suffix].full {
+		suffix++
+	}
+	if prefix > 0 || suffix > 0 {
+		ops := make([]lineDiffOp, 0, len(a)+len(b))
+		for i := 0; i < prefix; i++ {
+			ops = append(ops, lineDiffOp{kind: ' ', line: a[i]})
 		}
-		for _, l := range b {
-			ops = append(ops, lineDiffOp{kind: '+', line: l})
+		ops = append(ops, diffTextRange(a[prefix:len(a)-suffix], b[prefix:len(b)-suffix])...)
+		for i := len(a) - suffix; i < len(a); i++ {
+			ops = append(ops, lineDiffOp{kind: ' ', line: a[i]})
 		}
 		return ops
 	}
-	var rev []lineDiffOp
-	x, y := n, m
-	for d := len(trace) - 1; d >= 0; d-- {
-		v := trace[d]
-		k := x - y
-		var prevK int
-		if k == -d || (k != d && v[offset+k-1] < v[offset+k+1]) {
-			prevK = k + 1
-		} else {
-			prevK = k - 1
-		}
-		prevX := v[offset+prevK]
-		prevY := prevX - prevK
-		for x > prevX && y > prevY {
-			x--
-			y--
-			rev = append(rev, lineDiffOp{kind: ' ', line: a[x]})
-		}
-		if d > 0 {
-			if x == prevX {
-				y--
-				rev = append(rev, lineDiffOp{kind: '+', line: b[y]})
+	x, y, ok := diffBisect(a, b)
+	if !ok || (x == 0 && y == 0) || (x == len(a) && y == len(b)) {
+		return appendReplace(nil, a, b)
+	}
+	ops := diffTextRange(a[:x], b[:y])
+	return append(ops, diffTextRange(a[x:], b[y:])...)
+}
+
+func diffBisect(a, b []textDiffLine) (int, int, bool) {
+	n, m := len(a), len(b)
+	maxD := (n + m + 1) / 2
+	vOffset := maxD + 1
+	vLength := 2*maxD + 3
+	v1 := make([]int, vLength)
+	v2 := make([]int, vLength)
+	for i := range v1 {
+		v1[i] = -1
+		v2[i] = -1
+	}
+	v1[vOffset+1] = 0
+	v2[vOffset+1] = 0
+	delta := n - m
+	front := delta%2 != 0
+	k1start, k1end, k2start, k2end := 0, 0, 0, 0
+	for d := 0; d < maxD; d++ {
+		for k1 := -d + k1start; k1 <= d-k1end; k1 += 2 {
+			k1Offset := vOffset + k1
+			var x1 int
+			if k1 == -d || (k1 != d && v1[k1Offset-1] < v1[k1Offset+1]) {
+				x1 = v1[k1Offset+1]
 			} else {
-				x--
-				rev = append(rev, lineDiffOp{kind: '-', line: a[x]})
+				x1 = v1[k1Offset-1] + 1
+			}
+			y1 := x1 - k1
+			for x1 < n && y1 < m && a[x1].full == b[y1].full {
+				x1++
+				y1++
+			}
+			v1[k1Offset] = x1
+			if x1 > n {
+				k1end += 2
+			} else if y1 > m {
+				k1start += 2
+			} else if front {
+				k2Offset := vOffset + delta - k1
+				if k2Offset >= 0 && k2Offset < vLength && v2[k2Offset] != -1 {
+					x2 := n - v2[k2Offset]
+					if x1 >= x2 {
+						return x1, y1, true
+					}
+				}
+			}
+		}
+		for k2 := -d + k2start; k2 <= d-k2end; k2 += 2 {
+			k2Offset := vOffset + k2
+			var x2 int
+			if k2 == -d || (k2 != d && v2[k2Offset-1] < v2[k2Offset+1]) {
+				x2 = v2[k2Offset+1]
+			} else {
+				x2 = v2[k2Offset-1] + 1
+			}
+			y2 := x2 - k2
+			for x2 < n && y2 < m && a[n-x2-1].full == b[m-y2-1].full {
+				x2++
+				y2++
+			}
+			v2[k2Offset] = x2
+			if x2 > n {
+				k2end += 2
+			} else if y2 > m {
+				k2start += 2
+			} else if !front {
+				k1Offset := vOffset + delta - k2
+				if k1Offset >= 0 && k1Offset < vLength && v1[k1Offset] != -1 {
+					x1 := v1[k1Offset]
+					y1 := vOffset + x1 - k1Offset
+					if x1 >= n-x2 {
+						return x1, y1, true
+					}
+				}
 			}
 		}
 	}
-	ops := make([]lineDiffOp, 0, len(rev))
-	for i := len(rev) - 1; i >= 0; i-- {
-		ops = append(ops, rev[i])
-	}
-	return ops
+	return 0, 0, false
 }
 
 type formatMismatch struct {

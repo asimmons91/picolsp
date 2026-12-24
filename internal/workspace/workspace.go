@@ -73,6 +73,8 @@ type Snapshot struct {
 	global          config.Config
 	folderByPath    []FolderState // sorted deepest path first
 
+	symlinkAliases map[string]string
+
 	publishOnce  sync.Once
 	publishCache []PublishTarget
 }
@@ -306,6 +308,7 @@ type workspaceResolver struct {
 	metaPaths map[string]bool
 	mu        sync.Mutex
 	reads     map[string][]byte
+	aliases   map[string]string // canonical requested path -> captured resolved path
 }
 
 func metaPathIdentityKeys(path string) []string {
@@ -336,7 +339,16 @@ func (r *workspaceResolver) IsMetaPath(path string) bool {
 }
 
 func (r *workspaceResolver) resolvePath(path string) string {
+	raw := canonicalFolderPath(path)
 	p := canonicalExistingPath(path)
+	if p != raw {
+		r.mu.Lock()
+		if r.aliases == nil {
+			r.aliases = make(map[string]string)
+		}
+		r.aliases[raw] = p
+		r.mu.Unlock()
+	}
 	if _, ok := r.overlays[p]; ok {
 		return p
 	}
@@ -545,7 +557,7 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 		}
 		snap.Documents[uri] = doc
 	}
-	res := &workspaceResolver{overlays: overlaysByPath, metaPaths: make(map[string]bool), reads: make(map[string][]byte)}
+	res := &workspaceResolver{overlays: overlaysByPath, metaPaths: make(map[string]bool), reads: make(map[string][]byte), aliases: make(map[string]string)}
 	processed := 0
 	total := 0
 	report := func() {
@@ -858,6 +870,9 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 	if progress != nil {
 		report()
 	}
+	if err := checkCtx(); err != nil {
+		return nil, err
+	}
 	// Build the workspace-wide symbol/reference index from immutable unit
 	// outputs.
 	var unitInputs []index.UnitContext
@@ -893,6 +908,9 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 		Units: unitInputs, MetaFiles: metaInputs,
 		MetaEnvs: metaEnvs, FolderRoots: folderRoots,
 	})
+	if err := checkCtx(); err != nil {
+		return nil, err
+	}
 	if st.cache != nil {
 		active := map[string]bool{}
 		for uri := range snap.RootUnits {
@@ -903,6 +921,14 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 		}
 		st.cache.evict(active)
 	}
+	res.mu.Lock()
+	if len(res.aliases) > 0 {
+		snap.symlinkAliases = make(map[string]string, len(res.aliases))
+		for from, to := range res.aliases {
+			snap.symlinkAliases[from] = to
+		}
+	}
+	res.mu.Unlock()
 	return snap, nil
 }
 

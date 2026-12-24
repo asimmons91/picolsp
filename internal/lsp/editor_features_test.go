@@ -15,6 +15,78 @@ import (
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
+func TestLSPFormattingInertDocumentsReturnNoEdits(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"files":{"standaloneLuaGlobs":["**/*.lua"]},"workspace":{"exclude":["vendor/**"]}}`)
+	vendorPath := filepath.Join(root, "vendor", "x.lua")
+	writeTestFile(t, vendorPath, "local x=1\n")
+	hiddenPath := filepath.Join(root, ".hidden", "x.lua")
+	writeTestFile(t, hiddenPath, "local y=1\n")
+	s := startSession(t)
+	defer s.close()
+	s.initialize(root, nil, false, false, false)
+	for _, path := range []string{vendorPath, hiddenPath} {
+		docURI := source.FileURI(path)
+		if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+			URI: uri.URI(docURI), LanguageID: "lua", Version: 1, Text: "local x=1\n",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		edits, err := s.srv.Formatting(s.ctx, &protocol.DocumentFormattingParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+			Options:      protocol.FormattingOptions{TabSize: 2, InsertSpaces: true},
+		})
+		if err != nil || len(edits) != 0 {
+			t.Fatalf("formatting inert %s = %+v, %v", filepath.Base(path), edits, err)
+		}
+		redits, err := s.srv.RangeFormatting(s.ctx, &protocol.DocumentRangeFormattingParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+			Range:        protocol.Range{Start: protocol.Position{Line: 0, Character: 0}, End: protocol.Position{Line: 0, Character: 9}},
+			Options:      protocol.FormattingOptions{TabSize: 2, InsertSpaces: true},
+		})
+		if err != nil || len(redits) != 0 {
+			t.Fatalf("range formatting inert %s = %+v, %v", filepath.Base(path), redits, err)
+		}
+	}
+	// Unconfigured plain lua is likewise inert.
+	plainRoot := t.TempDir()
+	plainPath := filepath.Join(plainRoot, "plain.lua")
+	writeTestFile(t, plainPath, "local z=1\n")
+	s2 := startSession(t)
+	defer s2.close()
+	s2.initialize(plainRoot, nil, false, false, false)
+	plainURI := source.FileURI(plainPath)
+	if err := s2.srv.DidOpen(s2.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(plainURI), LanguageID: "lua", Version: 1, Text: "local z=1\n",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	edits, err := s2.srv.Formatting(s2.ctx, &protocol.DocumentFormattingParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(plainURI)},
+		Options:      protocol.FormattingOptions{TabSize: 2, InsertSpaces: true},
+	})
+	if err != nil || len(edits) != 0 {
+		t.Fatalf("formatting plain lua = %+v, %v", edits, err)
+	}
+}
+
+func TestLSPRangeFormattingSkipsNoOpClippedEdits(t *testing.T) {
+	root := t.TempDir()
+	text := "if x then\n    local y = 2\nend\n"
+	s := startSession(t)
+	defer s.close()
+	s.initialize(root, nil, false, false, false)
+	docURI, _ := openLuaDoc(t, s, root, "range.lua", text)
+	redits, err := s.srv.RangeFormatting(s.ctx, &protocol.DocumentRangeFormattingParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+		Range:        protocol.Range{Start: protocol.Position{Line: 1, Character: 4}, End: protocol.Position{Line: 1, Character: 15}},
+		Options:      protocol.FormattingOptions{TabSize: 2, InsertSpaces: true},
+	})
+	if err != nil || len(redits) != 0 {
+		t.Fatalf("no-op clipped range edits = %+v, %v", redits, err)
+	}
+}
+
 func TestLSPFormattingAndRange(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "main.lua")

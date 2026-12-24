@@ -146,13 +146,14 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
 
 ### 3.3 Range formatting, line endings, and budget safety
 
-- **Range formatting:** expand the requested LSP range to all lines it
-  touches (start line through end line; partial-line selections format whole
-  lines); clamp/skip lines outside code regions and directive/marker lines;
-  compute indentation from the full document context; return `TextEdit`s only
-  for the code lines actually changed within the expanded range (edits
-  non-overlapping, sorted). An empty/whitespace-only cursor line formats that
-  line. No edits outside the requested lines' origin document.
+- **Range formatting:** the original line-expansion behavior was superseded
+  by [PHASE_9.md](PHASE_9.md) §7.2: range formatting converts the LSP range to
+  origin byte offsets and formats only complete statements fully inside it
+  (partial statements and empty/whitespace-only selections return no edits),
+  respects code-region/directive/marker/ignore boundaries, computes
+  indentation from full document context, and returns sorted non-overlapping
+  `TextEdit`s only for statements that changed within the range. No edits
+  occur outside the requested range or in non-code bytes.
 - **Line endings:** never changed. Each original line keeps its exact ending
   (`\r\n`, `\n`, bare `\r`) and files keep trailing-newline/BOM bytes exactly;
   edits replace only line content (excluding line ending).

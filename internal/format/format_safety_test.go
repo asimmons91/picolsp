@@ -83,6 +83,41 @@ func TestFormatterRangePreservesLongTokenInteriorsAndBytes(t *testing.T) {
 	}
 }
 
+func TestFormatterMalformedEOFWithTrailingNewline(t *testing.T) {
+	in := "local x=1\nif broken then\n"
+	got := formatSource(t, in, Options{})
+	want := "local x = 1\nif broken then\n"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if again := formatSource(t, got, Options{}); again != got {
+		t.Fatalf("not idempotent: %q -> %q", got, again)
+	}
+}
+
+func TestFormatterRequireSortRespectsIgnoreDirectives(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{
+			name: "ignore next protected statement stays in place",
+			in:   "-- picolsp: ignore\nlocal Z=require(\"z\")\nlocal A=require(\"a\")\n",
+			want: "-- picolsp: ignore\nlocal Z=require(\"z\")\nlocal A = require \"a\"\n",
+		},
+		{
+			name: "ignore start/end region is not reordered",
+			in:   "-- picolsp: ignore start\nlocal C=require(\"c\")\nlocal A=require(\"a\")\n-- picolsp: ignore end\nlocal D=require(\"d\")\nlocal B=require(\"b\")\n",
+			want: "-- picolsp: ignore start\nlocal C=require(\"c\")\nlocal A=require(\"a\")\n-- picolsp: ignore end\nlocal B = require \"b\"\nlocal D = require \"d\"\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := formatSource(t, tc.in, Options{SortRequires: true})
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFormatterRequireSortCommentsAndShadowing(t *testing.T) {
 	cases := []struct {
 		name, in, want string

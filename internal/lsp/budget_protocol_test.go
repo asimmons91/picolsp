@@ -659,6 +659,23 @@ func TestBudgetPullIncludedStandaloneUsesParentContext(t *testing.T) {
 	}
 	parentURI := workspaceNormalize(source.FileURI(parentPath))
 	childURI := workspaceNormalize(source.FileURI(childPath))
+	deadline := time.After(5 * time.Second)
+	sawParent := false
+	for !sawParent {
+		select {
+		case raw := <-s.client.budgetCh:
+			note := decodeBudget(t, raw)
+			if note.Unit.URI == childURI {
+				t.Fatalf("included standalone child received own push snapshot: %+v", note)
+			}
+			if note.Unit.URI == parentURI && note.State == budgetStateUpdated {
+				sawParent = true
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for parent budget notification")
+		}
+	}
+	s.assertNoBudget(150 * time.Millisecond)
 	resp, err := callGetBudget(s, `{"uri":"`+childURI+`"}`)
 	if err != nil {
 		t.Fatal(err)

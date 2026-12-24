@@ -7,6 +7,34 @@ local function percent_decode(text)
   end))
 end
 
+local function has_valid_percent_escapes(text)
+  local i = 1
+  while i <= #text do
+    if text:sub(i, i) == "%" then
+      if not text:sub(i + 1, i + 2):match("^%x%x$") then
+        return false
+      end
+      i = i + 3
+    else
+      i = i + 1
+    end
+  end
+  return true
+end
+
+local function split_path_query_fragment(path)
+  local cut = nil
+  local q = path:find("?", 1, true)
+  if q then
+    cut = q
+  end
+  local h = path:find("#", 1, true)
+  if h and (not cut or h < cut) then
+    cut = h
+  end
+  return cut and path:sub(1, cut - 1) or path
+end
+
 local function clean_path(path)
   local absolute = path:sub(1, 1) == "/"
   local parts = {}
@@ -53,49 +81,54 @@ function M.canonical(raw)
   end
   local after = rest:sub(3)
   local authority, path
+  if after == "" then
+    return raw
+  end
   if after:sub(1, 1) == "/" then
     authority = ""
     path = after
   else
     local slash = after:find("/", 1, true)
     if not slash then
-      authority = after
-      path = "/"
-    else
-      authority = after:sub(1, slash - 1)
-      path = after:sub(slash)
+      return raw
     end
+    authority = after:sub(1, slash - 1)
+    path = after:sub(slash)
   end
   if authority ~= "" and authority:lower() ~= "localhost" then
     -- Preserve remote file authorities distinctly instead of treating them as
     -- local paths; canonicalize the common localhost/empty authority cases.
     return raw
   end
-  local query = ""
-  local fragment = ""
-  local path_part = path
-  local q = path_part:find("?", 1, true)
-  if q then
-    query = path_part:sub(q)
-    path_part = path_part:sub(1, q - 1)
-  end
-  local h = path_part:find("#", 1, true)
-  if h then
-    fragment = path_part:sub(h)
-    path_part = path_part:sub(1, h - 1)
-  end
+  -- The server's URIToPath/NormalizeURI drops query and fragment components.
+  local path_part = split_path_query_fragment(path)
   if path_part:sub(1, 1) ~= "/" then
     return raw
   end
+  -- Reject malformed percent escapes like net/url.Parse does.
+  if not has_valid_percent_escapes(path_part) then
+    return raw
+  end
   local decoded = clean_path(percent_decode(path_part))
+  local uv = vim.uv or vim.loop
+  local is_windows = vim.fn.has("win32") == 1
+  local real_input = decoded
+  if is_windows and real_input:match("^/[A-Za-z]:") then
+    real_input = real_input:sub(2)
+  end
+  local resolved = uv and uv.fs_realpath and uv.fs_realpath(real_input) or nil
+  if resolved and resolved ~= "" then
+    resolved = resolved:gsub("\\", "/")
+    if is_windows and resolved:match("^[A-Za-z]:") then
+      resolved = "/" .. resolved
+    end
+    decoded = clean_path(resolved)
+  end
   -- Windows drive letters are lowercased by the server's URI encoder.
   decoded = decoded:gsub("^/(%a):", function(drive)
     return "/" .. drive:lower() .. ":"
   end)
-  local encoded_path = encode_path(decoded)
-  local encoded_query = query == "" and "" or encode_path(percent_decode(query))
-  local encoded_fragment = fragment == "" and "" or encode_path(percent_decode(fragment))
-  return "file://" .. encoded_path .. encoded_query .. encoded_fragment
+  return "file://" .. encode_path(decoded)
 end
 
 --- Decode a file URI to a best-effort filesystem path (or nil).
@@ -123,7 +156,11 @@ function M.path(raw)
   if authority ~= "" and authority:lower() ~= "localhost" then
     return nil
   end
-  return clean_path(percent_decode(path))
+  local path_part = split_path_query_fragment(path)
+  if path_part:sub(1, 1) ~= "/" or not has_valid_percent_escapes(path_part) then
+    return nil
+  end
+  return clean_path(percent_decode(path_part))
 end
 
 M.canonical_uri = M.canonical

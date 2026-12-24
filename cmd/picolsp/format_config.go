@@ -417,7 +417,9 @@ func applyEditorConfig(opts *format.Options, absFile string) {
 		}
 		dir = parent
 	}
-	// Apply outermost to innermost so closer files win.
+	// Merge matching properties outermost to innermost so closer files win,
+	// and apply EditorConfig `unset` by removing inherited values.
+	merged := map[string]string{}
 	for i := len(parsed) - 1; i >= 0; i-- {
 		ec := parsed[i]
 		base := filepath.Dir(files[i])
@@ -429,14 +431,24 @@ func applyEditorConfig(opts *format.Options, absFile string) {
 			if !editorConfigMatch(sec.pattern, rel) {
 				continue
 			}
-			applyEditorConfigSection(opts, sec)
+			for _, key := range sec.order {
+				value := sec.values[key]
+				if value == "unset" {
+					delete(merged, key)
+				} else {
+					merged[key] = value
+				}
+			}
 		}
 	}
+	base := format.DefaultOptions()
+	applyEditorConfigValues(&base, merged)
+	*opts = base
 }
 
-func applyEditorConfigSection(opts *format.Options, sec editorConfigSection) {
+func applyEditorConfigValues(opts *format.Options, values map[string]string) {
 	get := func(k string) (string, bool) {
-		v, ok := sec.values[k]
+		v, ok := values[k]
 		return v, ok
 	}
 	if v, ok := get("tab_width"); ok {
@@ -454,7 +466,7 @@ func applyEditorConfigSection(opts *format.Options, sec editorConfigSection) {
 	}
 	if v, ok := get("indent_size"); ok {
 		if v == "tab" {
-			// tab_width (above) or an earlier tab_width value defines width.
+			// tab_width (above), if any, defines the width.
 		} else if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			opts.TabSize = n
 		}
@@ -480,9 +492,6 @@ func applyEditorConfigSection(opts *format.Options, sec editorConfigSection) {
 	}
 	decodeEnum := func(key, kind string, dst func(string)) {
 		if v, ok := get(key); ok {
-			if v == "unset" {
-				return
-			}
 			if canonical, ok := canonicalCLIEnum(kind, v); ok {
 				dst(canonical)
 			}

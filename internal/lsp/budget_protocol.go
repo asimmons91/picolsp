@@ -329,6 +329,11 @@ func (s *Server) publishBudgetsLockedNoLock(ctx context.Context, snap *workspace
 	sort.Strings(uris)
 	for _, uri := range uris {
 		u := snap.RootUnits[uri]
+		if u != nil && u.Kind == analysis.UnitStandalone && len(snap.IncludedParents[uri]) > 0 {
+			// An included .lua is represented by its parent contexts, matching
+			// picolsp.getBudget; do not push its own standalone snapshot.
+			continue
+		}
 		if !unitHasBudgetSnapshot(u) || !u.Config.Experimental.BudgetNotifications {
 			continue
 		}

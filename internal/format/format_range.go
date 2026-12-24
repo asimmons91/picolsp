@@ -311,6 +311,22 @@ func formatRangeUnit(unit []byte, opts Options, startByte, endByte int) ([]Edit,
 		if err != nil {
 			return nil, err
 		}
+		if editStart < startByte {
+			// Preserve leading bytes outside the requested range and replace
+			// only the suffix from startByte onward.
+			prefix := string(unit[editStart:startByte])
+			indentEnd := 0
+			for indentEnd < len(formatted) && (formatted[indentEnd] == ' ' || formatted[indentEnd] == '\t') {
+				indentEnd++
+			}
+			indent, rest := formatted[:indentEnd], formatted[indentEnd:]
+			if len(indent) >= len(prefix) && indent[:len(prefix)] == prefix {
+				formatted = indent[len(prefix):] + rest
+			} else {
+				formatted = rest
+			}
+			editStart = startByte
+		}
 		if string(unit[editStart:nodeEnd]) != formatted {
 			edits = append(edits, Edit{Span: source.Span{Start: editStart, End: nodeEnd}, NewText: formatted})
 		}

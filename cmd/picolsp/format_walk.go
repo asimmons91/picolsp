@@ -343,6 +343,11 @@ func (m *ignoreMatcher) ignored(abs string, isDir bool) bool {
 			if !isAncestorOrSame(r.base, candidate) {
 				continue
 			}
+			if candIsDir && r.base == candidate {
+				// Ignore rules inside a directory apply to its entries, not to
+				// the directory itself (e.g. '*' + '!keep.lua' in sub/).
+				continue
+			}
 			if r.dirOnly && !candIsDir {
 				continue
 			}
@@ -462,7 +467,12 @@ func (d *formatDiscovery) discover(args []string, explicit bool) ([]formatInput,
 			continue
 		}
 		walkRoot := abs
-		base := d.baseRootFor(abs)
+		if lst, err := os.Lstat(abs); err == nil && lst.Mode()&os.ModeSymlink != 0 {
+			if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+				walkRoot = resolved
+			}
+		}
+		base := d.baseRootFor(walkRoot)
 		m := d.matcherFor(base)
 		err = filepath.WalkDir(walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -495,7 +505,7 @@ func (d *formatDiscovery) discover(args []string, explicit bool) ([]formatInput,
 				return nil
 			}
 			display := path
-			if rel, err := filepath.Rel(abs, path); err == nil {
+			if rel, err := filepath.Rel(walkRoot, path); err == nil {
 				if arg == "." {
 					display = rel
 				} else {

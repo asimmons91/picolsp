@@ -445,6 +445,11 @@ func checkLocalCaptureConflicts(u *analysis.Unit, bind *analysis.Binding, oldNam
 		if r.Binding != nil && !r.Write && r.FlatSpan == r.Binding.NameSpan {
 			continue
 		}
+		if r.Binding != nil && !isLexicalValueBinding(r.Binding) && !r.Binding.IsGlobal {
+			// Member/type/annotation bindings are not lexical value names and
+			// must not make a local rename look like a capture conflict.
+			continue
+		}
 		off := r.FlatSpan.Start
 		if !bindingVisibleAt(bind, off) {
 			continue
@@ -678,7 +683,36 @@ func checkMemberConflicts(idx *index.Index, r *index.Resolved, oldName, newName 
 	return nil
 }
 
+func unitDeclaresGenericName(u *analysis.Unit, name string) bool {
+	if u == nil || u.Tree == nil {
+		return false
+	}
+	_, _, _, infos := types.ScanDocBlocks(u.Tree)
+	for _, info := range infos {
+		if info == nil {
+			continue
+		}
+		for _, gp := range info.Generics {
+			if gp.Name == name {
+				return true
+			}
+		}
+		for _, cl := range info.Classes {
+			for _, gp := range cl.GenericDefs {
+				if gp.Name == name {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func checkTypeConflicts(idx *index.Index, r *index.Resolved, oldName, newName string) error {
+	return checkTypeNameConflicts(idx, r, oldName, newName, true)
+}
+
+func checkTypeNameConflicts(idx *index.Index, r *index.Resolved, oldName, newName string, checkGenerics bool) error {
 	if luacats.IsPrimitiveType(newName) {
 		return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 	}
@@ -701,6 +735,9 @@ func checkTypeConflicts(idx *index.Index, r *index.Resolved, oldName, newName st
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 			}
 		}
+		if checkGenerics && unitDeclaresGenericName(u, newName) {
+			return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
+		}
 	}
 	if r.MetaFolder != "" {
 		if env := idx.MetaEnv(r.MetaFolder); env != nil {
@@ -712,6 +749,13 @@ func checkTypeConflicts(idx *index.Index, r *index.Resolved, oldName, newName st
 			}
 			if ed := env.Enums[newName]; ed != nil {
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
+			}
+		}
+		if checkGenerics {
+			for _, occ := range idx.Occurrences() {
+				if occ.FolderURI == r.MetaFolder && occ.Kind == "generic" && occ.Name == newName {
+					return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
+				}
 			}
 		}
 	}
@@ -771,12 +815,8 @@ func PlanRename(idx *index.Index, uri string, offset int, newName string) (map[s
 			return nil, err
 		}
 	case "generic":
-		if e := catalog.Default().Lookup(newName); e != nil &&
-			(e.Kind == catalog.KindAlias || e.Kind == catalog.KindClass || e.Kind == catalog.KindEnum) {
-			return nil, &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
-		}
-		if luacats.IsPrimitiveType(newName) {
-			return nil, &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
+		if err := checkTypeNameConflicts(idx, r, oldName, newName, false); err != nil {
+			return nil, err
 		}
 		if err := checkLocalConflicts(r, oldName, newName, true); err != nil {
 			return nil, err

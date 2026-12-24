@@ -191,14 +191,7 @@ func (r cliResolver) IsMetaPath(path string) bool {
 	return false
 }
 
-func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
-	abs := canonicalCLIPath(path)
-	uri := source.FileURI(abs)
-	if path == "-" {
-		uri = "stdin"
-		abs = ""
-	}
-	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
+func analyzeCLIRoot(root assembly.Root, ctx *cliConfigContext) *analysis.Unit {
 	cfg := config.Default()
 	var metaEnv *types.Env
 	var resolver assembly.Resolver = assembly.OSResolver{}
@@ -217,8 +210,30 @@ func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliCo
 			resolver = cliResolver{metaPaths: metaSet}
 		}
 	}
-	unit := analysis.AnalyzeWithOptions(root, resolver, cfg, analysis.Options{MetaEnv: metaEnv})
-	return unit, uri
+	return analysis.AnalyzeWithOptions(root, resolver, cfg, analysis.Options{MetaEnv: metaEnv})
+}
+
+func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
+	abs := canonicalCLIPath(path)
+	uri := source.FileURI(abs)
+	if path == "-" {
+		uri = "stdin"
+		abs = ""
+	}
+	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
+	return analyzeCLIRoot(root, ctx), uri
+}
+
+// analyzeCLIStdinWithPath analyzes stdin bytes as if they were rooted at abs,
+// preserving relative include resolution for budget checks with --stdin-filepath.
+func analyzeCLIStdinWithPath(abs string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
+	if abs == "" {
+		return analyzeCLIFile("-", data, kind, ctx)
+	}
+	abs = canonicalCLIPath(abs)
+	uri := source.FileURI(abs)
+	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
+	return analyzeCLIRoot(root, ctx), uri
 }
 
 func analyzeCLIMetaFile(ctx *cliConfigContext, abs string, data []byte) *analysis.Unit {

@@ -169,15 +169,16 @@ export function readTarGzEntries(filePath) {
     const typeFlag = String.fromCharCode(header[156] || 0x30);
     const magic = readCString(header, 257, 263);
     const prefix = magic.startsWith("ustar") ? readCString(header, 345, 500) : "";
+    if (!/^[0-7]+$/.test(checksumText)) {
+      throw new Error(`corrupt tar header checksum in ${filePath}`);
+    }
     const expectedChecksum = Number.parseInt(checksumText, 8);
-    if (!Number.isNaN(expectedChecksum)) {
-      let sum = 0;
-      for (let i = 0; i < 512; i++) {
-        sum += i >= 148 && i < 156 ? 0x20 : header[i];
-      }
-      if (sum !== expectedChecksum) {
-        throw new Error(`corrupt tar header checksum in ${filePath}`);
-      }
+    let sum = 0;
+    for (let i = 0; i < 512; i++) {
+      sum += i >= 148 && i < 156 ? 0x20 : header[i];
+    }
+    if (sum !== expectedChecksum) {
+      throw new Error(`corrupt tar header checksum in ${filePath}`);
     }
     let size = Number.parseInt(sizeText || "0", 8);
     if (!Number.isFinite(size) || size < 0) {

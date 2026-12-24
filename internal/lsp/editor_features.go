@@ -64,6 +64,16 @@ func (s *Server) analysisUnitForDocument(snap *workspace.Snapshot, docURI string
 	return nil
 }
 
+func formattingEligibleDocument(snap *workspace.Snapshot, docURI string) bool {
+	if snap == nil {
+		return false
+	}
+	if u := snap.RootUnits[docURI]; u != nil && u.Kind != analysis.UnitUnsupported {
+		return true
+	}
+	return len(snap.IncludedParents[docURI]) > 0
+}
+
 func unsupportedEditorDocument(snap *workspace.Snapshot, docURI string) bool {
 	lower := strings.ToLower(docURI)
 	if strings.HasSuffix(lower, ".p8.png") || strings.HasSuffix(lower, ".p8.rom") {
@@ -114,7 +124,7 @@ func (s *Server) Formatting(ctx context.Context, params *protocol.DocumentFormat
 		return []protocol.TextEdit{}, nil
 	}
 	docURI := workspace.NormalizeURI(string(params.TextDocument.URI))
-	if unsupportedEditorDocument(snap, docURI) {
+	if unsupportedEditorDocument(snap, docURI) || !formattingEligibleDocument(snap, docURI) {
 		return []protocol.TextEdit{}, nil
 	}
 	text, ok := snap.OriginText(docURI)
@@ -197,11 +207,17 @@ func selectByteRangeFormatEdits(text []byte, startOff, endOff int, edits []forma
 			if strings.HasPrefix(indent, prefix) {
 				newText = indent[len(prefix):] + rest
 			}
+			if newText == string(text[startOff:e.Span.End]) {
+				continue
+			}
 			out = append(out, format.Edit{
 				Span:    source.Span{Start: startOff, End: e.Span.End},
 				NewText: newText,
 			})
 			changed = true
+			continue
+		}
+		if e.NewText == string(text[e.Span.Start:e.Span.End]) {
 			continue
 		}
 		out = append(out, e)
@@ -236,7 +252,7 @@ func (s *Server) RangeFormatting(ctx context.Context, params *protocol.DocumentR
 		return []protocol.TextEdit{}, nil
 	}
 	docURI := workspace.NormalizeURI(string(params.TextDocument.URI))
-	if unsupportedEditorDocument(snap, docURI) {
+	if unsupportedEditorDocument(snap, docURI) || !formattingEligibleDocument(snap, docURI) {
 		return []protocol.TextEdit{}, nil
 	}
 	text, ok := snap.OriginText(docURI)

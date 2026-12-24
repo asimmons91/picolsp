@@ -180,16 +180,84 @@ func topLevelRequireChunks(src []byte, tree *parser.Tree) []requireChunk {
 			lineOwners[ln]++
 		}
 	}
+	// Collect top-level ignore directives and ignore-start/end ranges so the
+	// source sorting pre-pass never moves or reformats protected statements.
+	var topComments []lexer.Token
+	for _, tok := range tokens {
+		if tok.Kind != lexer.TokenLineComment && tok.Kind != lexer.TokenLongComment {
+			continue
+		}
+		insideChild := false
+		for _, ch := range children {
+			if ch != nil && tok.Span.Start >= ch.Span.Start && tok.Span.Start < ch.Span.End {
+				insideChild = true
+				break
+			}
+		}
+		if !insideChild {
+			topComments = append(topComments, tok)
+		}
+	}
+	var ignoreRanges []source.Span
+	activeIgnoreStart := -1
+	for _, tok := range topComments {
+		switch directiveKind(tok.Text) {
+		case "start":
+			if activeIgnoreStart < 0 {
+				activeIgnoreStart = tok.Span.Start
+			}
+		case "end":
+			if activeIgnoreStart >= 0 {
+				ignoreRanges = append(ignoreRanges, source.Span{Start: activeIgnoreStart, End: tok.Span.End})
+				activeIgnoreStart = -1
+			}
+		}
+	}
+	if activeIgnoreStart >= 0 {
+		ignoreRanges = append(ignoreRanges, source.Span{Start: activeIgnoreStart, End: len(src)})
+	}
+	prevChildEnd := 0
 	var chunks []requireChunk
 	shadowed := false
 	for i, ch := range children {
 		if ch == nil {
 			continue
 		}
+		leadingIgnore := false
+		for _, tok := range topComments {
+			if directiveKind(tok.Text) != "ignore" {
+				continue
+			}
+			if tok.Span.Start < prevChildEnd || tok.Span.Start >= ch.Span.Start {
+				continue
+			}
+			lineStart := lines[lineIdx.Line(tok.Span.Start)].Start
+			standalone := true
+			for _, b := range src[lineStart:tok.Span.Start] {
+				if b != ' ' && b != '\t' {
+					standalone = false
+					break
+				}
+			}
+			if standalone {
+				leadingIgnore = true
+				break
+			}
+		}
+		prevChildEnd = ch.Span.End
+		protected := leadingIgnore
+		if !protected {
+			for _, r := range ignoreRanges {
+				if spansOverlap(ch.Span, r) {
+					protected = true
+					break
+				}
+			}
+		}
 		if nodeDeclaresRequire(ch, tokens) {
 			shadowed = true
 		}
-		if shadowed {
+		if shadowed || protected {
 			continue
 		}
 		name, ok := requireNameFromNode(ch, tokens)

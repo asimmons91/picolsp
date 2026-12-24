@@ -374,6 +374,43 @@ func TestRenameRejectsLexicalShadowingCaptureAndReservedNames(t *testing.T) {
 	}, "game.p8", "alias MyNum", len("alias "), "string", "already exists")
 }
 
+func TestRenameAvoidsMemberFalseCaptureAndGenericTypeCollisions(t *testing.T) {
+	// A table/member write named y is not a lexical value capture for local x -> y.
+	snap, root := snapshotFor(t, map[string]string{
+		"game.p8": cart("local x = 1\nlocal t = {}\nt.y = 2\nprint(x, t.y)\n"),
+	})
+	uri := source.FileURI(filepath.Join(root, "game.p8"))
+	data, _ := snap.OriginText(uri)
+	off := strings.Index(string(data), "local x") + len("local ")
+	edits, err := refactor.PlanRename(snap.Index, uri, off, "y")
+	if err != nil {
+		t.Fatalf("local rename with member y falsely conflicted: %v", err)
+	}
+	applied := applyEdits(t, snap, edits)[uri]
+	if !strings.Contains(applied, "local y = 1") || !strings.Contains(applied, "t.y = 2") ||
+		!strings.Contains(applied, "print(y, t.y)") {
+		t.Fatalf("local rename result:\n%s", applied)
+	}
+
+	// A generic parameter cannot take an existing class type name.
+	genericSource := "---@class Foo\nlocal Foo = {}\n---@generic T\n---@param x T\n---@param y Foo\n---@return T\nlocal function id(x, y) return x end\n"
+	genSnap, genRoot := snapshotFor(t, map[string]string{"game.p8": cart(genericSource)})
+	genURI := source.FileURI(filepath.Join(genRoot, "game.p8"))
+	genData, _ := genSnap.OriginText(genURI)
+	genOff := strings.Index(string(genData), "@generic T") + len("@generic ")
+	if _, err := refactor.PlanRename(genSnap.Index, genURI, genOff, "Foo"); err == nil ||
+		!strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("generic rename to type name err = %v", err)
+	}
+
+	// A class cannot take a generic parameter name that would capture annotations.
+	classOff := strings.Index(string(genData), "@class Foo") + len("@class ")
+	if _, err := refactor.PlanRename(genSnap.Index, genURI, classOff, "T"); err == nil ||
+		!strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("type rename to generic name err = %v", err)
+	}
+}
+
 func TestRenameSharedTabPermissionContextNoFalseConflict(t *testing.T) {
 	snap, root := snapshotFor(t, map[string]string{
 		"a.p8":    cart("#include tabs.p8:0\nprint(1)\n"),

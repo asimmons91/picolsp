@@ -178,9 +178,12 @@ func (s *Server) sendIndexProgress(ctx context.Context, gen int, value any) {
 	if !ok || client == nil {
 		return
 	}
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
 	s.indexMu.Lock()
-	defer s.indexMu.Unlock()
-	if s.indexGen != gen {
+	current := s.indexGen == gen
+	s.indexMu.Unlock()
+	if !current {
 		return
 	}
 	params := &protocol.ProgressParams{
@@ -235,7 +238,7 @@ func (s *Server) startBackgroundIndex(handlerCtx context.Context, after func(con
 				Kind: "report", Message: stringPtr(fmt.Sprintf("%d/%d units", done, total)),
 			})
 		})
-		if err != nil {
+		if err != nil || bgCtx.Err() != nil || ctx.Err() != nil {
 			if reportProgress && client != nil {
 				s.sendIndexProgress(ctx, gen, protocol.WorkDoneProgressEnd{
 					Kind: "end", Message: stringPtr("indexing cancelled"),

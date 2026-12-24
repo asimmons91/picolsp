@@ -66,6 +66,7 @@ type Server struct {
 	snapCh            chan struct{}
 	indexPending      bool
 	indexMu           sync.Mutex
+	progressMu        sync.Mutex // serializes index progress writes without blocking cancellation
 	indexCancel       context.CancelFunc
 	indexGen          int
 	sessCtx           context.Context
