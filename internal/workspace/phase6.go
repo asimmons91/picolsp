@@ -9,16 +9,20 @@ import (
 	"github.com/asimmons91/picolsp/internal/analysis"
 	"github.com/asimmons91/picolsp/internal/assembly"
 	"github.com/asimmons91/picolsp/internal/counting"
+	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
 // BudgetProjection reports hypothetical character counts for one workspace
 // unit after replacing one origin document's bytes.
 type BudgetProjection struct {
-	RootURI     string
-	BeforeChars int
-	AfterChars  int
-	Limit       int
+	RootURI      string
+	BeforeChars  int
+	AfterChars   int
+	Limit        int
+	BeforeTokens int
+	AfterTokens  int
+	TokenLimit   int
 }
 
 type snapshotRootResolver struct {
@@ -167,9 +171,11 @@ func (s *Snapshot) HypotheticalCharCounts(docURI string, formattedDoc []byte) []
 		asm := assembly.Assemble(assembly.Root{
 			Kind: kind, URI: u.RootURI, Path: u.RootPath, Data: rootData,
 		}, res)
+		afterTokens := counting.CountTokens(lexer.Lex(asm.Text).Tokens).Total
 		out = append(out, BudgetProjection{
 			RootURI: u.RootURI, BeforeChars: u.Chars,
 			AfterChars: counting.CountChars(asm.Text), Limit: counting.CharLimit,
+			BeforeTokens: u.Tokens.Total, AfterTokens: afterTokens, TokenLimit: counting.TokenLimit,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].RootURI < out[j].RootURI })

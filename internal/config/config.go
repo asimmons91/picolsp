@@ -24,8 +24,21 @@ type Config struct {
 	Budget       BudgetConfig
 	Diagnostics  DiagnosticsConfig
 	InlayHints   InlayHintsConfig
+	Formatter    FormatterConfig
 	MetaFiles    []string
 	Experimental ExperimentalConfig
+}
+
+// FormatterConfig holds Phase 9 formatter style options.
+type FormatterConfig struct {
+	ColumnWidth             int
+	LineEndings             string
+	QuoteStyle              string
+	CallParentheses         string
+	SpaceAfterFunctionNames string
+	BlockNewlineGaps        string
+	CollapseSimpleStatement string
+	SortRequires            bool
 }
 
 type FilesConfig struct {
@@ -58,11 +71,17 @@ type ExperimentalConfig struct {
 // Default returns built-in Phase 2 defaults.
 func Default() Config {
 	return Config{
-		Files:        FilesConfig{StandaloneLuaGlobs: []string{}},
-		Workspace:    WorkspaceConfig{Exclude: []string{}},
-		Budget:       BudgetConfig{WarningThreshold: 90, Warnings: true, CodeLens: true},
-		Diagnostics:  DiagnosticsConfig{Severities: map[string]string{}},
-		InlayHints:   InlayHintsConfig{Types: true, ParameterNames: true},
+		Files:       FilesConfig{StandaloneLuaGlobs: []string{}},
+		Workspace:   WorkspaceConfig{Exclude: []string{}},
+		Budget:      BudgetConfig{WarningThreshold: 90, Warnings: true, CodeLens: true},
+		Diagnostics: DiagnosticsConfig{Severities: map[string]string{}},
+		InlayHints:  InlayHintsConfig{Types: true, ParameterNames: true},
+		Formatter: FormatterConfig{
+			ColumnWidth: 80, LineEndings: "preserve",
+			QuoteStyle: "autoPreferDouble", CallParentheses: "always",
+			SpaceAfterFunctionNames: "never", BlockNewlineGaps: "never",
+			CollapseSimpleStatement: "never", SortRequires: false,
+		},
 		MetaFiles:    []string{},
 		Experimental: ExperimentalConfig{BudgetNotifications: true},
 	}
@@ -75,9 +94,21 @@ type Layer struct {
 	Budget       *BudgetLayer
 	Diagnostics  *DiagnosticsLayer
 	InlayHints   *InlayHintsLayer
+	Formatter    *FormatterLayer
 	MetaFiles    *[]string
 	Experimental *ExperimentalLayer
 	Warnings     []string
+}
+
+type FormatterLayer struct {
+	ColumnWidth             *int
+	LineEndings             *string
+	QuoteStyle              *string
+	CallParentheses         *string
+	SpaceAfterFunctionNames *string
+	BlockNewlineGaps        *string
+	CollapseSimpleStatement *string
+	SortRequires            *bool
 }
 
 type FilesLayer struct {
@@ -204,6 +235,12 @@ func parseObject(obj map[string]any, l *Layer) {
 				l.parseInlayHints(m)
 			} else {
 				l.warn("unknown configuration key %q: must be an object", "inlayHints")
+			}
+		case "formatter":
+			if m, ok := v.(map[string]any); ok {
+				l.parseFormatter(m)
+			} else {
+				l.warn("unknown configuration key %q: must be an object", "formatter")
 			}
 		case "metaFiles":
 			arr, ok := stringArray(v)
@@ -438,6 +475,80 @@ func (l *Layer) parseInlayHints(m map[string]any) {
 	}
 }
 
+var formatterEnumValues = map[string]map[string]bool{
+	"lineEndings":             {"preserve": true, "unix": true, "windows": true},
+	"quoteStyle":              {"autoPreferDouble": true, "autoPreferSingle": true, "forceDouble": true, "forceSingle": true},
+	"callParentheses":         {"always": true, "noSingleString": true, "noSingleTable": true, "none": true, "input": true},
+	"spaceAfterFunctionNames": {"never": true, "definitions": true, "calls": true, "always": true},
+	"blockNewlineGaps":        {"never": true, "preserve": true},
+	"collapseSimpleStatement": {"never": true, "input": true, "functionOnly": true, "conditionalOnly": true, "always": true},
+}
+
+func (l *Layer) parseFormatter(m map[string]any) {
+	fl := &FormatterLayer{}
+	parsed := false
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		switch k {
+		case "columnWidth":
+			n, ok := integerValue(v)
+			if !ok || n < 0 || n > 1000 {
+				l.warn("invalid configuration value for formatter.columnWidth: expected integer 0..1000")
+				continue
+			}
+			iv := int(n)
+			fl.ColumnWidth = &iv
+			parsed = true
+		case "sortRequires":
+			b, ok := v.(bool)
+			if !ok {
+				l.warn("invalid configuration value for formatter.sortRequires: expected boolean")
+				continue
+			}
+			fl.SortRequires = &b
+			parsed = true
+		case "lineEndings", "quoteStyle", "callParentheses", "spaceAfterFunctionNames", "blockNewlineGaps", "collapseSimpleStatement":
+			s, ok := v.(string)
+			if !ok || !formatterEnumValues[k][s] {
+				l.warn("invalid configuration value for formatter.%s", k)
+				continue
+			}
+			switch k {
+			case "lineEndings":
+				fl.LineEndings = &s
+			case "quoteStyle":
+				fl.QuoteStyle = &s
+			case "callParentheses":
+				fl.CallParentheses = &s
+			case "spaceAfterFunctionNames":
+				fl.SpaceAfterFunctionNames = &s
+			case "blockNewlineGaps":
+				fl.BlockNewlineGaps = &s
+			case "collapseSimpleStatement":
+				fl.CollapseSimpleStatement = &s
+			}
+			parsed = true
+		default:
+			l.warn("unknown configuration key %q", "formatter."+k)
+		}
+	}
+	if parsed {
+		l.Formatter = fl
+	}
+}
+
+func integerValue(v any) (int64, bool) {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0, false
+	}
+	r, ok := new(big.Rat).SetString(n.String())
+	if !ok || r.Denom().Cmp(big.NewInt(1)) != 0 || !r.Num().IsInt64() {
+		return 0, false
+	}
+	return r.Num().Int64(), true
+}
+
 func (l *Layer) parseExperimental(m map[string]any) {
 	el := &ExperimentalLayer{}
 	parsed := false
@@ -504,6 +615,32 @@ func Merge(base Config, layer Layer) Config {
 		}
 		if layer.InlayHints.ParameterNames != nil {
 			out.InlayHints.ParameterNames = *layer.InlayHints.ParameterNames
+		}
+	}
+	if layer.Formatter != nil {
+		if layer.Formatter.ColumnWidth != nil {
+			out.Formatter.ColumnWidth = *layer.Formatter.ColumnWidth
+		}
+		if layer.Formatter.LineEndings != nil {
+			out.Formatter.LineEndings = *layer.Formatter.LineEndings
+		}
+		if layer.Formatter.QuoteStyle != nil {
+			out.Formatter.QuoteStyle = *layer.Formatter.QuoteStyle
+		}
+		if layer.Formatter.CallParentheses != nil {
+			out.Formatter.CallParentheses = *layer.Formatter.CallParentheses
+		}
+		if layer.Formatter.SpaceAfterFunctionNames != nil {
+			out.Formatter.SpaceAfterFunctionNames = *layer.Formatter.SpaceAfterFunctionNames
+		}
+		if layer.Formatter.BlockNewlineGaps != nil {
+			out.Formatter.BlockNewlineGaps = *layer.Formatter.BlockNewlineGaps
+		}
+		if layer.Formatter.CollapseSimpleStatement != nil {
+			out.Formatter.CollapseSimpleStatement = *layer.Formatter.CollapseSimpleStatement
+		}
+		if layer.Formatter.SortRequires != nil {
+			out.Formatter.SortRequires = *layer.Formatter.SortRequires
 		}
 	}
 	if layer.Experimental != nil && layer.Experimental.BudgetNotifications != nil {

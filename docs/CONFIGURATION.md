@@ -71,6 +71,16 @@ entry for editor completion; the server validates and ignores it:
     "types": true,
     "parameterNames": false
   },
+  "formatter": {
+    "columnWidth": 80,
+    "lineEndings": "preserve",
+    "quoteStyle": "autoPreferDouble",
+    "callParentheses": "always",
+    "spaceAfterFunctionNames": "never",
+    "blockNewlineGaps": "never",
+    "collapseSimpleStatement": "never",
+    "sortRequires": false
+  },
   "experimental": {
     "budgetNotifications": true
   }
@@ -93,6 +103,14 @@ A runnable project using `metaFiles` is in
 | `diagnostics.severities` | map code → severity | `{}` | Overrides default severity for budget and type/annotation codes |
 | `inlayHints.types` | boolean | `true` | Shows inferred type inlay hints for unannotated declarations |
 | `inlayHints.parameterNames` | boolean | `true` | Shows parameter-name inlay hints at resolved call arguments |
+| `formatter.columnWidth` | integer 0–1000 | `80` | Approximate display-column width for wrapping; `0` disables width-driven wrapping |
+| `formatter.lineEndings` | `preserve`/`unix`/`windows` | `preserve` | Line-ending output for code regions |
+| `formatter.quoteStyle` | `autoPreferDouble`/`autoPreferSingle`/`forceDouble`/`forceSingle` | `autoPreferDouble` | Short-string quote normalization |
+| `formatter.callParentheses` | `always`/`noSingleString`/`noSingleTable`/`none`/`input` | `always` | Parentheses normalization for single string/table call sugar |
+| `formatter.spaceAfterFunctionNames` | `never`/`definitions`/`calls`/`always` | `never` | Space before function/call parentheses |
+| `formatter.blockNewlineGaps` | `never`/`preserve` | `never` | Blank-line gaps at block edges |
+| `formatter.collapseSimpleStatement` | `never`/`input`/`functionOnly`/`conditionalOnly`/`always` | `never` | Collapse eligible simple standard blocks to one line |
+| `formatter.sortRequires` | boolean | `false` | Sort consecutive top-level `local NAME = require(...)` blocks |
 | `experimental.budgetNotifications` | boolean | `true` | Enables the optional custom budget protocol used by bundled plugin status bars/breakdown snapshots |
 
 ### `files.standaloneLuaGlobs`
@@ -216,6 +234,20 @@ Both options default to `true`:
 
 Inlay hints are display-only; disabling them does not affect diagnostics,
 formatting, or budget code lenses.
+
+### `formatter.*`
+
+Formatting style options merge per leaf key across workspace config and LSP
+settings. Indentation is not configured here: LSP `FormattingOptions`
+(`tabSize`, `insertSpaces`; default 2 spaces) override indentation per
+request. `columnWidth: 0` means no width-driven wrapping. `lineEndings:
+preserve` keeps original per-line endings; `unix`/`windows` normalize code
+regions while keeping `.p8` non-code bytes untouched. `callParentheses`
+default `always` can increase token count when it parenthesizes string/table
+call sugar; use `input` to preserve authored parentheses. Unknown keys or
+invalid values warn and fall back per key. See
+[`docs/specs/PHASE_9.md`](specs/PHASE_9.md) for full normative rules and the
+deferred token-count follow-up notes.
 
 ### `experimental.budgetNotifications`
 
