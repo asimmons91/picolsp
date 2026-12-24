@@ -526,6 +526,37 @@ func TestRunFormatSymlinkDirectoryUsesLogicalPatterns(t *testing.T) {
 	}
 }
 
+func TestRunFormatDeduplicatesSymlinkAliases(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeCLIFile(t, filepath.Join(root, "real", "a.lua"), "local x=1\n")
+	if err := os.Symlink("real", filepath.Join(root, "link1")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := os.Symlink("real", filepath.Join(root, "link2")); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := runFormat([]string{"--check", "--output-format", "summary", "link1", "link2"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("alias check code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	lines := strings.Fields(strings.TrimSpace(stdout.String()))
+	if len(lines) != 1 || lines[0] != "link1/a.lua" {
+		t.Fatalf("alias summary = %q, want single link1/a.lua", stdout.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runFormat([]string{"--check", "--output-format", "summary", "link1/a.lua", "real/a.lua"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("explicit alias check code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	lines = strings.Fields(strings.TrimSpace(stdout.String()))
+	if len(lines) != 1 || lines[0] != "link1/a.lua" {
+		t.Fatalf("explicit alias summary = %q, want single link1/a.lua", stdout.String())
+	}
+}
+
 func TestRunFormatBudgetRefusal(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "big.lua")

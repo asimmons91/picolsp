@@ -345,7 +345,7 @@ local function write_lock_owner(lock, token)
   return true
 end
 
-local function remove_quarantined_lock(quarantine, lock, expected_owner, allow_recursive)
+local function remove_quarantined_lock(quarantine, lock, expected_owner)
   local uv = vim.uv or vim.loop
   if read_lock_owner(quarantine) ~= expected_owner then
     -- A fresh lock was moved between the stale check and rename; restore it
@@ -368,12 +368,14 @@ local function remove_quarantined_lock(quarantine, lock, expected_owner, allow_r
   if ok then
     return true
   end
-  if allow_recursive then
-    pcall(vim.fn.delete, quarantine, "rf")
+  if not uv.fs_stat(quarantine) then
     return true
   end
-  if not uv.fs_stat(lock) then
-    pcall(uv.fs_rename, quarantine, lock)
+  -- Once the expected owner was removed, never restore the malformed
+  -- directory to the lock path; retry recursive cleanup in quarantine.
+  pcall(vim.fn.delete, quarantine, "rf")
+  if not uv.fs_stat(quarantine) then
+    return true
   end
   return false
 end
@@ -417,7 +419,7 @@ local function acquire_lock(root)
       if still_stale then
         local quarantine = lock .. ".stale-" .. lock_token()
         if uv.fs_rename(lock, quarantine) then
-          if not remove_quarantined_lock(quarantine, lock, owner, false) then
+          if not remove_quarantined_lock(quarantine, lock, owner) then
             vim.wait(25)
           end
         else
@@ -441,7 +443,7 @@ local function release_lock(lock, token)
   if not uv.fs_rename(lock, quarantine) then
     return
   end
-  remove_quarantined_lock(quarantine, lock, token, true)
+  remove_quarantined_lock(quarantine, lock, token)
 end
 
 local function fail_cleanup(deps, tmpdir, message)

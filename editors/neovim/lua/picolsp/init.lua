@@ -700,8 +700,8 @@ end
 local function on_exit(_code, _signal, client_id)
   state.compat[client_id] = nil
   state.client_info[client_id] = nil
-  statusline.remove_owner(client_id)
   vim.schedule(function()
+    statusline.remove_owner(client_id)
     local remaining = vim.lsp.get_clients({ name = "picolsp" })
     local bufnr = vim.api.nvim_get_current_buf()
     if #remaining == 0 then

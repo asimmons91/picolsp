@@ -417,6 +417,8 @@ func (d *formatDiscovery) discover(args []string, explicit bool) ([]formatInput,
 		key := abs
 		if stdin {
 			key = "-"
+		} else if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			key = resolved
 		}
 		if seen[key] {
 			return

@@ -40,6 +40,8 @@ local function split_path_and_fragment(path)
   return path_part, fragment
 end
 
+local clean_path
+
 local function resolve_case_insensitive_path(decoded)
   local uv = vim.uv or vim.loop
   local is_windows = vim.fn.has("win32") == 1
@@ -49,11 +51,21 @@ local function resolve_case_insensitive_path(decoded)
   end
   local cur = "/"
   local rest = decoded
-  if is_windows and decoded:match("^/[A-Za-z]:") then
-    cur = decoded:sub(1, 4)
+  local windows_drive = is_windows and decoded:match("^/[A-Za-z]:") ~= nil
+  if windows_drive then
+    -- libuv/Win32 requires C:/... rather than /C:/... for scandir/lstat.
+    cur = decoded:sub(2, 4)
     rest = decoded:sub(5)
   else
     rest = decoded:sub(2)
+  end
+  local function finish(path)
+    if windows_drive then
+      if path:sub(1, 1) ~= "/" then
+        path = "/" .. path
+      end
+    end
+    return clean_path(path)
   end
   local parts = {}
   for part in rest:gmatch("[^/]+") do
@@ -99,7 +111,7 @@ local function resolve_case_insensitive_path(decoded)
         match = part
       else
         local tail = table.concat(parts, "/", i)
-        return clean_path(base .. tail)
+        return finish(base .. tail)
       end
     end
     if cur:sub(-1) ~= "/" then
@@ -107,10 +119,10 @@ local function resolve_case_insensitive_path(decoded)
     end
     cur = cur .. match
   end
-  return clean_path(cur)
+  return finish(cur)
 end
 
-local function clean_path(path)
+clean_path = function(path)
   local absolute = path:sub(1, 1) == "/"
   local parts = {}
   for segment in path:gmatch("[^/]+") do

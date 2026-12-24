@@ -179,6 +179,35 @@ t.test("URI canonicalization matches server encoding", function()
     t.eq(link_uri:find("/real/a.p8", 1, true), nil, "symlink target not substituted")
   end
   t.eq(statusline.canonical_uri("file:///C:/x@y.p8"), "file:///c%3A/x%40y.p8")
+  -- Exercise the macOS/Windows case-resolution branches without requiring
+  -- those hosts; both must preserve canonical encoding and not call globals.
+  local old_has = vim.fn.has
+  local ok, err = pcall(function()
+    vim.fn.has = function(name)
+      if name == "mac" or name == "macunix" or name == "osx" then
+        return 1
+      end
+      if name == "win32" then
+        return 0
+      end
+      return old_has(name)
+    end
+    t.eq(uri_util.canonical("file:///tmp/nonexistent-dir/a.p8"), "file:///tmp/nonexistent-dir/a.p8")
+    vim.fn.has = function(name)
+      if name == "win32" then
+        return 1
+      end
+      if name == "mac" or name == "macunix" or name == "osx" then
+        return 0
+      end
+      return old_has(name)
+    end
+    t.eq(uri_util.canonical("file:///c:/proj/game.p8"), "file:///c%3A/proj/game.p8")
+  end)
+  vim.fn.has = old_has
+  if not ok then
+    error(err)
+  end
 end)
 
 t.test("snapshot ownership removal keeps other clients", function()

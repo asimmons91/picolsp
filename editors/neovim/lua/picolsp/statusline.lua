@@ -21,11 +21,18 @@ function M.setup_highlights()
 end
 
 function M.fire_event(uri)
-  pcall(vim.api.nvim_exec_autocmds, "User", {
-    pattern = "PicoLSPBudget",
-    modeline = false,
-    data = { uri = uri or "" },
-  })
+  local function fire()
+    pcall(vim.api.nvim_exec_autocmds, "User", {
+      pattern = "PicoLSPBudget",
+      modeline = false,
+      data = { uri = uri or "" },
+    })
+  end
+  if vim.in_fast_event and vim.in_fast_event() then
+    vim.schedule(fire)
+  else
+    fire()
+  end
 end
 
 function M.buffer_uri(bufnr)
