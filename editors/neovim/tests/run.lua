@@ -1,8 +1,0 @@
-local t = require("tests.harness")
-require("tests.config_spec")
-require("tests.download_spec")
-require("tests.statusline_spec")
-require("tests.filetype_spec")
-require("tests.plugin_spec")
-require("tests.integration_spec")
-t.run()

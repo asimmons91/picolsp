@@ -24,10 +24,11 @@ current released server/plugins and the latest stable PICO-8 release.
   `docs/PROTOCOL.md`).
 - **Tags:** server `v<X.Y.Z>` (root Go-module-compatible so
   `go install github.com/asimmons91/picolsp/cmd/picolsp@v<X.Y.Z>` works);
-  VS Code `vscode/v<X.Y.Z>`; Neovim `nvim/v<X.Y.Z>`. SemVer pre-release
-  suffixes (`-alpha.N`, `-rc.N`) are allowed and produce GitHub Releases marked
-  `prerelease: true`. **Tags are immutable once published:** never retag or
-  move a released tag; fix forward with a new patch/pre-release.
+  VS Code `vscode/v<X.Y.Z>` in this repository. The standalone Neovim plugin
+  lives in `asimmons91/picolsp.nvim` and uses `v<X.Y.Z>` tags there. SemVer
+  pre-release suffixes (`-alpha.N`, `-rc.N`) are allowed and produce GitHub
+  Releases marked `prerelease: true`. **Tags are immutable once published:**
+  never retag or move a released tag; fix forward with a new patch/pre-release.
 - **Each tag creates one GitHub Release** with component-specific assets and
   notes (targeted PICO-8 version, compatibility/upgrade notes, verification
   instructions, checksum summary). Old server releases remain available.
@@ -86,11 +87,12 @@ No custom updater/TUF/reproducible-build infrastructure is used.
   `picolsp.binaryPath` on unsupported platforms. If publishing is added
   later, tokens must be maintainer-managed repository secrets and never
   committed.
-- **Neovim (`nvim/v<X.Y.Z>`):** GitHub Release with release notes for the
-  source tag (monorepo subdirectory `editors/neovim/`); `PINNED_SERVER_VERSION`
-  identifies the compatible server release downloaded by opt-in
-  `auto_download`/`:PicoLSPUpdate`. Plugin updates come from plugin manager
-  updates or explicit `:PicoLSPUpdate`; there is no silent background update.
+- **Neovim (`asimmons91/picolsp.nvim`, tag `v<X.Y.Z>`):** separate repository
+  with its own GitHub Release notes; `PINNED_SERVER_VERSION` identifies the
+  compatible server release downloaded by default `auto_download` /
+  `:PicoLSPUpdate`. Plugin updates come from plugin manager updates or
+  explicit `:PicoLSPUpdate`; there is no silent background update. The
+  monorepo `editors/neovim/` directory contains only a redirect README.
 
 ### 2.3 Distribution channels
 
@@ -107,14 +109,17 @@ is required for the current release process.
    updated; protocol/schema compatibility reviewed; PICO-8 update checklist
    completed if the targeted PICO-8 version changed; plugin pinned server
    versions/`MIN_SERVER_VERSION` updated if needed.
-2. **Version bump:** update `CHANGELOG.md`, plugin `package.json` and
+2. **Version bump:** update `CHANGELOG.md`, VS Code `package.json` and
    `CHANGELOG.md`/pinned constants, and `MIN_SERVER_VERSION` as applicable
    (server source default stays `dev`; release version comes from the tag and
-   build `-ldflags`). Commit and merge the bump on `main`.
+   build `-ldflags`). Commit and merge the bump on `main`. Neovim plugin
+   version/changelog/pinned constants are bumped in the standalone
+   `asimmons91/picolsp.nvim` repository.
 3. **Tag and push:** create the tag on the verified commit:
-   `git tag v<X.Y.Z>` or `vscode/v<X.Y.Z>` or `nvim/v<X.Y.Z>`, then push the
+   `git tag v<X.Y.Z>` or `vscode/v<X.Y.Z>` in this repository, then push the
    tag. Release `v*` before plugin tags that bundle/download that server
-   release. Never move a published tag.
+   release (`vscode/v*` here and `v*` in `asimmons91/picolsp.nvim`). Never
+   move a published tag.
 4. **Automated release (`.github/workflows/release.yml`):**
    - server tag: run `mise run check` + lint, then `goreleaser release --clean`
      builds all six archives, `checksums.txt`, SBOM, and keyless cosign bundle
@@ -124,16 +129,16 @@ is required for the current release process.
      tests, package/verify all six VSIXs from the pinned server release,
      generate VSIX `checksums.txt`, and attach the VSIXs/notes to a GitHub
      Release;
-   - `nvim/v*`: verify tag against `PLUGIN_VERSION`, run the headless Neovim
-     tests, and create a GitHub Release with plugin notes.
+   - Neovim plugin tags (`v*`) are released from the standalone
+     `asimmons91/picolsp.nvim` repository's own workflow.
 5. **Post-release verification (required and recorded):** download release
    assets from the release; run `sha256sum -c checksums.txt` and optional
    cosign verification; run `picolsp version --json` on supported hosts
    (Linux plus another OS when available); verify clean-environment installs
-   (manual unpack + run, `go install ...@v<X.Y.Z>`, Neovim plugin from tag
-   with PATH and opt-in verified download, VS Code VSIX install with bundled
-   binary and `binaryPath` override); spot-check plugin/server version
-   compatibility messages.
+   (manual unpack + run, `go install ...@v<X.Y.Z>`, standalone Neovim plugin
+   from tag with default verified download and local PATH, VS Code VSIX
+   install with bundled binary and `binaryPath` override); spot-check
+   plugin/server version compatibility messages.
 6. **Rollback/yank policy:** if a release is broken, do not retag. Publish a
    fixed patch release (or mark the GitHub Release pre-release/add yank notes);
    keep checksums/signatures intact and briefly document the incident in the
@@ -142,7 +147,7 @@ is required for the current release process.
    `mise run release-dry-run` (local snapshot artifacts + clean unpack +
    cosign local-key smoke + local `go install`), package/verify VSIXs, and
    record results below. The dry-run script passes the latest server tag to
-   GoReleaser explicitly so namespaced plugin tags sharing a commit do not
+   GoReleaser explicitly so namespaced VS Code tags sharing a commit do not
    produce an invalid snapshot version. Actual tag/release/publish steps are
    triggered only by the maintainer.
 
@@ -164,9 +169,9 @@ is required for the current release process.
     intentionally omitted to keep CI simple; `cross-build` still verifies all
     six release targets compile.
   - `cross-build`: `mise run cross` (`CGO_ENABLED=0` all six targets).
-  - `plugins`: Neovim headless tests; VS Code `npm ci`, unit tests/build,
-    extension-host smoke under Xvfb, and one-target VSIX packaging/verification
-    smoke (`linux-x64`).
+  - `plugins`: VS Code `npm ci`, unit tests/build, extension-host smoke under
+    Xvfb, and one-target VSIX packaging/verification smoke (`linux-x64`). The
+    standalone Neovim plugin tests run in `asimmons91/picolsp.nvim` CI.
   - `benchmark`: manual `workflow_dispatch` only (not pull requests or
     `main` pushes) to avoid consuming CI minutes on every merge; runs
     `go test -run '^$' -bench . -benchmem -count=10 ./internal/...`, fetches
@@ -180,8 +185,9 @@ is required for the current release process.
   - `govulncheck`: `mise run vuln` (`govulncheck ./...` pinned in `mise.toml`).
 - `.github/workflows/schedule.yml` (weekly Monday and manual dispatch):
   scheduled fuzz-smoke (30s per target) and govulncheck, non-blocking for PRs.
-- `.github/workflows/release.yml`: tag-triggered release jobs described above
-  (`contents: write`, `id-token: write` for keyless cosign).
+- `.github/workflows/release.yml`: server and VS Code tag-triggered release
+  jobs described above (`contents: write`, `id-token: write` for keyless
+  cosign). The standalone Neovim plugin has its own release workflow.
 - `.github/dependabot.yml`: weekly updates for Go modules, GitHub Actions, and
   `editors/vscode` npm dependencies; no auto-merge.
 - Required status checks once branch protection is enabled: `fmt-vet`,

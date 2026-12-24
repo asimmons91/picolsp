@@ -27,12 +27,13 @@ In editors:
 - **Server logs:** stderr by default; use `--log-file <path>` to append to a
   file and `--log-level error|warn|info|debug` (default `warn`) for more
   detail.
-- **Neovim plugin:** default log is
-  `stdpath('cache')/picolsp/picolsp.log` (override with `log_file` in
-  `setup()`); `:PicoLSPLog` opens it. Check `:PicoLSPInfo` for plugin/server/
-  PICO-8 versions and `:checkhealth picolsp` for setup status, filetype
-  detection registration, LSP config/enabled state, resolved binary, and
-  active clients.
+- **Neovim plugin:** the standalone
+  [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+  plugin's default log is `stdpath('cache')/picolsp/picolsp.log` (override
+  with `log_file` in `setup()`); `:PicoLSPLog` opens it. Check
+  `:PicoLSPInfo` for plugin/server/PICO-8 versions and `:checkhealth picolsp`
+  for setup status, filetype detection registration, LSP config/enabled
+  state, resolved binary, and active clients.
 - **VS Code extension:** open **PicoLSP: Show Logs** (the `PicoLSP` output
   channel); `picolsp.trace.server` controls language-client tracing. **Show
   Version Info** reports extension, server, PICO-8, and protocol versions.
@@ -46,9 +47,10 @@ In editors:
 - Verify the binary directly: `picolsp version --json` (or run the path
   configured in the plugin with that argument).
 - **Neovim binary resolution order:** `opts.cmd` → `picolsp` on `PATH` →
-  cached `stdpath('data')/picolsp/0.5.0/picolsp[.exe]` → optional
-  `auto_download = true` GitHub Release download. If `opts.cmd` is set,
-  `:PicoLSPUpdate` refuses to overwrite it. Check `:checkhealth picolsp`.
+  cached `stdpath('data')/picolsp/0.5.0/picolsp[.exe]` → `auto_download =
+  true` GitHub Release download (enabled by default; set `auto_download =
+  false` to disable). If `opts.cmd` is set, `:PicoLSPUpdate` refuses to
+  overwrite it. Check `:checkhealth picolsp`.
 - **VS Code binary resolution:** `picolsp.binaryPath` (if non-empty) → bundled
   `bin/<target>/picolsp[.exe]`. The extension does not download binaries at
   runtime; install the VSIX matching your OS/architecture or set
@@ -82,9 +84,9 @@ In editors:
   workspace-root `.picolsp.json`.
 - **LazyVim / `lua_ls`:** `.lua` files in a workspace containing a `.p8` cart
   should use filetype `pico8-lua`; check `:checkhealth picolsp` and see the
-  [LazyVim section](../editors/neovim/README.md#lazyvim-and-lazynvim) for the
-  plugin spec, lualine component, and LuaLS notes. A Lua-only project with
-  `.picolsp.json` but no `.p8` cart keeps `.lua` as `lua`, so configure
+  [standalone plugin's LazyVim section](https://github.com/asimmons91/picolsp.nvim#lazyvim-and-lazynvim)
+  for the plugin spec, lualine component, and LuaLS notes. A Lua-only project
+  with `.picolsp.json` but no `.p8` cart keeps `.lua` as `lua`, so configure
   `lua_ls` or add a `pico8-lua` filetype rule if its diagnostics conflict.
 - `.lua` files included by a discovered cart are analyzed in each parent cart
   context; cart inclusion takes precedence over standalone mode.

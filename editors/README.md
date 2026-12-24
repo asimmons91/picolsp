@@ -1,9 +1,10 @@
 # Editor plugins
 
-PicoLSP's server is editor-agnostic. Thin plugins live here:
+PicoLSP's server is editor-agnostic. Thin editor plugins:
 
-- [`neovim/`](neovim/) — Neovim plugin (Neovim 0.11+ built-in LSP; verified on
-  Neovim 0.13 headless)
+- [`neovim/`](neovim/) — redirect note; the Neovim plugin has moved to the
+  standalone [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+  repository (Neovim 0.11+ built-in LSP)
 - [`vscode/`](vscode/) — VS Code extension (platform-specific VSIX packages
   with a bundled server binary)
 

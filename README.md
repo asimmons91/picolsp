@@ -6,7 +6,9 @@ Lua's dialect, `.p8` carts, `#include`s, token/character budgets, and the
 embedded PICO-8 0.2.7 API catalog.
 
 > **Current release:** server **v0.5.0**, VS Code extension
-> **`vscode/v0.5.0`**, and Neovim plugin **`nvim/v0.5.0`**.
+> **`vscode/v0.5.0`**, and standalone Neovim plugin
+> **[`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+> v0.5.0**.
 
 ## What PicoLSP gives you
 
@@ -100,13 +102,16 @@ Choose the channel that matches your editor; see
 [`docs/INSTALL.md`](docs/INSTALL.md) for verification, upgrade, and
 manual-LSP details.
 
-- **Neovim 0.11+:** install [`editors/neovim/`](editors/neovim/README.md) from
-  a plugin release tag or add it to `runtimepath`, then call
-  `require('picolsp').setup({})`. It can use `picolsp` on `PATH`, an explicit
-  `cmd`, or opt-in verified GitHub Release downloads (`auto_download = true`,
-  `:PicoLSPUpdate`). See the
-  [LazyVim/lazy.nvim recipe](editors/neovim/README.md#lazyvim-and-lazynvim)
-  for LazyVim setup.
+- **Neovim 0.11+:** install the standalone
+  [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+  plugin from its release tag with lazy.nvim or another plugin manager and
+  call its `setup()` (lazy.nvim `opts = {}` does this automatically). It can
+  use `picolsp` on `PATH`, an explicit `cmd`, or verified GitHub Release
+  downloads (enabled by default; `auto_download = false` disables them,
+  `:PicoLSPUpdate` refreshes the server binary). See the
+  [plugin README](https://github.com/asimmons91/picolsp.nvim#readme) for
+  install, configuration, commands, statusline, and LazyVim/lazy.nvim setup.
+  The old `editors/neovim/` path in this repository is a redirect only.
 - **VS Code 1.150+:** download the platform-specific VSIX
   (`picolsp-0.5.0-<target>.vsix`) attached to the `vscode/v0.5.0`
   release and install it with VS Code, or build/package locally from
@@ -247,8 +252,9 @@ and [docs/specs/linting.md](docs/specs/linting.md).
   server flags, JSON/diff outputs, exit codes
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) — common problems and
   diagnostics collection
-- [`editors/neovim/README.md`](editors/neovim/README.md) — Neovim plugin
-  commands, statusline, download security, health check
+- [Neovim plugin README](https://github.com/asimmons91/picolsp.nvim#readme) —
+  standalone plugin install, commands, statusline, download security, health
+  check
 - [`editors/vscode/README.md`](editors/vscode/README.md) — VS Code extension
   settings, commands, status bar, packaging
 - [`examples/quickstart/`](examples/quickstart/) — runnable cart/include/meta

@@ -10,9 +10,11 @@ expectations.
 - **PICO-8:** latest stable release only, currently **0.2.7**. Pre-release/beta
   PICO-8 builds are not targeted or supported; report a new stable release via
   the **New stable PICO-8 release** issue form.
-- **PicoLSP server/plugins:** latest published release of the server, Neovim
-  plugin, and VS Code extension. Older releases remain available for pinned
-  users but are not actively patched.
+- **PicoLSP server/plugins:** latest published release of the server, VS Code
+  extension, and standalone Neovim plugin
+  ([`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)).
+  Older releases remain available for pinned users but are not actively
+  patched.
 - **Carts/formats:** text `.p8` cartridges only. `.p8.png` and `.p8.rom` are
   not parsed, decoded, or edited.
 - **Editors/platforms:** Neovim 0.11+, VS Code 1.150+, and manual LSP clients
@@ -20,13 +22,18 @@ expectations.
   `amd64`/`arm64`.
 
 > **Current release:** server `v0.5.0`, VS Code extension `vscode/v0.5.0`,
-> and Neovim plugin `nvim/v0.5.0`.
+> and standalone Neovim plugin
+> [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
+> `v0.5.0`.
 
 ## Where to get help
 
-- **Bugs/incorrect behavior:** open a **Bug report** issue with the PICO-8
-  version/build, PicoLSP server version (`picolsp version --json`),
-  plugin/editor versions, OS/platform, minimal reproduction, and logs.
+- **Bugs/incorrect behavior:** open a **Bug report** issue here for the
+  server/CLI or VS Code extension, or in
+  [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim/issues)
+  for the standalone Neovim plugin. Include the PICO-8 version/build, PicoLSP
+  server version (`picolsp version --json`), plugin/editor versions,
+  OS/platform, minimal reproduction, and logs.
 - **Feature ideas:** open a **Feature request** issue; check
   [docs/BACKLOG.md](docs/BACKLOG.md) and existing issues first. Requests are
   considered by demand and fit with project scope.
