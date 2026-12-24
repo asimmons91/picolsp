@@ -113,7 +113,9 @@ jobs:
           npm run package:verify -- --targets linux-x64 --out-dir artifacts
 
   benchmark:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Benchmarks are intentionally manual-only to avoid consuming CI minutes
+    # on every main push; use "Run workflow" (workflow_dispatch) when needed.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -138,7 +140,7 @@ jobs:
             echo "has=1" >> "$GITHUB_OUTPUT"
           else
             echo "has=0" >> "$GITHUB_OUTPUT"
-            echo "::warning::No benchmarks branch baseline exists yet; benchmark gate skipped until main seeds it."
+            echo "::warning::No benchmarks branch baseline exists yet; benchmark gate skipped until a manual dispatch on main seeds it."
           fi
       - name: Compare against baseline
         if: steps.baseline.outputs.has == '1'
@@ -169,6 +171,7 @@ jobs:
             comparison.csv
           if-no-files-found: ignore
       - name: Update benchmark baseline on main
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
