@@ -8,6 +8,29 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+### Server
+
+- Added the Phase 9 opinionated formatter core: Doc IR width-aware printer,
+  PICO-8-aware layout/comment handling, `formatter.*` configuration and
+  schema, quote/call-parenthesis/function-spacing/collapse/require-sort
+  options, `-- picolsp: ignore` directives, malformed-input sibling
+  formatting, verification/idempotence checks, whole-statement range
+  formatting, and token+character budget refusal messages.
+
+### Neovim
+
+- Added default-on `format_on_save` (`format_on_save = true`) using the
+  server's document formatting provider; failed formatting aborts the write
+  and shows an error notification. Added `settings.formatter` documentation
+  and integration/unit tests.
+
+### VS Code
+
+- Added `picolsp.formatter.*` settings with validation and server pass-through
+  (explicit settings preserve `.picolsp.json` precedence), documented
+  built-in `editor.formatOnSave`/Format Document/Selection support, and added
+  formatter/document/format-on-save unit and integration coverage.
+
 ## [0.4.0] - 2026-12-23
 
 ### Server
