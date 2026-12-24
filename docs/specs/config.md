@@ -59,6 +59,14 @@ workspace/LSP layers; later phases add keys alongside these.
 | `metaFiles` | string[] | `[]` | Active Phase 4 (validated POSIX-style globs relative to workspace folder; explicit meta stub files loaded outside cart budgets) |
 | `inlayHints.types` | boolean | `true` | Active Phase 6 (type inlay hints toggle; unknown key warns in earlier phases) |
 | `inlayHints.parameterNames` | boolean | `true` | Active Phase 6 (parameter-name inlay hints toggle; unknown key warns in earlier phases) |
+| `formatter.columnWidth` | integer `0..1000` | `80` | Phase 9 formatting line width (`0` disables width-driven wrapping) |
+| `formatter.lineEndings` | string enum | `preserve` | Phase 9 formatting line endings (`preserve`, `unix`, `windows`) |
+| `formatter.quoteStyle` | string enum | `autoPreferDouble` | Phase 9 short-string quote style (`autoPreferDouble`, `autoPreferSingle`, `forceDouble`, `forceSingle`) |
+| `formatter.callParentheses` | string enum | `always` | Phase 9 call-sugar parentheses (`always`, `noSingleString`, `noSingleTable`, `none`, `input`) |
+| `formatter.spaceAfterFunctionNames` | string enum | `never` | Phase 9 function-name spacing (`never`, `definitions`, `calls`, `always`) |
+| `formatter.blockNewlineGaps` | string enum | `never` | Phase 9 block-edge blank lines (`never`, `preserve`) |
+| `formatter.collapseSimpleStatement` | string enum | `never` | Phase 9 simple block collapsing (`never`, `input`, `functionOnly`, `conditionalOnly`, `always`) |
+| `formatter.sortRequires` | boolean | `false` | Phase 9 top-level require-block sorting |
 | `experimental.budgetNotifications` | boolean | `true` | Active Phase 7 (toggles the optional custom budget protocol; `false` omits custom capabilities and sends no custom notifications/messages, standard LSP only; runtime changes stop notifications and disable `picolsp.getBudget`) |
 
 ## Normative validation rules
@@ -89,6 +97,10 @@ workspace/LSP layers; later phases add keys alongside these.
   defaults are `true` for each. Invalid values warn and fall back per key;
   disabling inlay hints has no effect on diagnostics, formatting, or
   `budget.codeLens`.
+- `formatter.*` keys validate per leaf key: `columnWidth` is an integer
+  `0..1000`; the enum values match `PHASE_9.md` §7.1; `sortRequires` is a
+  boolean. Invalid values warn and fall back per key; indentation is supplied
+  by LSP `FormattingOptions` or CLI/EditorConfig, not this section.
 
 ## Examples
 

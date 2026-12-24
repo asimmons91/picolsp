@@ -139,7 +139,7 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   pico.setup({
     cmd = bin,
     log_file = log_path,
-    settings = { budget = { warningThreshold = 95 } },
+    settings = { budget = { warningThreshold = 95 }, formatter = { quoteStyle = "forceSingle" } },
   })
   for _, cmd in ipairs({
     "PicoLSPRestart",
@@ -163,6 +163,7 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   t.ok(compat ~= nil and compat.custom_enabled == true, "custom protocol negotiated")
   t.eq(compat.protocol_version, 1)
   t.eq(client.settings.picolsp.budget.warningThreshold, 95)
+  t.eq(client.settings.picolsp.formatter.quoteStyle, "forceSingle")
   local st = pico.status(0)
   t.ok(st ~= nil)
   t.eq(st.primary.unit.uri, game_uri)
@@ -434,6 +435,91 @@ t.test("real server integration: lua_attachment overrides pre-setup workspace lu
     return false
   end)
   t.eq(#vim.lsp.get_clients({ name = "picolsp" }), 0, "never avoids attaching workspace lua")
+  stop_clients()
+  clean_ui()
+end)
+
+t.test("real server integration: format on save default, disable, and error abort", function()
+  local bin = build_server("0.4.0")
+  local project = vim.fn.tempname()
+  vim.fn.mkdir(project, "p")
+  local game = project .. "/game.p8"
+  local log_path = project .. "/picolsp.log"
+  write_file(game, cart_text("x=1\n"))
+  clean_ui()
+  stop_clients()
+  local pico = require("picolsp")
+  pico.setup({ cmd = bin, log_file = log_path })
+  vim.cmd("edit " .. vim.fn.fnameescape(game))
+  wait_for(10000, function()
+    local c = current_client()
+    return c ~= nil and c.initialized and c.server_capabilities ~= nil and
+      c.server_capabilities.documentFormattingProvider ~= nil
+  end, "format on save client ready")
+  vim.cmd("write")
+  local f = assert(io.open(game, "r"))
+  local data = f:read("*a")
+  f:close()
+  t.contains(data, "x = 1\n", "format on save formatted cart")
+  t.eq(vim.bo.modified, false, "buffer clean after formatted write")
+
+  -- Disabled option writes without formatting.
+  local unformatted = project .. "/plain.lua"
+  write_file(unformatted, "y=2\n")
+  stop_clients()
+  clean_ui()
+  pico.setup({ cmd = bin, log_file = log_path, format_on_save = false })
+  vim.cmd("edit " .. vim.fn.fnameescape(unformatted))
+  wait_for(10000, function()
+    local c = current_client()
+    return c ~= nil and c.initialized
+  end, "format-disabled client ready")
+  vim.cmd("write")
+  f = assert(io.open(unformatted, "r"))
+  data = f:read("*a")
+  f:close()
+  t.eq(data, "y=2\n", "format_on_save=false leaves content unchanged")
+
+  -- Formatting failure aborts the write and notifies.
+  local near = project .. "/near.lua"
+  local prefix = "local x=1\n--"
+  local original = prefix .. string.rep("a", 65534 - #prefix)
+  write_file(near, original)
+  stop_clients()
+  clean_ui()
+  local notifications = {}
+  local old_notify = vim.notify
+  vim.notify = function(msg, level, opts)
+    notifications[#notifications + 1] = { msg = tostring(msg), level = level }
+    return old_notify(msg, level, opts)
+  end
+  pico.setup({ cmd = bin, log_file = log_path })
+  vim.cmd("edit " .. vim.fn.fnameescape(near))
+  wait_for(10000, function()
+    local c = current_client()
+    return c ~= nil and c.initialized and c.server_capabilities ~= nil and
+      c.server_capabilities.documentFormattingProvider ~= nil
+  end, "near-limit client ready")
+  vim.api.nvim_buf_set_lines(0, 0, 1, false, { "local  x=1" })
+  vim.cmd("write")
+  vim.wait(200, function()
+    return #notifications > 0
+  end)
+  vim.notify = old_notify
+  f = assert(io.open(near, "r"))
+  data = f:read("*a")
+  f:close()
+  t.eq(data, original, "failed format on save must not write the buffer")
+  t.eq(vim.bo.modified, true, "buffer remains modified after aborted save")
+  local found = false
+  for _, n in ipairs(notifications) do
+    if n.level == vim.log.levels.ERROR and n.msg:find("format on save failed", 1, true) then
+      t.contains(n.msg, "character limit")
+      found = true
+      break
+    end
+  end
+  t.ok(found, "format failure notification")
   stop_clients()
   clean_ui()
 end)

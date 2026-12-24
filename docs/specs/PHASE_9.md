@@ -53,12 +53,22 @@ Resolved decisions:
   range (whole-statement semantics).
 - **Ignore directives:** `-- picolsp: ignore`, `-- picolsp: ignore start`,
   `-- picolsp: ignore end` only.
+- **Editor plugins:** Neovim enables format-on-save by default via a new
+  `format_on_save` setup option (default `true`); VS Code uses built-in
+  `editor.formatOnSave` and built-in Format Document/Selection through the
+  standard LSP formatting provider. No new plugin format commands/keymaps;
+  only PicoLSP-attached buffers format; VS Code exposes all `formatter.*`
+  settings and Neovim documents `settings.formatter`; Neovim aborts the write
+  and shows an error when formatting fails, while VS Code follows built-in
+  format-on-save error behavior.
 - **Attribution:** document rules/options as StyLua-inspired with a parity
   table and an acknowledgment; no StyLua code or fixtures copied.
 
 **Boundaries:** no non-code cart edits, no binary cart parsing/writing, no
 formatting engine dependency, no semantic lint/refactors (except optional
 require sorting), no new diagnostics/code actions, no on-type formatting.
+Format-on-save is document-level formatting initiated by the editor, not
+on-type formatting.
 
 ## 2. Reference policy and attribution
 
@@ -523,6 +533,60 @@ Precedence (lowest to highest): built-in defaults < `.picolsp.json` < LSP
   changes for subsequent requests; `FormattingOptions` apply per request.
 - No on-type formatting, delta, or new capabilities.
 
+### 7.3 Editor plugin formatting integration
+
+Both owned plugins remain thin LSP adapters: formatting uses the server's
+document/range formatting providers and `formatter.*` settings, with no
+duplicated style logic. Only buffers attached to the PicoLSP client format
+(including opted-in `lua` buffers per `lua_attachment`); other buffers/files
+are untouched. Built-in editor formatting commands remain the only explicit
+formatting entry points; no new plugin format commands or default keymaps are
+added.
+
+- **Neovim:**
+  - Add setup option `format_on_save` (boolean, default `true`; invalid values
+    error from `config.resolve`). `false` disables the save hook.
+  - On attach, install a buffer-local abortable save hook (`BufWriteCmd` or
+    equivalent) for attached buffers when enabled. Before writing, request
+    `textDocument/formatting` synchronously (document-level, no range) from
+    the PicoLSP client using buffer `FormattingOptions` (`tabSize`,
+    `insertSpaces` from Neovim buffer settings via
+    `vim.lsp.util.make_formatting_params`), apply returned `TextEdit`s, then
+    perform the write preserving normal `:w`/`:w!` behavior.
+  - If formatting fails (LSP error/`RequestFailed`, timeout, or malformed
+    response), apply no write: keep the buffer modified, do not write the
+    file, and show an error notification naming the failure. If no PicoLSP
+    client is attached or `format_on_save=false`, perform the normal write
+    unchanged.
+  - Formatter options are passed through existing `settings.formatter` (the
+    arbitrary `settings` table already maps to the server `picolsp` section),
+    documented in the plugin README/config examples with tests covering
+    pass-through/merge behavior.
+  - Built-in `vim.lsp.buf.format()` (and range calls) remain available for
+    manual document/selection formatting.
+- **VS Code:**
+  - Keep relying on the language client's standard formatting provider
+    registration for `pico8`, `pico8-lua`, and attached `lua` documents;
+    `editor.formatOnSave` (global, workspace, or language-specific) triggers
+    formatting when enabled by the user, and built-in Format
+    Document/Selection invoke document/range formatting. Do not add an
+    extension-owned save listener or `picolsp.formatOnSave` setting; document
+    how to enable/scope `editor.formatOnSave` for PicoLSP languages.
+  - Expose all `formatter.*` keys in the extension's configuration schema and
+    `settings.ts` (camelCase defaults/validation matching §7.1), include them
+    in `mapServerSettings`, and in `readServerSettingsOverrides` only when
+    explicitly configured so `.picolsp.json` precedence is preserved.
+    Settings changes flow through normal configuration refresh (no server
+    restart needed).
+  - Formatting failures use VS Code's built-in format-on-save error behavior
+    (standard client/LSP error notification; no custom save blocking).
+- **Tests/docs:** Neovim unit tests for `format_on_save` config
+  default/validation and integration tests for save formats attached files,
+  disabled behavior, and failed formatting aborts write; VS Code unit tests
+  for formatter setting mapping/overrides/defaults plus extension-host smoke
+  coverage for document formatting and `editor.formatOnSave`; update plugin
+  READMEs and settings tables.
+
 ## 8. Verification, budgets, and tests
 
 ### 8.1 Verification
@@ -603,7 +667,9 @@ exit 2 with message on stderr.
 - **Benchmarks:** max-size cart/format document, range formatting, verification
   overhead; update Phase 8 baseline/gates as needed.
 - **Real-editor smoke:** Neovim and VS Code headless formatting/range/error
-  paths; generic LSP integration tests for config/budget/capabilities.
+  paths, including format-on-save (Neovim default enabled + failure abort;
+  VS Code `editor.formatOnSave` + formatter settings pass-through); generic
+  LSP integration tests for config/budget/capabilities.
 - **Docs:** rewrite [formatting.md](formatting.md) to stable Phase 9 rules,
   update `CONFIGURATION.md`, config spec/schema, `CLI.md`, `README.md`,
   `TROUBLESHOOTING.md`, `AGENTS.md`, `CHANGELOG.md`, `BACKLOG.md` as needed,
@@ -727,6 +793,11 @@ case-insensitive CLI-side):
    `CONFIGURATION.md`, `CLI.md`, `README.md`, `TROUBLESHOOTING.md`,
    `AGENTS.md`, `CHANGELOG.md`, acknowledgment/parity table; real-editor smoke
    checks and CI/benchmark baseline refresh.
+8. **Editor plugin formatting:** add Neovim `format_on_save`
+   default-enabled abortable save hook and tests/docs; add VS Code
+   `formatter.*` settings mapping/tests and built-in
+   document/range/`editor.formatOnSave` integration coverage/docs; keep
+   built-in commands only and no custom VS Code save listener.
 
 ## 11. Exit criteria
 
@@ -743,6 +814,9 @@ case-insensitive CLI-side):
 - Docs/config/schema/CLI docs updated; StyLua acknowledgment/parity table
   present; no StyLua code/fixtures copied; real-editor smoke and CI gates
   pass without regressions in other LSP features.
+- Neovim and VS Code editor formatting/format-on-save behavior in §7.3 is
+  implemented and tested (including Neovim save abort on formatting failure,
+  VS Code `editor.formatOnSave`/formatter settings pass-through docs).
 
 ## 12. Follow-up candidates (deferred)
 
@@ -785,3 +859,7 @@ now.
   exit criteria.
 - 2026-12-24: Recorded deferred formatter token-count follow-up candidates
   (§12); no normative/default changes.
+- 2026-12-24: Added editor plugin formatting/format-on-save scope (§1, §7.3,
+  §8.4, work package 8, exit criteria): Neovim default-on abortable
+  format-on-save, VS Code built-in `editor.formatOnSave` and formatter
+  settings pass-through, built-in commands only.

@@ -85,6 +85,7 @@ async function main() {
         "picolsp.binaryPath": serverPath,
         "picolsp.budget.warningThreshold": 95,
         "picolsp.trace.server": "off",
+        "editor.formatOnSave": true,
       },
       null,
       2,

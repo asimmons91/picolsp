@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added `picolsp.formatter.*` settings bridged to the server's `formatter`
+  configuration section with client-side validation and explicit override
+  semantics.
+- Documented and tested standard LSP document/range formatting and VS Code's
+  built-in `editor.formatOnSave` support for PicoLSP languages.
+
 ## 0.4.0
 
 - Initial VS Code extension release for PicoLSP 0.4.0.

@@ -131,6 +131,97 @@ async function run() {
     return typeof api.activeStatusText === "string" && api.activeStatusText.startsWith("PICO-8 (standalone) ");
   });
 
+  // Standard LSP document formatting and built-in editor.formatOnSave.
+  const formatPath = path.join(workspace, "format.lua");
+  fs.writeFileSync(formatPath, "local a=1\n");
+  const formatDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(formatPath));
+  const formatEditor = await vscode.window.showTextDocument(formatDoc);
+  await vscode.commands.executeCommand("picolsp.enableForCurrentFile");
+  await waitFor("format fixture language mode", async () => {
+    return formatEditor.document.languageId === "pico8-lua";
+  });
+  const formatEdits = await waitFor("document formatting provider edits", async () => {
+    const edits = await vscode.commands.executeCommand(
+      "vscode.executeFormatDocumentProvider",
+      formatEditor.document.uri,
+      { tabSize: 2, insertSpaces: true },
+    );
+    return Array.isArray(edits) && edits.length > 0 ? edits : undefined;
+  });
+  const applyEdits = async (edits) => {
+    const we = new vscode.WorkspaceEdit();
+    for (const edit of edits) {
+      we.replace(formatEditor.document.uri, edit.range, edit.newText);
+    }
+    const ok = await vscode.workspace.applyEdit(we);
+    assert(ok, "failed to apply formatting edits");
+  };
+  await applyEdits(formatEdits);
+  assert.strictEqual(formatEditor.document.getText(), "local a = 1\n");
+  assert.strictEqual(
+    vscode.workspace.getConfiguration("editor", formatEditor.document.uri).get("formatOnSave"),
+    true,
+  );
+  await formatEditor.edit((edit) => {
+    const fullRange = new vscode.Range(
+      formatEditor.document.positionAt(0),
+      formatEditor.document.positionAt(formatEditor.document.getText().length),
+    );
+    edit.replace(fullRange, "local b=2\n");
+  });
+  assert.strictEqual(formatEditor.document.isDirty, true);
+  await sleep(300);
+  await formatEditor.document.save();
+  await waitFor("format on save output", async () => {
+    return fs.readFileSync(formatPath, "utf8") === "local b = 2\n";
+  });
+  // Formatter settings pass through workspace configuration.
+  await vscode.workspace
+    .getConfiguration("picolsp")
+    .update("formatter.quoteStyle", "forceSingle", vscode.ConfigurationTarget.Workspace);
+  assert(
+    await formatEditor.edit((edit) => {
+      const fullRange = new vscode.Range(
+        formatEditor.document.positionAt(0),
+        formatEditor.document.positionAt(formatEditor.document.getText().length),
+      );
+      edit.replace(fullRange, 'local s="hi"\n');
+    }),
+    "quote-style fixture edit failed",
+  );
+  assert.strictEqual(formatEditor.document.getText(), 'local s="hi"\n');
+  const textAfterEdits = (doc, edits) => {
+    const offsets = edits
+      .map((edit) => ({
+        start: doc.offsetAt(edit.range.start),
+        end: doc.offsetAt(edit.range.end),
+        newText: edit.newText,
+      }))
+      .sort((a, b) => b.start - a.start);
+    let text = doc.getText();
+    for (const edit of offsets) {
+      text = text.slice(0, edit.start) + edit.newText + text.slice(edit.end);
+    }
+    return text;
+  };
+  await waitFor("forceSingle formatter setting applied", async () => {
+    const edits = await vscode.commands.executeCommand(
+      "vscode.executeFormatDocumentProvider",
+      formatDoc.uri,
+      { tabSize: 2, insertSpaces: true },
+    );
+    if (!Array.isArray(edits) || edits.length === 0) {
+      return false;
+    }
+    return textAfterEdits(formatEditor.document, edits) === "local s = 'hi'\n";
+  });
+  await vscode.workspace
+    .getConfiguration("picolsp")
+    .update("formatter.quoteStyle", undefined, vscode.ConfigurationTarget.Workspace);
+  await vscode.workspace
+    .getConfiguration("editor")
+    .update("formatOnSave", undefined, vscode.ConfigurationTarget.Workspace);
+
   // Restart command recreates the client and snapshots still arrive.
   await vscode.commands.executeCommand("picolsp.restartServer");
   await waitFor("client restarted with snapshots", async () => {

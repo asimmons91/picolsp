@@ -13,24 +13,6 @@ import (
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
-// Options controls indentation output.
-type Options struct {
-	TabSize      int
-	InsertSpaces bool
-}
-
-func (o Options) normalized() (tabSize int, insertSpaces bool) {
-	tabSize = o.TabSize
-	insertSpaces = o.InsertSpaces
-	if tabSize <= 0 {
-		tabSize = 2
-		if !insertSpaces {
-			insertSpaces = true
-		}
-	}
-	return tabSize, insertSpaces
-}
-
 // Edit is one origin byte-span replacement (line content only; line endings
 // are never included).
 type Edit struct {
@@ -54,6 +36,16 @@ func (e *FormatError) Error() string { return e.Message }
 // BudgetError returns the fixed characters-limit refusal error.
 func BudgetError(newUsed, limit int) error {
 	return &FormatError{Message: fmt.Sprintf("formatting would exceed PICO-8 character limit: %d / %d", newUsed, limit)}
+}
+
+// TokenBudgetError returns the fixed token-limit refusal error.
+func TokenBudgetError(newUsed, limit int) error {
+	return &FormatError{Message: fmt.Sprintf("formatting would exceed PICO-8 token limit: %d / %d", newUsed, limit)}
+}
+
+// BudgetLimitsError returns the combined token+character refusal error.
+func BudgetLimitsError(newTokens, tokenLimit, newChars, charLimit int) error {
+	return &FormatError{Message: fmt.Sprintf("formatting would exceed PICO-8 limits: tokens %d / %d, characters %d / %d", newTokens, tokenLimit, newChars, charLimit)}
 }
 
 type treeInfo struct {
@@ -695,7 +687,8 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 	if cv == nil || len(cv.Lines) == 0 {
 		return map[int]string{}, nil
 	}
-	tabSize, insertSpaces := opts.normalized()
+	norm := opts.normalized()
+	tabSize, insertSpaces := norm.TabSize, norm.InsertSpaces
 	// Blank directive lines in ParseText for parser state/roles.
 	sanitized := append([]byte(nil), cv.ParseText...)
 	for _, dl := range cv.Directives {

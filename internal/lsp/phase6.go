@@ -7,9 +7,30 @@ import (
 	"go.lsp.dev/protocol"
 
 	"github.com/asimmons91/picolsp/internal/analysis"
+	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/format"
 	"github.com/asimmons91/picolsp/internal/workspace"
 )
+
+func formatterOptionsFor(cfg config.Config, tabSize uint32, insertSpaces bool) format.Options {
+	fc := cfg.Formatter
+	colWidth := fc.ColumnWidth
+	if colWidth == 0 {
+		colWidth = -1 // normalized to no width wrapping
+	}
+	return format.Options{
+		TabSize:                 int(tabSize),
+		InsertSpaces:            insertSpaces,
+		ColumnWidth:             colWidth,
+		LineEndings:             format.LineEndings(fc.LineEndings),
+		QuoteStyle:              format.QuoteStyle(fc.QuoteStyle),
+		CallParentheses:         format.CallParentheses(fc.CallParentheses),
+		SpaceAfterFunctionNames: format.SpaceAfterFunctionNames(fc.SpaceAfterFunctionNames),
+		BlockNewlineGaps:        format.BlockNewlineGaps(fc.BlockNewlineGaps),
+		CollapseSimpleStatement: format.CollapseSimpleStatement(fc.CollapseSimpleStatement),
+		SortRequires:            fc.SortRequires,
+	}
+}
 
 func (s *Server) phase6Unit(snap *workspace.Snapshot, docURI string) *analysis.Unit {
 	if snap == nil {
@@ -48,7 +69,14 @@ func (s *Server) formatEdits(snap *workspace.Snapshot, docURI string, text []byt
 	}
 	// Hypothetical budget check across every unit contributing docURI.
 	for _, proj := range snap.HypotheticalCharCounts(docURI, res.NewText) {
-		if proj.BeforeChars <= proj.Limit && proj.AfterChars > proj.Limit {
+		tokenExceeded := proj.BeforeTokens <= proj.TokenLimit && proj.AfterTokens > proj.TokenLimit
+		charExceeded := proj.BeforeChars <= proj.Limit && proj.AfterChars > proj.Limit
+		switch {
+		case tokenExceeded && charExceeded:
+			return nil, requestFailed(format.BudgetLimitsError(proj.AfterTokens, proj.TokenLimit, proj.AfterChars, proj.Limit))
+		case tokenExceeded:
+			return nil, requestFailed(format.TokenBudgetError(proj.AfterTokens, proj.TokenLimit))
+		case charExceeded:
 			return nil, requestFailed(format.BudgetError(proj.AfterChars, proj.Limit))
 		}
 	}
@@ -80,8 +108,9 @@ func (s *Server) Formatting(ctx context.Context, params *protocol.DocumentFormat
 		return []protocol.TextEdit{}, nil
 	}
 	isCart := analysis.DocumentIsCart(docURI)
-	opts := format.Options{TabSize: int(params.Options.TabSize), InsertSpaces: params.Options.InsertSpaces}
-	res, err := format.FormatDocument(text, isCart, opts)
+	cfg := snap.ConfigForURI(docURI)
+	opts := formatterOptionsFor(cfg, params.Options.TabSize, params.Options.InsertSpaces)
+	res, err := format.FormatDocumentPhase9(text, isCart, opts)
 	if err != nil {
 		s.logError("formatting failed for %s: %v", docURI, err)
 		return nil, requestFailed(err)
@@ -118,8 +147,9 @@ func (s *Server) RangeFormatting(ctx context.Context, params *protocol.DocumentR
 		endLine = startLine
 	}
 	isCart := analysis.DocumentIsCart(docURI)
-	opts := format.Options{TabSize: int(params.Options.TabSize), InsertSpaces: params.Options.InsertSpaces}
-	res, err := format.FormatRange(text, isCart, opts, startLine, endLine)
+	cfg := snap.ConfigForURI(docURI)
+	opts := formatterOptionsFor(cfg, params.Options.TabSize, params.Options.InsertSpaces)
+	res, err := format.FormatRangePhase9(text, isCart, opts, startLine, endLine)
 	if err != nil {
 		s.logError("range formatting failed for %s: %v", docURI, err)
 		return nil, requestFailed(err)

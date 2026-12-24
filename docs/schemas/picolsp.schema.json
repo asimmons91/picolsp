@@ -159,6 +159,53 @@
           "description": "Show parameter-name inlay hints at resolved call arguments."
         }
       }
+    },
+    "formatter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "columnWidth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 80,
+          "description": "Approximate line width in display columns; 0 disables width-driven wrapping."
+        },
+        "lineEndings": {
+          "type": "string",
+          "enum": ["preserve", "unix", "windows"],
+          "default": "preserve"
+        },
+        "quoteStyle": {
+          "type": "string",
+          "enum": ["autoPreferDouble", "autoPreferSingle", "forceDouble", "forceSingle"],
+          "default": "autoPreferDouble"
+        },
+        "callParentheses": {
+          "type": "string",
+          "enum": ["always", "noSingleString", "noSingleTable", "none", "input"],
+          "default": "always"
+        },
+        "spaceAfterFunctionNames": {
+          "type": "string",
+          "enum": ["never", "definitions", "calls", "always"],
+          "default": "never"
+        },
+        "blockNewlineGaps": {
+          "type": "string",
+          "enum": ["never", "preserve"],
+          "default": "never"
+        },
+        "collapseSimpleStatement": {
+          "type": "string",
+          "enum": ["never", "input", "functionOnly", "conditionalOnly", "always"],
+          "default": "never"
+        },
+        "sortRequires": {
+          "type": "boolean",
+          "default": false
+        }
+      }
     }
   },
   "$defs": {

@@ -22,6 +22,7 @@ require('picolsp').setup({
   -- auto_download = false,              -- opt-in GitHub release download
   -- server_version = '0.4.0',           -- pinned release version
   -- lua_attachment = 'auto',            -- auto | always | never
+  -- format_on_save = true,              -- format attached buffers before write
   -- server_log_level = 'warn',
   -- log_file = nil,                      -- default: stdpath('cache')/picolsp/picolsp.log
   settings = {
@@ -80,6 +81,7 @@ return {
       -- auto_download = true,
       settings = {
         budget = { warningThreshold = 85 },
+        formatter = { columnWidth = 80, quoteStyle = 'autoPreferDouble' },
       },
     },
     keys = {
@@ -87,6 +89,7 @@ return {
       { '<leader>cpi', '<cmd>PicoLSPInfo<cr>', desc = 'PICO-8 server info' },
       { '<leader>cpl', '<cmd>PicoLSPLog<cr>', desc = 'PICO-8 server log' },
       { '<leader>cpr', '<cmd>PicoLSPRestart<cr>', desc = 'PICO-8 restart server' },
+      { '<leader>cpf', '<cmd>lua vim.lsp.buf.format({ async = false })<cr>', desc = 'PICO-8 format buffer' },
     },
   },
 }
@@ -190,6 +193,57 @@ Suggested mappings:
 vim.keymap.set('n', '<leader>pr', '<cmd>PicoLSPRestart<cr>', { desc = 'PicoLSP restart' })
 vim.keymap.set('n', '<leader>pb', '<cmd>PicoLSPBudget<cr>', { desc = 'PicoLSP budget breakdown' })
 vim.keymap.set('n', '<leader>pl', '<cmd>PicoLSPLog<cr>', { desc = 'PicoLSP log' })
+```
+
+## Formatting and format on save
+
+Formatting uses the PicoLSP server's standard LSP document/range formatting
+providers; the plugin does not add formatting commands or default keymaps.
+Use Neovim's built-in `vim.lsp.buf.format()` for whole-buffer formatting and
+`vim.lsp.buf.format({ range = { start, ['end'] } })` (or visual selection) for
+range formatting. Suggested manual mapping:
+
+```lua
+vim.keymap.set('n', '<leader>pf', '<cmd>lua vim.lsp.buf.format({ async = false })<cr>', { desc = 'PICO-8 format buffer' })
+```
+
+Format on save is **enabled by default** for PicoLSP-attached buffers
+(`pico8`, `pico8-lua`, and opted-in `lua` buffers according to
+`lua_attachment`). Before writing, the plugin synchronously requests
+`textDocument/formatting` using the buffer's `tabstop`/`expandtab`
+formatting options, applies the edits, and then writes the file. Disable it
+per setup:
+
+```lua
+require('picolsp').setup({
+  format_on_save = false,
+})
+```
+
+If formatting fails (for example a server verification/budget refusal or a
+timeout), the write is aborted: the file is not modified, the buffer stays
+modified, and an error notification reports the failure. Buffers without an
+attached PicoLSP client write normally.
+
+Formatter style options use the existing `settings` pass-through table and
+the server's `picolsp` configuration section (`.picolsp.json` remains the
+repo-shared config). For example:
+
+```lua
+require('picolsp').setup({
+  settings = {
+    formatter = {
+      columnWidth = 80,
+      lineEndings = 'preserve',
+      quoteStyle = 'autoPreferDouble',
+      callParentheses = 'always',
+      spaceAfterFunctionNames = 'never',
+      blockNewlineGaps = 'never',
+      collapseSimpleStatement = 'never',
+      sortRequires = false,
+    },
+  },
+})
 ```
 
 ## Statusline and budget snapshots
@@ -304,7 +358,8 @@ verification (using a fake archive and mocked downloader), PATH/cmd/cache
 binary resolution, statusline formatting/selection, breakdown Markdown,
 filetype/ftdetect detection (`pico8-lua` versus `lua`), health-check output,
 and real-server integration over stdio (filetype detection, settings,
-statusline, commands, opt-in, restart, and version mismatch handling).
+statusline, commands, opt-in, restart, version mismatch handling, and
+format-on-save success/disable/error-abort behavior).
 
 ## Suggested configuration schema association
 
