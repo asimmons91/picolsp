@@ -519,9 +519,12 @@ formatting, not by mixing semantic lint rewrites into
 - When both auto-fix and formatting are enabled for a save, the intended
   pipeline is: (1) request/apply `source.fixAll.picolsp` edits for the
   document, (2) request/apply `textDocument/formatting` for the updated
-  document, (3) write. Newly inserted lint-fix code is therefore formatted
-  before writing; save-order-independent round-trip/commutation tests cover
-  editors whose built-in save participants use a different order.
+  document, (3) write. Neovim's save hook must ensure the formatting request
+  observes the applied lint-fix edits (buffer edits applied and client
+  `didChange` synchronization complete before formatting is requested).
+  Newly inserted lint-fix code is therefore formatted before writing;
+  save-order-independent round-trip/commutation tests cover editors whose
+  built-in save participants use a different order.
 - If either step fails (LSP error/`RequestFailed`, timeout, malformed
   response, or edit application failure), the write is aborted with no file
   write and an error notification where the plugin controls the save hook;
