@@ -177,15 +177,14 @@ schedule):
     PRs): run each fuzz target for a short fixed duration (default 30s per
     target; overridable input) using `go test -fuzz=... -fuzztime=...`;
     upload crash artifacts on failure.
-  - `benchmark` (PRs touching Go code and `main`): run the benchmark suite
+  - `benchmark` (`main` pushes only; not PRs): run the benchmark suite
     with `-count=10` on ubuntu-latest, compare against baseline from
     `benchmarks` branch via `benchstat`. **Gate:** fail on statistically
     significant (p ≤ 0.05) regression >25% in `sec/op` or >30% in `B/op`/
     `allocs/op` for any tracked benchmark; 15–25% time regressions reported
-    as warnings; flaky/noisy results flagged for manual review (PR label
-    `benchmark-regression-ok` with justification may waive a gate). Merging
-    to `main` updates the baseline file on the `benchmarks` branch. No
-    external dashboard.
+    as warnings; flaky/noisy results flagged for manual review. Main pushes
+    update the baseline file on the `benchmarks` branch after a successful
+    gate. No external dashboard.
   - `govulncheck` (`golang.org/x/vuln/cmd/govulncheck`) and
     `.github/dependabot.yml` for Go modules/GitHub Actions/plugin deps
     (weekly schedule; no auto-merge).
@@ -385,7 +384,7 @@ Phase 8 is complete when:
   vet/race tests), `lint`, `test` (ubuntu-latest race tests + build/CLI
   smoke), `cross-build`, `plugins`
   (Neovim headless; VS Code unit/build, Xvfb extension-host smoke, one-target
-  VSIX packaging/verification), `benchmark` (Go-change filter, CPU-agnostic
+  VSIX packaging/verification), `benchmark` (`main` pushes only, CPU-agnostic
   `benchstat -ignore cpu` comparison via `scripts/benchmark-gate.mjs`,
   skipping `sec/op` timing gates with a warning when the runner `cpu:` differs
   from baseline while keeping allocation gates, artifact upload, main baseline
