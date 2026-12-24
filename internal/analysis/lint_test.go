@@ -212,3 +212,32 @@ func TestLintOptionsAndSeverityOverrides(t *testing.T) {
 		t.Fatalf("disable all did not suppress lint: %+v", d)
 	}
 }
+
+func TestLintRecommendedFalsePositives(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		code string
+	}{
+		{"shorthand condition is not redundant parens", "local x=1\nif (x) print(x)\n", "parenthese-conditions"},
+		{"shorthand line is not multiple statements", "local x=1\nif (x) x=2 x=3\nprint(x)\n", "multiple-statements"},
+		{"non-commutative compound shape", "local x=1\nx=2+x\nprint(x)\n", "compound-assignment"},
+		{"shadowed print is not builtin shorthand", "local function f(print)\nprint(1)\nend\nf(print)\n", "print-shorthand"},
+		{"truthy and-or fallback", "local flag=1\nlocal v = 1 and flag or 2\nprint(v)\n", "and-or-fallback"},
+		{"underscore unused ignored", "local _x=1\nprint(1)\n", "unused-local"},
+		{"normal ascending loop", "for i=1,3 do print(i) end\n", "suspicious-reverse-loop"},
+		{"unused parameter read", "local function f(x)\nprint(x)\nend\nf(1)\n", "unused-parameter"},
+		{"non-duplicate table keys", "local t={a=1,b=2,[3]=\"x\",\"y\"}\nprint(t)\n", "duplicate-keys"},
+		{"call with multiple args not sugar", "local function f(a,b) end\nf(\"x\", 2)\n", "call-sugar-parens"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, preset := range []string{"recommended", "strict"} {
+				u := lintTestUnit(tc.src, func(c *config.Config) { c.Lint.Preset = preset })
+				if d := hasLintDiag(u, tc.code); d != nil {
+					t.Fatalf("preset %s unexpected %s: %+v", preset, tc.code, *d)
+				}
+			}
+		})
+	}
+}

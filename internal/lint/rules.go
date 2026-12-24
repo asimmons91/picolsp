@@ -1254,7 +1254,7 @@ func unusedBindingFix(ctx *Context, b BindingFact, action string) *rawFix {
 	f := factsOrEmpty(ctx)
 	newName := "_" + b.Name
 	for _, other := range f.Bindings {
-		if other.ID != b.ID && other.Name == newName && other.ScopeID == b.ScopeID {
+		if other.ID != b.ID && other.Name == newName {
 			return nil
 		}
 	}
