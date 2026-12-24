@@ -24,7 +24,6 @@ type p9Printer struct {
 	nextComm   int
 	lastEnd    int
 	atLine     bool
-	forceFlat  int
 	blockDepth int
 }
 
@@ -78,18 +77,6 @@ func directiveKind(text string) string {
 		return "end"
 	}
 	return ""
-}
-
-func (p *p9Printer) directiveInRange(start, end int) (string, p9Comment) {
-	for _, c := range p.comments {
-		if c.Span.Start < start || c.Span.Start >= end {
-			continue
-		}
-		if k := directiveKind(c.Text); k != "" {
-			return k, c
-		}
-	}
-	return "", p9Comment{}
 }
 
 func flatString(d doc) string {
@@ -166,17 +153,6 @@ func (p *p9Printer) emitToken(idx int, text string) doc {
 	lead := p.emitCommentsBefore(tok.Span.Start)
 	p.lastEnd = tok.Span.End
 	p.atLine = false
-	return dconcat(lead, dtext(text))
-}
-
-func (p *p9Printer) emitTokText(idx int, text string) doc {
-	if idx < 0 || idx >= len(p.tokens) {
-		return dtext(text)
-	}
-	tok := p.tokens[idx]
-	lead := p.emitCommentsBefore(tok.Span.Start)
-	p.lastEnd = tok.Span.End
-	p.atLine = strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
 	return dconcat(lead, dtext(text))
 }
 
