@@ -304,7 +304,11 @@ Editor settings override file keys and do not modify `.picolsp.json`.
   `picolsp.experimental.budgetNotifications`.
   Extension-only settings: `picolsp.binaryPath`, `picolsp.files.attachToLua`,
   `picolsp.trace.server`. The extension sends only explicitly configured
-  server keys to the server, preserving `.picolsp.json` for unset keys. See
+  server keys to the server, preserving `.picolsp.json` for unset keys. It
+  also contributes language-scoped defaults enabling
+  `editor.codeActionsOnSave` `source.fixAll.picolsp` (`"explicit"`) for
+  `[pico8]`/`[pico8-lua]`, which users can override or set to `"never"` in a
+  language-scoped block. See
   [`editors/vscode/README.md`](../editors/vscode/README.md).
 - **Neovim:** pass the same server keys under `settings = { ... }` in
   `require('picolsp').setup({...})`; plugin options include `cmd`,

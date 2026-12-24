@@ -55,6 +55,13 @@ async function run() {
   assert.strictEqual(gameDoc.languageId, "pico8");
   const editor = await vscode.window.showTextDocument(gameDoc);
   assert.strictEqual(editor.document.languageId, "pico8");
+  assert.strictEqual(
+    vscode.workspace
+      .getConfiguration("editor", gameDoc)
+      .get("codeActionsOnSave")?.["source.fixAll.picolsp"],
+    "explicit",
+    "source.fixAll.picolsp default missing for pico8",
+  );
 
   const gameSnapshot = await waitFor("game.p8 budget snapshot", async () => {
     return api.snapshots.find((snap) => snap.unit.uri === gameUri.toString());
@@ -181,7 +188,9 @@ async function run() {
       formatEditor.document.positionAt(0),
       formatEditor.document.positionAt(formatEditor.document.getText().length),
     );
-    edit.replace(fullRange, "local b=2\n");
+    // Double space keeps stale edits for the equal-length original from
+    // masquerading as a formatting result for the edited buffer.
+    edit.replace(fullRange, "local  b=2\n");
   });
   assert.strictEqual(formatEditor.document.isDirty, true);
   await waitFor("edited format fixture synced to server", async () => {
@@ -196,7 +205,7 @@ async function run() {
     return textAfterEdits(formatEditor.document, edits) === "local b = 2\n";
   });
   await sleep(500);
-  await formatEditor.document.save();
+  await vscode.commands.executeCommand("workbench.action.files.save");
   await waitFor("format on save output", async () => {
     return fs.readFileSync(formatPath, "utf8") === "local b = 2\n";
   });
@@ -298,17 +307,59 @@ async function run() {
   await waitFor("autofix print-shorthand diagnostic", async () => {
     return vscode.languages.getDiagnostics(fixSaveDoc.uri).find((d) => d.code === "print-shorthand");
   });
-  await vscode.workspace
-    .getConfiguration("editor", fixSaveDoc.uri)
-    .update("codeActionsOnSave", { "source.fixAll.picolsp": "always" }, vscode.ConfigurationTarget.Workspace);
+  assert.strictEqual(
+    vscode.workspace
+      .getConfiguration("editor", fixSaveDoc)
+      .get("codeActionsOnSave")?.["source.fixAll.picolsp"],
+    "explicit",
+    "source.fixAll.picolsp default missing for pico8-lua",
+  );
   await sleep(300);
-  await fixSaveEditor.document.save();
+  await vscode.commands.executeCommand("workbench.action.files.save");
   await waitFor("code action on save output", async () => {
     return fs.readFileSync(fixSavePath, "utf8") === "?2\n";
   });
+
+  // Users can still disable the contributed language-scoped default with a
+  // language-scoped override.
   await vscode.workspace
-    .getConfiguration("editor", fixSaveDoc.uri)
-    .update("codeActionsOnSave", undefined, vscode.ConfigurationTarget.Workspace);
+    .getConfiguration("editor", fixSaveDoc)
+    .update(
+      "codeActionsOnSave",
+      { "source.fixAll.picolsp": "never" },
+      vscode.ConfigurationTarget.Workspace,
+      true,
+    );
+  await waitFor("codeActionsOnSave override visible", async () => {
+    return (
+      vscode.workspace
+        .getConfiguration("editor", fixSaveDoc)
+        .get("codeActionsOnSave")?.["source.fixAll.picolsp"] === "never"
+    );
+  });
+  await fixSaveEditor.edit((edit) => {
+    const fullRange = new vscode.Range(
+      fixSaveEditor.document.positionAt(0),
+      fixSaveEditor.document.positionAt(fixSaveEditor.document.getText().length),
+    );
+    edit.replace(fullRange, "print(44)\n");
+  });
+  await waitFor("disabled autofix print-shorthand diagnostic", async () => {
+    return vscode.languages
+      .getDiagnostics(fixSaveDoc.uri)
+      .find((d) => d.code === "print-shorthand" && d.range.end.character >= 9);
+  });
+  await sleep(300);
+  await vscode.commands.executeCommand("workbench.action.files.save");
+  await sleep(800);
+  assert.strictEqual(
+    fs.readFileSync(fixSavePath, "utf8"),
+    "print(44)\n",
+    "disabled source.fixAll.picolsp still applied on save",
+  );
+  await vscode.workspace
+    .getConfiguration("editor", fixSaveDoc)
+    .update("codeActionsOnSave", undefined, vscode.ConfigurationTarget.Workspace, true);
 
   // Restart command recreates the client and snapshots still arrive.
   await vscode.commands.executeCommand("picolsp.restartServer");

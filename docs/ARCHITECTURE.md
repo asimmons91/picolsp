@@ -110,7 +110,8 @@ exception is editor file-rename rewriting of the filename portion of
   and `picolsp check` (`lint.preset` defaults to `recommended`). Quick fixes
   and document-scoped `source.fixAll.picolsp` edits are verified and mapped
   to origin documents; Neovim `fix_on_save`/VS Code `editor.codeActionsOnSave`
-  compose lint auto-fix with formatting without changing non-code cart bytes.
+  (language-scoped default for `[pico8]`/`[pico8-lua]`) compose lint auto-fix
+  with formatting without changing non-code cart bytes.
 
 ## Testing and fixtures
 

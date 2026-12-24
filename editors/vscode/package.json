@@ -75,6 +75,18 @@
         "path": "./syntaxes/pico8.tmLanguage.json"
       }
     ],
+    "configurationDefaults": {
+      "[pico8]": {
+        "editor.codeActionsOnSave": {
+          "source.fixAll.picolsp": "explicit"
+        }
+      },
+      "[pico8-lua]": {
+        "editor.codeActionsOnSave": {
+          "source.fixAll.picolsp": "explicit"
+        }
+      }
+    },
     "commands": [
       {
         "command": "picolsp.restartServer",

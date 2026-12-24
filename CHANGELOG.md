@@ -43,9 +43,11 @@ for `1.0.0`.
 ### VS Code
 
 - Added `picolsp.lint.preset`/`picolsp.lint.options` settings, documented
-  built-in quick-fix UI and `editor.codeActionsOnSave`
-  (`source.fixAll.picolsp`) save-time auto-fix usage, and added quick-fix,
-  suppression, source-fix, and settings mapping tests. Updated
+  built-in quick-fix UI, and contributed language-scoped
+  `editor.codeActionsOnSave` defaults enabling `source.fixAll.picolsp`
+  (`"explicit"`) for `[pico8]`/`[pico8-lua]` (overridable/disableable with
+  language-scoped VS Code settings). Added quick-fix, suppression, save-time
+  auto-fix/default-override, and settings mapping tests. Updated
   `formatter.callParentheses` default to `none`.
 - Added `picolsp.formatter.*` settings with validation and server pass-through
   (explicit settings preserve `.picolsp.json` precedence), documented

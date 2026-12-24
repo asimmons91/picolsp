@@ -32,8 +32,12 @@ Resolved decisions:
   editors' save workflows: Neovim's plugin save hook runs lint auto-fix then
   formatting (new default-on `fix_on_save` alongside `format_on_save`); VS
   Code uses built-in `editor.codeActionsOnSave` with
-  `"source.fixAll.picolsp"` alongside `editor.formatOnSave`. Formatting
-  itself remains pure and never performs semantic lint rewrites.
+  `"source.fixAll.picolsp"` alongside `editor.formatOnSave`; the VS Code
+  extension contributes a language-scoped default enabling
+  `source.fixAll.picolsp` (`"explicit"`) for `[pico8]`/`[pico8-lua]` (users
+  can override or disable it in matching language-scoped settings), while
+  `editor.formatOnSave` remains opt-in.
+  Formatting itself remains pure and never performs semantic lint rewrites.
 - **Auto-fixable subset:** token-saving rules plus safe correctness quick
   fixes are auto-fixable; manual-only quick fixes (for example unused-variable
   underscore prefixes) remain explicit quick fixes and are not applied by
@@ -94,7 +98,7 @@ wide source fixes, and no generic Lua/Luau/Roblox lint support.
 | `cmd/picolsp` | `check` includes enabled lint diagnostics and JSON fields/exit semantics |
 | `internal/format` | Token-saving Phase 9 updates: default `callParentheses = none`, unary sign/literal atomic invariant, conflict-policy helper |
 | `editors/neovim` | Adds default-on `fix_on_save` unified save pipeline (lint source-fix then format), documents/tests `settings.lint` pass-through and built-in quick-fix workflow; no lint logic or new keymaps |
-| `editors/vscode` | Exposes `picolsp.lint.*` settings in schema/settings.ts/mapping/tests; documents `editor.codeActionsOnSave` with `source.fixAll.picolsp`; verifies quick-fix/source-fix save paths |
+| `editors/vscode` | Exposes `picolsp.lint.*` settings in schema/settings.ts/mapping/tests; contributes language-scoped `editor.codeActionsOnSave` defaults with `source.fixAll.picolsp` for `[pico8]`/`[pico8-lua]` and documents override/disable usage; verifies quick-fix/source-fix save paths |
 
 Lint runs as part of per-unit analysis after syntax/type analysis is
 available. It operates on the lossless CST, resolved symbols/scopes, type
@@ -568,16 +572,20 @@ formatting, not by mixing semantic lint rewrites into
     through normal config flow.
   - Lint diagnostics/code actions use the standard language client and
     built-in Quick Fix UI (`editor.action.quickFix`/lightbulb/`Ctrl+.`). For
-    auto-fix on save, document standard language-scoped VS Code settings
-    alongside existing `editor.formatOnSave`:
-    `"editor.codeActionsOnSave": { "source.fixAll.picolsp": "explicit" }`
-    (generic `source.fixAll` filter also works). No extension-owned save
-    listener, forced `configurationDefaults`, or custom lint command is
+    auto-fix on save, the extension contributes language-scoped
+    `configurationDefaults` enabling
+    `editor.codeActionsOnSave: { "source.fixAll.picolsp": "explicit" }` for
+    `[pico8]` and `[pico8-lua]` by default; users can override or disable it
+    in a language-scoped `[pico8]`/`[pico8-lua]` block (for example
+    `"source.fixAll.picolsp": "never"`), and the generic `source.fixAll`
+    filter also works. `editor.formatOnSave` remains opt-in via documented VS
+    Code settings. No extension-owned save listener or custom lint command is
     added; built-in save participant ordering is covered by
     round-trip/commutation guarantees and extension-host smoke coverage.
   - Add unit tests for defaults/validation/mapping/override behavior and
-    extension-host smoke coverage that configures `editor.formatOnSave` plus
-    `editor.codeActionsOnSave` (`source.fixAll.picolsp`), receives lint
+    extension-host smoke coverage that verifies the contributed
+    language-scoped `editor.codeActionsOnSave` default
+    (`source.fixAll.picolsp`), its user override/disable path, receives lint
     diagnostics, saves a cart with auto-fixable issues, verifies both
     token-saving fix and formatting were applied, verifies manual quick-fix
     and suppress action paths, and checks non-code bytes are unchanged.
@@ -614,9 +622,11 @@ formatting, not by mixing semantic lint rewrites into
 - **Save-pipeline tests:** Neovim `fix_on_save` default-on with
   `format_on_save`, independent toggles, no-op save, error abort/no file
   write, and real-server save applying both token-saving fix and formatting;
-  VS Code extension-host save with `editor.codeActionsOnSave` plus
-  `editor.formatOnSave`, manual quick-fix/suppress paths, and non-code byte
-  preservation; round-trip/commutation tests for save participant ordering.
+  VS Code extension-host save with the contributed language-scoped
+  `editor.codeActionsOnSave` default (`source.fixAll.picolsp`), its
+  override/disable path, plus `editor.formatOnSave`, manual quick-fix/suppress
+  paths, and non-code byte preservation; round-trip/commutation tests for
+  save participant ordering.
 - **Formatter updates:** update Phase 9 default/fixtures/tests for
   `callParentheses = none`; add unary sign/literal unbreakable and
   whitespace/newline normalization tests (including wrapping/tables/calls/
@@ -659,9 +669,10 @@ formatting, not by mixing semantic lint rewrites into
    warnings.
 6. **Editor integration:** Neovim `fix_on_save` default-on unified save
    pipeline + settings pass-through/quick-fix/save integration tests/docs;
-   VS Code config schema/settings/mapping/override tests, documented
-   `codeActionsOnSave` usage, extension-host quick-fix/source-fix/format-on-
-   save smoke; quick-fix and save-time workflow docs.
+   VS Code config schema/settings/mapping/override tests, language-scoped
+   `configurationDefaults` for `source.fixAll.picolsp` plus override docs,
+   extension-host quick-fix/source-fix/format-on-save smoke; quick-fix and
+   save-time workflow docs.
 7. **Verification closeout:** fuzz/benchmark updates, CLI/LSP/config/editor
    tests, `linting.md`/all docs/attribution/backlog updates.
 
@@ -681,9 +692,10 @@ formatting, not by mixing semantic lint rewrites into
   for all lint codes.
 - Auto-fix on save is implemented end-to-end: Neovim `fix_on_save` (default
   true) runs source fix-all then formatting in the abortable save hook; VS
-  Code built-in `editor.codeActionsOnSave` (`source.fixAll.picolsp`) plus
-  `editor.formatOnSave` is documented and tested; save-time fix + format
-  round-trips are verified with no non-code byte changes.
+  Code contributes a language-scoped `editor.codeActionsOnSave` default
+  (`source.fixAll.picolsp`) and documents/tests it with `editor.formatOnSave`;
+  save-time fix + format round-trips are verified with no non-code byte
+  changes.
 - Token-saving conflict resolution is implemented per §6: formatter default
   `callParentheses = none`, unary sign/literal atomic/unbreakable behavior,
   conflict-gated `call-sugar-parens`, updated Phase 9 config/tests/docs, and
@@ -723,3 +735,10 @@ formatting, not by mixing semantic lint rewrites into
   `source.fixAll.picolsp` document auto-fix and save-pipeline integration
   (Neovim default-on `fix_on_save` with `format_on_save`; VS Code built-in
   `editor.codeActionsOnSave` + `editor.formatOnSave`).
+- 2026-12-24: Recorded post-review decisions: keep the broad pure
+  result-only `mustUse` catalog allowlist (excluding stateful/side-effecting
+  APIs); keep `suspicious-reverse-loop` in save-time auto-fix after
+  token-saving/neutral fixes; have the VS Code extension contribute
+  language-scoped `editor.codeActionsOnSave` defaults enabling
+  `source.fixAll.picolsp` (`"explicit"`) for `[pico8]`/`[pico8-lua]`
+  (overridable/disableable in a matching language-scoped settings block).

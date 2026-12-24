@@ -80,17 +80,23 @@ auto-fixable lint edits in one verified edit; filters `source.fixAll` and
 `source.fixAll.picolsp` are accepted. Auto-fixable rules are the token-saving
 rules plus `almost-swapped`, `type-check-inside-call`, and
 `suspicious-reverse-loop`; `unused-*` underscore prefixes and suppression are
-manual-only quick fixes.
+manual-only quick fixes. `suspicious-reverse-loop` remains auto-fixable even
+though adding `, -1` can cost one token; fix-all applies token-saving/neutral
+fixes first and includes it when the combined edit verifies and stays within
+budget.
 
 - **Neovim:** `fix_on_save` defaults to `true` alongside `format_on_save`.
   The abortable save hook requests `source.fixAll.picolsp`, applies edits,
   synchronizes the document, requests formatting, then writes. Failures abort
   the write and notify an error.
-- **VS Code:** configure built-in
-  `"editor.codeActionsOnSave": { "source.fixAll.picolsp": "explicit" }`
-  alongside `editor.formatOnSave`; documented in the extension README and
-  tested by extension-host smoke tests. No extension-owned save listener is
-  added.
+- **VS Code:** the extension contributes language-scoped
+  `configurationDefaults` enabling built-in
+  `"editor.codeActionsOnSave": { "source.fixAll.picolsp": "explicit" }` for
+  `[pico8]`/`[pico8-lua]` by default; users can override or disable it in a
+  language-scoped `[pico8]`/`[pico8-lua]` block (for example
+  `"source.fixAll.picolsp": "never"`) alongside `editor.formatOnSave`.
+  Documented in the extension README and tested by extension-host smoke
+  tests. No extension-owned save listener is added.
 
 ## Rule catalog
 
@@ -113,7 +119,7 @@ manual-only quick fixes.
 | `empty-loop` | warning | no | Empty standard `while`/`repeat`/numeric/generic `for` body; shorthand exempt. |
 | `conflicting-callbacks` | warning | no | Both `_update` and `_update60` defined as global functions. |
 | `non-global-callback` | warning | no | Callback defined local/table/method instead of a top-level global. |
-| `must-use-call` | warning | no | Statement call discards the result of a catalog `mustUse` pure function (e.g. `btn(0)`). |
+| `must-use-call` | warning | no | Statement call discards the result of a catalog `mustUse` pure function (e.g. `btn(0)`). Catalog metadata covers pure result-only query/math/string/table APIs; stateful/side-effecting APIs (`rnd`, `srand`, `printh`, ...) are excluded. |
 | `unused-local` | hint | yes, manual | Local/loop variable never read; fix renames binding and in-scope references to `_name`. |
 | `unused-parameter` | hint | yes, manual | Parameter never read (`self` allowed by default); same rename fix. |
 | `shadowed-local` | hint | no | Inner local/parameter hides an outer local/parameter. |

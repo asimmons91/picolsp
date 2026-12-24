@@ -588,9 +588,11 @@ added.
   READMEs and settings tables.
 - **Phase 10 extension (implemented):** [PHASE_10.md](PHASE_10.md) §9 extends
   the Neovim save hook with default-on `fix_on_save` running
-  `source.fixAll.picolsp` before formatting, and documents VS Code built-in
-  `editor.codeActionsOnSave` (`source.fixAll.picolsp`) alongside
-  `editor.formatOnSave`; formatter provider semantics above remain pure.
+  `source.fixAll.picolsp` before formatting, contributes language-scoped
+  VS Code `editor.codeActionsOnSave` defaults enabling
+  `source.fixAll.picolsp` for `[pico8]`/`[pico8-lua]`, and documents it
+  alongside `editor.formatOnSave`; formatter provider semantics above remain
+  pure.
 
 ## 8. Verification, budgets, and tests
 

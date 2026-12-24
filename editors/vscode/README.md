@@ -101,19 +101,28 @@ suppressions for lint diagnostics appear alongside type/syntax quick fixes;
 see [docs/specs/linting.md](../../docs/specs/linting.md) for the rule catalog
 and `source.fixAll.picolsp` auto-fix set.
 
-To apply safe lint auto-fixes when saving, configure VS Code's built-in
-`editor.codeActionsOnSave` alongside `editor.formatOnSave`:
+The extension contributes language-scoped `editor.codeActionsOnSave` defaults
+enabling `"source.fixAll.picolsp": "explicit"` for `[pico8]` and
+`[pico8-lua]`, so safe lint auto-fixes run on explicit save without extra
+configuration. `editor.formatOnSave` remains opt-in; enable it alongside the
+default to format after fixes:
 
 ```json
 {
-  "[pico8]": {
-    "editor.formatOnSave": true,
-    "editor.codeActionsOnSave": { "source.fixAll.picolsp": "explicit" }
-  },
-  "[pico8-lua]": {
-    "editor.formatOnSave": true,
-    "editor.codeActionsOnSave": { "source.fixAll.picolsp": "explicit" }
-  }
+  "[pico8]": { "editor.formatOnSave": true },
+  "[pico8-lua]": { "editor.formatOnSave": true }
+}
+```
+
+Because the contributed default is language-scoped, override or disable it in
+a `[pico8]`/`[pico8-lua]` block (language-scoped settings take precedence
+over generic `editor.codeActionsOnSave` values for the same key), for
+example:
+
+```json
+{
+  "[pico8]": { "editor.codeActionsOnSave": { "source.fixAll.picolsp": "never" } },
+  "[pico8-lua]": { "editor.codeActionsOnSave": { "source.fixAll.picolsp": "never" } }
 }
 ```
 
@@ -256,9 +265,9 @@ Code with the unpacked extension and `picolsp.binaryPath` pointing at the
 built server, opens a `.p8` file, and checks activation, language
 registration, client initialization, settings, status bar, commands, log
 channel, budget breakdown, document formatting/format-on-save, lint
-diagnostics/quick fixes/suppression, `source.fixAll.picolsp` save-time
-auto-fix, and formatter/lint settings pass-through. Run it under a display (for example `xvfb-run` on
-Linux) with:
+diagnostics/quick fixes/suppression, the default `source.fixAll.picolsp`
+save-time auto-fix and its override/disable path, and formatter/lint settings
+pass-through. Run it under a display (for example `xvfb-run` on Linux) with:
 
 ```sh
 npm run build
@@ -288,3 +297,6 @@ npm run test:integration
    unformatted buffer, save, and confirm it formats; change a
    `picolsp.formatter.*` setting and confirm subsequent formatting reflects
    it without restarting the server.
+8. With the default `source.fixAll.picolsp` save action, save a buffer with
+   an auto-fixable lint diagnostic and confirm the safe fix is applied; set
+   `"source.fixAll.picolsp": "never"` to confirm it can be disabled.

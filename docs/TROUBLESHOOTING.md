@@ -143,8 +143,10 @@ In editors:
   suppress syntax, budget, cart, or include diagnostics. Lint rules are
   controlled by `lint.preset` (default `recommended`; use `off` to disable) and
   `diagnostics.severities`; quick fixes/auto-fix are available from editors
-  and `source.fixAll.picolsp` on save (Neovim `fix_on_save`, VS Code
-  `editor.codeActionsOnSave`).
+  and `source.fixAll.picolsp` on save (Neovim `fix_on_save`; VS Code
+  contributes an `editor.codeActionsOnSave` default for `[pico8]`/
+  `[pico8-lua]`, overridable/disableable with `"never"` in language-scoped
+  settings).
 
 ## Formatting and quick fixes
 
