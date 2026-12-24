@@ -557,6 +557,31 @@ func TestRunFormatDeduplicatesSymlinkAliases(t *testing.T) {
 	}
 }
 
+func TestRunFormatDeduplicatesDanglingSymlinkAliases(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.MkdirAll(filepath.Join(root, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing.lua", filepath.Join(root, "real", "broken.lua")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := os.Symlink("real", filepath.Join(root, "link1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real", filepath.Join(root, "link2")); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := runFormat([]string{"--check", "--output-format", "summary", "link1", "link2"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("broken alias code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if strings.Count(stderr.String(), "picolsp:") != 1 || !strings.Contains(stderr.String(), "link1/broken.lua") {
+		t.Fatalf("broken alias report = %q, want one link1/broken.lua error", stderr.String())
+	}
+}
+
 func TestRunFormatBudgetRefusal(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "big.lua")

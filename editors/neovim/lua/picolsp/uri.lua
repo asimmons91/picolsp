@@ -94,7 +94,7 @@ local function resolve_case_insensitive_path(decoded)
       end
       if not match then
         for _, name in ipairs(entries) do
-          if name:lower() == part:lower() then
+          if vim.fn.tolower(name) == vim.fn.tolower(part) then
             match = name
             break
           end

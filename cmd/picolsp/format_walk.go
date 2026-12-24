@@ -413,18 +413,42 @@ func (d *formatDiscovery) discover(args []string, explicit bool) ([]formatInput,
 	var inputs []formatInput
 	var issues []formatInputIssue
 	seen := map[string]bool{}
+	var seenInfos []os.FileInfo
 	add := func(display, abs string, stdin bool) {
-		key := abs
 		if stdin {
-			key = "-"
-		} else if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			if seen["-"] {
+				return
+			}
+			seen["-"] = true
+			inputs = append(inputs, formatInput{Display: display, Abs: abs, Stdin: true})
+			return
+		}
+		// Existing paths dedupe by filesystem identity so case-insensitive
+		// aliases on macOS/Windows and symlink aliases resolve to one job.
+		var info os.FileInfo
+		if fi, err := os.Stat(abs); err == nil {
+			info = fi
+			for _, prev := range seenInfos {
+				if os.SameFile(prev, fi) {
+					return
+				}
+			}
+		}
+		key := abs
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 			key = resolved
+		} else if resolvedParent, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
+			// Dangling final symlinks can still alias through their parent.
+			key = filepath.Join(resolvedParent, filepath.Base(abs))
 		}
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		inputs = append(inputs, formatInput{Display: display, Abs: abs, Stdin: stdin})
+		if info != nil {
+			seenInfos = append(seenInfos, info)
+		}
+		inputs = append(inputs, formatInput{Display: display, Abs: abs})
 	}
 	for _, arg := range args {
 		if arg == "-" {

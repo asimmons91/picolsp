@@ -5,12 +5,14 @@ local M = {}
 M.canonical_uri = uri_util.canonical
 
 M.snapshots = {}
-M.snapshot_owners = {}
+M.snapshot_owners = {} -- uri -> { [owner] = true }
+M.snapshot_provider_data = {} -- uri -> { [owner] = snapshot }
 M.last_active_key = nil
 
 function M.reset()
   M.snapshots = {}
   M.snapshot_owners = {}
+  M.snapshot_provider_data = {}
   M.last_active_key = nil
 end
 
@@ -52,15 +54,54 @@ function M.buffer_uri(bufnr)
 end
 
 --- Store a pushed snapshot; returns true when state changed.
+local function remaining_provider_snapshot(uri)
+  local providers = M.snapshot_provider_data[uri]
+  if not providers then
+    return nil
+  end
+  for _, snap in pairs(providers) do
+    return snap
+  end
+  return nil
+end
+
 function M.store_snapshot(snapshot, owner)
   if type(snapshot) ~= "table" or type(snapshot.unit) ~= "table" or type(snapshot.unit.uri) ~= "string" then
     return false
   end
   local uri = uri_util.canonical(snapshot.unit.uri)
   if snapshot.state == "removed" then
+    if owner == nil then
+      local existed = M.snapshots[uri] ~= nil
+      M.snapshots[uri] = nil
+      M.snapshot_owners[uri] = nil
+      M.snapshot_provider_data[uri] = nil
+      if existed then
+        M.fire_event(uri)
+      end
+      return existed
+    end
+    local providers = M.snapshot_provider_data[uri]
+    if providers then
+      providers[owner] = nil
+    end
+    local owners = M.snapshot_owners[uri]
+    if owners then
+      owners[owner] = nil
+    end
+    local replacement = remaining_provider_snapshot(uri)
+    if replacement ~= nil then
+      M.snapshots[uri] = vim.deepcopy(replacement)
+      M.fire_event(uri)
+      return true
+    end
+    if owners and next(owners) ~= nil then
+      return false
+    end
     local existed = M.snapshots[uri] ~= nil
     M.snapshots[uri] = nil
     M.snapshot_owners[uri] = nil
+    M.snapshot_provider_data[uri] = nil
     if existed then
       M.fire_event(uri)
     end
@@ -80,7 +121,18 @@ function M.store_snapshot(snapshot, owner)
   end
   M.snapshots[uri] = copy
   if owner ~= nil then
-    M.snapshot_owners[uri] = owner
+    local owners = M.snapshot_owners[uri]
+    if not owners then
+      owners = {}
+      M.snapshot_owners[uri] = owners
+    end
+    owners[owner] = true
+    local providers = M.snapshot_provider_data[uri]
+    if not providers then
+      providers = {}
+      M.snapshot_provider_data[uri] = providers
+    end
+    providers[owner] = vim.deepcopy(copy)
   end
   M.fire_event(uri)
   return true
@@ -104,12 +156,32 @@ function M.remove_owner(owner)
     return false
   end
   local changed = false
-  for uri, snapshot in pairs(M.snapshots) do
-    if snapshot and M.snapshot_owners[uri] == owner then
-      M.snapshots[uri] = nil
+  local uris = {}
+  for uri, owners in pairs(M.snapshot_owners) do
+    if owners[owner] then
+      uris[#uris + 1] = uri
+    end
+  end
+  for _, uri in ipairs(uris) do
+    local owners = M.snapshot_owners[uri]
+    owners[owner] = nil
+    local providers = M.snapshot_provider_data[uri]
+    if providers then
+      providers[owner] = nil
+    end
+    if next(owners) == nil then
       M.snapshot_owners[uri] = nil
-      M.fire_event(uri)
-      changed = true
+      M.snapshot_provider_data[uri] = nil
+      if M.snapshots[uri] ~= nil then
+        M.snapshots[uri] = nil
+        M.fire_event(uri)
+        changed = true
+      end
+    else
+      local replacement = remaining_provider_snapshot(uri)
+      if replacement ~= nil then
+        M.snapshots[uri] = vim.deepcopy(replacement)
+      end
     end
   end
   return changed
