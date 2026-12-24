@@ -586,6 +586,11 @@ added.
   for formatter setting mapping/overrides/defaults plus extension-host smoke
   coverage for document formatting and `editor.formatOnSave`; update plugin
   READMEs and settings tables.
+- **Phase 10 extension (proposed):** [PHASE_10.md](PHASE_10.md) §9 extends
+  the Neovim save hook with default-on `fix_on_save` running
+  `source.fixAll.picolsp` before formatting, and documents VS Code built-in
+  `editor.codeActionsOnSave` (`source.fixAll.picolsp`) alongside
+  `editor.formatOnSave`; formatter provider semantics above remain pure.
 
 ## 8. Verification, budgets, and tests
 
@@ -822,7 +827,11 @@ case-insensitive CLI-side):
 
 These token-count edge cases are recorded for potential later formatter
 changes. Current normative rules and defaults above remain unchanged for
-now.
+now. [PHASE_10.md](PHASE_10.md) §6 proposes resolving both candidates once
+Phase 10 lands: `callParentheses` default becomes `none`, and unary
+sign/numeric-literal adjacency becomes an atomic formatter invariant. Until
+then, the Phase 9 defaults below describe the current implementation
+baseline.
 
 - **Unary sign-folding guard:** PICO-8 folds unary `-`/`~` into an immediately
   adjacent numeric literal (`TOK-001`/`TOK-002`). Inserting whitespace or a
