@@ -352,9 +352,61 @@ function M._format_for_save(bufnr)
   return true, nil
 end
 
+--- Request document auto-fixes (source.fixAll.picolsp) for a buffer.
+-- Exported for tests. Does not write the buffer.
+function M._fix_for_save(bufnr)
+  local client = find_client_for_buffer(bufnr)
+  if not client then
+    return true, nil
+  end
+  local line_count = vim.api.nvim_buf_line_count(bufnr)
+  local last_line = line_count > 0 and vim.api.nvim_buf_get_lines(bufnr, line_count - 1, line_count, false)[1] or ""
+  local params = {
+    textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+    range = {
+      start = { line = 0, character = 0 },
+      ["end"] = { line = math.max(line_count - 1, 0), character = #last_line },
+    },
+    context = {
+      diagnostics = {},
+      only = { "source.fixAll.picolsp" },
+    },
+  }
+  local res, req_err = client:request_sync("textDocument/codeAction", params, FORMAT_TIMEOUT_MS, bufnr)
+  if not res then
+    return false, tostring(req_err or "code action request failed")
+  end
+  if res.err then
+    local msg = type(res.err) == "table" and (res.err.message or vim.inspect(res.err)) or tostring(res.err)
+    return false, tostring(msg)
+  end
+  if type(res.result) ~= "table" then
+    return true, nil
+  end
+  local uri = vim.uri_from_bufnr(bufnr)
+  for _, action in ipairs(res.result) do
+    if type(action) == "table" and type(action.edit) == "table" then
+      local changes = action.edit.changes
+      if type(changes) == "table" then
+        for edit_uri, edits in pairs(changes) do
+          if edit_uri == uri and type(edits) == "table" then
+            vim.lsp.util.apply_text_edits(edits, bufnr, client.offset_encoding)
+          elseif type(vim.lsp.util.apply_workspace_edit) == "function" then
+            vim.lsp.util.apply_workspace_edit(action.edit, client.offset_encoding)
+            break
+          end
+        end
+      elseif type(vim.lsp.util.apply_workspace_edit) == "function" then
+        vim.lsp.util.apply_workspace_edit(action.edit, client.offset_encoding)
+      end
+    end
+  end
+  return true, nil
+end
+
 local function on_format_on_save(args)
   local bufnr = args.buf
-  if not state.opts.format_on_save then
+  if not state.opts.format_on_save and not state.opts.fix_on_save then
     write_buffer(bufnr, args.file)
     return
   end
@@ -363,28 +415,43 @@ local function on_format_on_save(args)
     write_buffer(bufnr, args.file)
     return
   end
-  local ok, err = M._format_for_save(bufnr)
-  if not ok then
-    local message = "format on save failed: " .. tostring(err or "unknown error")
-    -- Notify outside the BufWriteCmd callback so Neovim does not turn the
-    -- error notification into an autocmd exception/stack trace.
-    vim.schedule(function()
-      notify_error(message)
-    end)
-    return
+  if state.opts.fix_on_save then
+    local fixed, fix_err = M._fix_for_save(bufnr)
+    if not fixed then
+      local message = "fix on save failed: " .. tostring(fix_err or "unknown error")
+      vim.schedule(function()
+        notify_error(message)
+      end)
+      return
+    end
+  end
+  if state.opts.format_on_save then
+    local ok, err = M._format_for_save(bufnr)
+    if not ok then
+      local message = "format on save failed: " .. tostring(err or "unknown error")
+      -- Notify outside the BufWriteCmd callback so Neovim does not turn the
+      -- error notification into an autocmd exception/stack trace.
+      vim.schedule(function()
+        notify_error(message)
+      end)
+      return
+    end
   end
   write_buffer(bufnr, args.file)
 end
 
 local function install_format_autocmd(bufnr)
-  if not state.opts.format_on_save or not state.format_group then
+  if not state.opts.format_on_save and not state.opts.fix_on_save then
+    return
+  end
+  if not state.format_group then
     return
   end
   vim.api.nvim_clear_autocmds({ group = state.format_group, buffer = bufnr })
   vim.api.nvim_create_autocmd("BufWriteCmd", {
     group = state.format_group,
     buffer = bufnr,
-    desc = "PicoLSP format on save",
+    desc = "PicoLSP fix/format on save",
     callback = on_format_on_save,
   })
 end

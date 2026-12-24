@@ -139,8 +139,12 @@ In editors:
   meta files < inline cart declarations.
 - Severity overrides only accept known budget/type/annotation codes; use
   `---@diagnostic disable-next-line: <code>` (or `disable`/`enable`/
-  `disable-line`) for type/annotation diagnostics. Directives do not
-  suppress syntax, budget, cart, or include diagnostics.
+  `disable-line`) for type/annotation/lint diagnostics. Directives do not
+  suppress syntax, budget, cart, or include diagnostics. Lint rules are
+  controlled by `lint.preset` (default `recommended`; use `off` to disable) and
+  `diagnostics.severities`; quick fixes/auto-fix are available from editors
+  and `source.fixAll.picolsp` on save (Neovim `fix_on_save`, VS Code
+  `editor.codeActionsOnSave`).
 
 ## Formatting and quick fixes
 

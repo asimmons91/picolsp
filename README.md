@@ -22,8 +22,13 @@ embedded PICO-8 0.2.7 API catalog.
   help, go-to-definition, references, rename, and workspace symbols.
 - **LuaCATS types:** annotations, classes/aliases/enums, type checking,
   user `metaFiles` stubs, and shared included-`.lua` diagnostics.
-- **Editor features:** formatting (whitespace/indentation only), conservative
-  quick fixes, semantic tokens, inlay hints, folding ranges, and workspace
+- **PICO-8-aware linter:** default `recommended` preset with selene-inspired
+  correctness/dead-code checks, PICO-8 callback/catalog rules, and
+  token-saving quick fixes/auto-fix on save (`source.fixAll.picolsp`);
+  `strict` opt-in checks. See [docs/specs/linting.md](docs/specs/linting.md).
+- **Editor features:** opinionated formatter (token-saving call-parentheses
+  default, unary sign-folding invariant), lint quick fixes and save-time
+  auto-fix, semantic tokens, inlay hints, folding ranges, and workspace
   file-rename `#include` rewrites.
 - **CLI tools:** `picolsp tokens` and `picolsp check` for scripts and CI.
 
@@ -75,8 +80,9 @@ examples/quickstart/main.p8: 55 tokens, 351 chars
   lib.lua: 12 tokens, 110 chars
 ```
 
-`picolsp check` reports cart/include/syntax/budget/type diagnostics and exits
-non-zero on error-severity diagnostics:
+`picolsp check` reports cart/include/syntax/budget/type/lint diagnostics and
+exits non-zero on error-severity diagnostics (lint warnings/hints are
+advisory):
 
 ```sh
 go run ./cmd/picolsp check examples/quickstart/main.p8
@@ -174,7 +180,8 @@ Minimal example:
 
 Key options include `workspace.exclude`, `metaFiles`,
 `files.standaloneLuaGlobs`, `budget.*`, `diagnostics.severities`,
-`inlayHints.*`, and `experimental.budgetNotifications`. Full reference,
+`inlayHints.*`, `formatter.*`, `lint.*`, and
+`experimental.budgetNotifications`. Full reference,
 examples, and severity codes are in
 [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) and the
 [JSON schema](docs/schemas/picolsp.schema.json).
@@ -184,7 +191,7 @@ examples, and severity codes are in
 ```sh
 picolsp version [--json]          # server and supported PICO-8 versions
 picolsp tokens [--json] FILE...   # count tokens/chars; .p8 carts use includes
-picolsp check [--json] FILE...    # cart/include/syntax/budget/type diagnostics
+picolsp check [--json] FILE...    # cart/include/syntax/budget/type/lint diagnostics
 picolsp                           # LSP server over stdio (same as --stdio)
 ```
 
@@ -215,6 +222,15 @@ stdin handling, and examples.
 See [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) for logs, health
 checks, and detailed fixes.
 
+## Acknowledgments
+
+Formatter rules/options are inspired by
+[StyLua](https://github.com/JohnnyMorganz/StyLua); lint rule design is
+inspired by [selene](https://github.com/Kampfkarren/selene). PicoLSP contains
+independent PICO-8-specific implementations and does not copy code or fixtures
+from either project; see [docs/specs/formatting.md](docs/specs/formatting.md)
+and [docs/specs/linting.md](docs/specs/linting.md).
+
 ## Documentation
 
 **Using PicoLSP**
@@ -223,6 +239,8 @@ checks, and detailed fixes.
   verification, plugin install/update, manual LSP setup
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — `.picolsp.json` and
   editor settings reference, globs, meta files, severity codes
+- [`docs/specs/linting.md`](docs/specs/linting.md) — lint rule catalog,
+  presets, quick fixes, and token-saving/formatter interaction
 - [`docs/CLI.md`](docs/CLI.md) — `tokens`, `check`, `version`, server flags,
   JSON outputs, exit codes
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) — common problems and

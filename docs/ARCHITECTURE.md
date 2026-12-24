@@ -54,7 +54,8 @@ exception is editor file-rename rewriting of the filename portion of
 | `internal/luacats` | LuaCATS annotation parser and doc-block model |
 | `internal/catalog` | Embedded PICO-8 0.2.7 API catalog/manifest and hover/signature data |
 | `internal/types` | Type model, inference/checking, meta environments, diagnostic catalog |
-| `internal/analysis` | Pure per-unit analysis: assembled cart/standalone analysis snapshot, diagnostics/budget/breakdown, symbols, completion/hover/signatures/definitions/references, semantic tokens, inlay hints, folding, formatting/code-action models |
+| `internal/lint` | PICO-8-aware lint rule catalog, presets/options, token-saving and quick-fix planning/verification |
+| `internal/analysis` | Pure per-unit analysis: assembled cart/standalone analysis snapshot, diagnostics/budget/breakdown, symbols, lint diagnostics, completion/hover/signatures/definitions/references, semantic tokens, inlay hints, folding, formatting/code-action models |
 | `internal/format` | Whitespace/indentation-only formatter, range planning, token-invariant and budget checks |
 | `internal/config` | `.picolsp.json`/LSP settings validation, precedence/layering, POSIX-style glob matching |
 | `internal/index` | Workspace-wide immutable symbol occurrence/reference index and queries (references, rename candidates, workspace symbols) |
@@ -104,6 +105,12 @@ exception is editor file-rename rewriting of the filename portion of
   stubs override it per folder, and inline cart annotations are highest.
   Shared `.lua` files are checked per parent cart context and diagnostics are
   aggregated on the `.lua` document.
+- **Linting/auto-fix:** `internal/lint` runs over the assembled unit using
+  CST/symbol/type/catalog/counting facts; lint diagnostics join standard LSP
+  and `picolsp check` (`lint.preset` defaults to `recommended`). Quick fixes
+  and document-scoped `source.fixAll.picolsp` edits are verified and mapped
+  to origin documents; Neovim `fix_on_save`/VS Code `editor.codeActionsOnSave`
+  compose lint auto-fix with formatting without changing non-code cart bytes.
 
 ## Testing and fixtures
 

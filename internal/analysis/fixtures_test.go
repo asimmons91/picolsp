@@ -179,7 +179,7 @@ func TestPhase2Fixtures(t *testing.T) {
 			}
 			unit := Analyze(assembly.Root{
 				Kind: kind, URI: source.FileURI(abs), Path: abs, Data: data,
-			}, assembly.OSResolver{}, config.Default())
+			}, assembly.OSResolver{}, testConfigNoLint())
 			if meta.Expected.Tokens != nil {
 				if unit.Tokens.Total != *meta.Expected.Tokens || unit.Chars != *meta.Expected.Chars {
 					t.Errorf("%s: counts = %d tokens/%d chars, want %d/%d", slug, unit.Tokens.Total, unit.Chars, *meta.Expected.Tokens, *meta.Expected.Chars)
@@ -338,7 +338,7 @@ func TestCountingCaptureCartsMatchOracle(t *testing.T) {
 			t.Fatalf("%s: %v", capture, err)
 		}
 		abs, _ := filepath.Abs(capture)
-		unit := Analyze(assembly.Root{Kind: assembly.RootCart, URI: source.FileURI(abs), Path: abs, Data: data}, assembly.OSResolver{}, config.Default())
+		unit := Analyze(assembly.Root{Kind: assembly.RootCart, URI: source.FileURI(abs), Path: abs, Data: data}, assembly.OSResolver{}, testConfigNoLint())
 		if unit.Tokens.Total != *meta.Expected.Tokens || unit.Chars != *meta.Expected.Chars {
 			t.Errorf("%s: capture.p8 assembled counts = %d tokens/%d chars, want %d/%d", meta.Name, unit.Tokens.Total, unit.Chars, *meta.Expected.Tokens, *meta.Expected.Chars)
 		}

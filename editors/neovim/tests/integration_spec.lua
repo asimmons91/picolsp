@@ -439,13 +439,13 @@ t.test("real server integration: lua_attachment overrides pre-setup workspace lu
   clean_ui()
 end)
 
-t.test("real server integration: format on save default, disable, and error abort", function()
+t.test("real server integration: fix and format on save default, disable, and error abort", function()
   local bin = build_server("0.4.0")
   local project = vim.fn.tempname()
   vim.fn.mkdir(project, "p")
   local game = project .. "/game.p8"
   local log_path = project .. "/picolsp.log"
-  write_file(game, cart_text("x=1\n"))
+  write_file(game, cart_text("x=1\nprint(x)\n"))
   clean_ui()
   stop_clients()
   local pico = require("picolsp")
@@ -460,15 +460,16 @@ t.test("real server integration: format on save default, disable, and error abor
   local f = assert(io.open(game, "r"))
   local data = f:read("*a")
   f:close()
-  t.contains(data, "x = 1\n", "format on save formatted cart")
+  t.contains(data, "x = 1", "format on save formatted cart")
+  t.contains(data, "?x\n", "fix on save applied token-saving shorthand")
   t.eq(vim.bo.modified, false, "buffer clean after formatted write")
 
-  -- Disabled option writes without formatting.
+  -- Disabled options write without fixing or formatting.
   local unformatted = project .. "/plain.lua"
   write_file(unformatted, "y=2\n")
   stop_clients()
   clean_ui()
-  pico.setup({ cmd = bin, log_file = log_path, format_on_save = false })
+  pico.setup({ cmd = bin, log_file = log_path, format_on_save = false, fix_on_save = false })
   vim.cmd("edit " .. vim.fn.fnameescape(unformatted))
   wait_for(10000, function()
     local c = current_client()
@@ -478,7 +479,7 @@ t.test("real server integration: format on save default, disable, and error abor
   f = assert(io.open(unformatted, "r"))
   data = f:read("*a")
   f:close()
-  t.eq(data, "y=2\n", "format_on_save=false leaves content unchanged")
+  t.eq(data, "y=2\n", "format_on_save=false and fix_on_save=false leaves content unchanged")
 
   -- Formatting failure aborts the write and notifies.
   local near = project .. "/near.lua"

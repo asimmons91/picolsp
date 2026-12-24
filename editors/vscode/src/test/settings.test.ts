@@ -38,6 +38,8 @@ describe("settings mapping", () => {
       "formatter.blockNewlineGaps": "preserve",
       "formatter.collapseSimpleStatement": "functionOnly",
       "formatter.sortRequires": true,
+      "lint.preset": "strict",
+      "lint.options": { "empty-if": { "commentsCount": true } },
       "experimental.budgetNotifications": false,
       "trace.server": "verbose",
     };
@@ -64,6 +66,7 @@ describe("settings mapping", () => {
         collapseSimpleStatement: "functionOnly",
         sortRequires: true,
       },
+      lint: { preset: "strict", options: { "empty-if": { commentsCount: true } } },
       experimental: { budgetNotifications: false },
     });
     const mapped = mapServerSettings(config);
@@ -92,6 +95,8 @@ describe("settings mapping", () => {
       "formatter.quoteStyle": { defaultValue: "autoPreferDouble", workspaceValue: "forceDouble" },
       "formatter.sortRequires": { defaultValue: false, workspaceValue: true },
       "formatter.lineEndings": { defaultValue: "preserve" },
+      "lint.preset": { defaultValue: "recommended", workspaceValue: "strict" },
+      "lint.options": { defaultValue: {}, workspaceValue: { "unused-local": { ignorePattern: "^unused" } } },
       "experimental.budgetNotifications": { defaultValue: true, workspaceValue: false },
       "binaryPath": { defaultValue: "", workspaceValue: "/opt/picolsp" },
       "files.attachToLua": { defaultValue: true, workspaceValue: false },
@@ -109,6 +114,7 @@ describe("settings mapping", () => {
       budget: { warningThreshold: 80, warnings: true },
       diagnostics: { severities: { deprecated: "warning" } },
       formatter: { columnWidth: 120, quoteStyle: "forceDouble", sortRequires: true },
+      lint: { preset: "strict", options: { "unused-local": { ignorePattern: "^unused" } } },
       experimental: { budgetNotifications: false },
     });
     expect(overrides).not.toHaveProperty("binaryPath");
@@ -125,12 +131,13 @@ describe("settings mapping", () => {
       columnWidth: 80,
       lineEndings: "preserve",
       quoteStyle: "autoPreferDouble",
-      callParentheses: "always",
+      callParentheses: "none",
       spaceAfterFunctionNames: "never",
       blockNewlineGaps: "never",
       collapseSimpleStatement: "never",
       sortRequires: false,
     });
+    expect(defaults.server.lint).toEqual({ preset: "recommended", options: {} });
     expect(defaults.server.experimental.budgetNotifications).toBe(true);
     const bad = normalizeConfig({
       binaryPath: 42,
@@ -140,6 +147,7 @@ describe("settings mapping", () => {
       budget: { warningThreshold: 0, warnings: "no", codeLens: 1 },
       diagnostics: { severities: [] },
       inlayHints: { types: null, parameterNames: "no" },
+      lint: { preset: "bogus", options: "bad" },
       formatter: {
         columnWidth: 1001,
         lineEndings: "crlf",
@@ -167,6 +175,7 @@ describe("settings mapping", () => {
     expect(bad.server.diagnostics.severities).toEqual({});
     expect(bad.server.inlayHints).toEqual({ types: true, parameterNames: true });
     expect(bad.server.formatter).toEqual(defaultConfig().server.formatter);
+    expect(bad.server.lint).toEqual({ preset: "recommended", options: {} });
     expect(bad.server.experimental.budgetNotifications).toBe(true);
     expect(normalizeConfig({ budget: { warningThreshold: 101 } }).server.budget.warningThreshold).toBe(90);
     expect(normalizeConfig({ budget: { warningThreshold: 1 } }).server.budget.warningThreshold).toBe(1);

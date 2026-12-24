@@ -9,6 +9,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/cart"
 	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/counting"
+	"github.com/asimmons91/picolsp/internal/lint"
 	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
 	"github.com/asimmons91/picolsp/internal/types"
@@ -32,14 +33,19 @@ type RelatedInformation struct {
 
 // Diagnostic is an analysis diagnostic in origin coordinates.
 type Diagnostic struct {
-	Code     string
-	Severity source.Severity
-	Message  string
-	URI      string
-	Span     source.Span
-	FlatSpan source.Span
-	HasFlat  bool
-	Related  []RelatedInformation
+	Code          string
+	Severity      source.Severity
+	Message       string
+	URI           string
+	Span          source.Span
+	FlatSpan      source.Span
+	HasFlat       bool
+	Related       []RelatedInformation
+	Fix           *lint.Fix
+	TokenDelta    int
+	HasTokenDelta bool
+	AutoFixable   bool
+	Tags          []string
 }
 
 // BreakdownEntry is one contributor's token/character attribution.
@@ -80,6 +86,8 @@ type Unit struct {
 	Symbols       *SymbolIndex
 	TypeInfo      *types.Result
 	TypeEnv       *types.Env
+	LintContext   *lint.Context
+	LintFixAll    map[string]*lint.Fix
 }
 
 // Options carries optional ambient context (meta files) for analysis.

@@ -80,7 +80,7 @@ func TestTypeFixtures(t *testing.T) {
 		}
 		unit := Analyze(assembly.Root{
 			Kind: assembly.RootStandalone, URI: source.FileURI(mainPath), Path: mainPath, Data: data,
-		}, assembly.OSResolver{}, config.Default())
+		}, assembly.OSResolver{}, testConfigNoLint())
 		var want []typeGoldenDiagnostic
 		goldenRaw, err := os.ReadFile(filepath.Join(dir, "diagnostics.golden.json"))
 		if err != nil {
@@ -170,7 +170,7 @@ p.
 	uri := source.FileURI(mainPath)
 	unit := AnalyzeWithOptions(assembly.Root{
 		Kind: assembly.RootStandalone, URI: uri, Path: mainPath, Data: []byte(code),
-	}, assembly.OSResolver{}, config.Default(), Options{MetaEnv: env})
+	}, assembly.OSResolver{}, testConfigNoLint(), Options{MetaEnv: env})
 
 	// Meta-defined completion in value position.
 	prefixOff := strings.Index(code, "local text = desc") + len("local text = desc")
@@ -256,7 +256,7 @@ func TestCatalogExamplesTypeCheck(t *testing.T) {
 			uri := source.FileURI(path)
 			u := Analyze(assembly.Root{
 				Kind: assembly.RootStandalone, URI: uri, Path: path, Data: []byte(ex),
-			}, assembly.OSResolver{}, config.Default())
+			}, assembly.OSResolver{}, testConfigNoLint())
 			for _, d := range u.Diagnostics {
 				t.Errorf("%s example %d (%q): unexpected %s: %s", e.Name, i, ex, d.Code, d.Message)
 			}

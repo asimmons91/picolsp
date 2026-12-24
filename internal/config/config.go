@@ -25,8 +25,23 @@ type Config struct {
 	Diagnostics  DiagnosticsConfig
 	InlayHints   InlayHintsConfig
 	Formatter    FormatterConfig
+	Lint         LintConfig
 	MetaFiles    []string
 	Experimental ExperimentalConfig
+}
+
+// LintConfig holds Phase 10 linter preset and per-rule options.
+type LintConfig struct {
+	Preset                           string
+	EmptyIfCommentsCount             bool
+	EmptyLoopCommentsCount           bool
+	ShadowedLocalIgnorePattern       string
+	UnusedLocalIgnorePattern         string
+	UnusedParameterIgnorePattern     string
+	UnusedParameterAllowUnusedSelf   bool
+	UnscopedGlobalWriteIgnorePattern string
+	CyclomaticMaximumComplexity      int
+	MultipleStatementsOneLineIf      string
 }
 
 // FormatterConfig holds Phase 9 formatter style options.
@@ -78,9 +93,17 @@ func Default() Config {
 		InlayHints:  InlayHintsConfig{Types: true, ParameterNames: true},
 		Formatter: FormatterConfig{
 			ColumnWidth: 80, LineEndings: "preserve",
-			QuoteStyle: "autoPreferDouble", CallParentheses: "always",
+			QuoteStyle: "autoPreferDouble", CallParentheses: "none",
 			SpaceAfterFunctionNames: "never", BlockNewlineGaps: "never",
 			CollapseSimpleStatement: "never", SortRequires: false,
+		},
+		Lint: LintConfig{
+			Preset:               "recommended",
+			EmptyIfCommentsCount: false, EmptyLoopCommentsCount: false,
+			ShadowedLocalIgnorePattern: "^_", UnusedLocalIgnorePattern: "^_",
+			UnusedParameterIgnorePattern: "^_", UnusedParameterAllowUnusedSelf: true,
+			UnscopedGlobalWriteIgnorePattern: "^_", CyclomaticMaximumComplexity: 40,
+			MultipleStatementsOneLineIf: "breakReturnOnly",
 		},
 		MetaFiles:    []string{},
 		Experimental: ExperimentalConfig{BudgetNotifications: true},
@@ -95,9 +118,23 @@ type Layer struct {
 	Diagnostics  *DiagnosticsLayer
 	InlayHints   *InlayHintsLayer
 	Formatter    *FormatterLayer
+	Lint         *LintLayer
 	MetaFiles    *[]string
 	Experimental *ExperimentalLayer
 	Warnings     []string
+}
+
+type LintLayer struct {
+	Preset                           *string
+	EmptyIfCommentsCount             *bool
+	EmptyLoopCommentsCount           *bool
+	ShadowedLocalIgnorePattern       *string
+	UnusedLocalIgnorePattern         *string
+	UnusedParameterIgnorePattern     *string
+	UnusedParameterAllowUnusedSelf   *bool
+	UnscopedGlobalWriteIgnorePattern *string
+	CyclomaticMaximumComplexity      *int
+	MultipleStatementsOneLineIf      *string
 }
 
 type FormatterLayer struct {
@@ -158,6 +195,42 @@ var knownDiagnosticCodes = map[string]bool{
 	"deprecated":                true,
 	"type-declaration-conflict": true,
 	"malformed-annotation":      true,
+	// Phase 10 lint codes.
+	"almost-swapped":            true,
+	"duplicate-keys":            true,
+	"constant-table-comparison": true,
+	"if-same-then-else":         true,
+	"ifs-same-cond":             true,
+	"type-check-inside-call":    true,
+	"suspicious-reverse-loop":   true,
+	"unbalanced-assignments":    true,
+	"unreachable-code":          true,
+	"same-scope-redeclaration":  true,
+	"and-or-fallback":           true,
+	"empty-if":                  true,
+	"empty-loop":                true,
+	"conflicting-callbacks":     true,
+	"non-global-callback":       true,
+	"must-use-call":             true,
+	"unused-local":              true,
+	"unused-parameter":          true,
+	"shadowed-local":            true,
+	"compound-assignment":       true,
+	"list-append-idiom":         true,
+	"print-shorthand":           true,
+	"unfolded-sign-literal":     true,
+	"call-sugar-parens":         true,
+	"unscoped-global-write":     true,
+	"misspelled-global":         true,
+	"shadowed-builtin":          true,
+	"callback-typo":             true,
+	"self-comparison":           true,
+	"constant-condition":        true,
+	"cyclomatic-complexity":     true,
+	"parenthese-conditions":     true,
+	"multiple-statements":       true,
+	"mixed-table":               true,
+	"unnecessary-string-escape": true,
 }
 
 var severityValues = map[string]bool{
@@ -241,6 +314,12 @@ func parseObject(obj map[string]any, l *Layer) {
 				l.parseFormatter(m)
 			} else {
 				l.warn("unknown configuration key %q: must be an object", "formatter")
+			}
+		case "lint":
+			if m, ok := v.(map[string]any); ok {
+				l.parseLint(m)
+			} else {
+				l.warn("unknown configuration key %q: must be an object", "lint")
 			}
 		case "metaFiles":
 			arr, ok := stringArray(v)
@@ -537,6 +616,146 @@ func (l *Layer) parseFormatter(m map[string]any) {
 	}
 }
 
+func (l *Layer) parseLint(m map[string]any) {
+	ll := &LintLayer{}
+	parsed := false
+	for _, k := range sortedKeys(m) {
+		v := m[k]
+		switch k {
+		case "preset":
+			s, ok := v.(string)
+			if !ok || (s != "off" && s != "recommended" && s != "strict") {
+				l.warn("invalid configuration value for lint.preset: expected off, recommended, or strict")
+				continue
+			}
+			ll.Preset = &s
+			parsed = true
+		case "options":
+			om, ok := v.(map[string]any)
+			if !ok {
+				l.warn("invalid configuration value for lint.options: expected object")
+				continue
+			}
+			if l.parseIntOptions(om, ll) {
+				parsed = true
+			}
+		default:
+			l.warn("unknown configuration key %q", "lint."+k)
+		}
+	}
+	if parsed {
+		l.Lint = ll
+	}
+}
+
+func (l *Layer) parseIntOptions(om map[string]any, ll *LintLayer) bool {
+	parsed := false
+	for _, rule := range sortedKeys(om) {
+		v := om[rule]
+		obj, ok := v.(map[string]any)
+		if !ok {
+			l.warn("invalid configuration value for lint.options.%s: expected object", rule)
+			continue
+		}
+		switch rule {
+		case "empty-if", "empty-loop":
+			for _, k := range sortedKeys(obj) {
+				vv := obj[k]
+				if k != "commentsCount" {
+					l.warn("unknown configuration key %q", "lint.options."+rule+"."+k)
+					continue
+				}
+				b, ok := vv.(bool)
+				if !ok {
+					l.warn("invalid configuration value for lint.options.%s.commentsCount: expected boolean", rule)
+					continue
+				}
+				if rule == "empty-if" {
+					ll.EmptyIfCommentsCount = &b
+				} else {
+					ll.EmptyLoopCommentsCount = &b
+				}
+				parsed = true
+			}
+		case "shadowed-local", "unused-local", "unused-parameter", "unscoped-global-write":
+			for _, k := range sortedKeys(obj) {
+				vv := obj[k]
+				switch k {
+				case "ignorePattern":
+					pat, ok := vv.(string)
+					if !ok {
+						l.warn("invalid configuration value for lint.options.%s.ignorePattern: expected string", rule)
+						continue
+					}
+					if _, err := regexp.Compile(pat); err != nil {
+						l.warn("invalid configuration value for lint.options.%s.ignorePattern: %v", rule, err)
+						continue
+					}
+					switch rule {
+					case "shadowed-local":
+						ll.ShadowedLocalIgnorePattern = &pat
+					case "unused-local":
+						ll.UnusedLocalIgnorePattern = &pat
+					case "unused-parameter":
+						ll.UnusedParameterIgnorePattern = &pat
+					case "unscoped-global-write":
+						ll.UnscopedGlobalWriteIgnorePattern = &pat
+					}
+					parsed = true
+				case "allowUnusedSelf":
+					if rule != "unused-parameter" {
+						l.warn("unknown configuration key %q", "lint.options."+rule+"."+k)
+						continue
+					}
+					b, ok := vv.(bool)
+					if !ok {
+						l.warn("invalid configuration value for lint.options.%s.allowUnusedSelf: expected boolean", rule)
+						continue
+					}
+					ll.UnusedParameterAllowUnusedSelf = &b
+					parsed = true
+				default:
+					l.warn("unknown configuration key %q", "lint.options."+rule+"."+k)
+				}
+			}
+		case "cyclomatic-complexity":
+			for _, k := range sortedKeys(obj) {
+				vv := obj[k]
+				if k != "maximumComplexity" {
+					l.warn("unknown configuration key %q", "lint.options."+rule+"."+k)
+					continue
+				}
+				n, ok := integerValue(vv)
+				if !ok || n < 1 || n > 1000 {
+					l.warn("invalid configuration value for lint.options.%s.maximumComplexity: expected integer 1..1000", rule)
+					continue
+				}
+				iv := int(n)
+				ll.CyclomaticMaximumComplexity = &iv
+				parsed = true
+			}
+		case "multiple-statements":
+			for _, k := range sortedKeys(obj) {
+				vv := obj[k]
+				if k != "oneLineIf" {
+					l.warn("unknown configuration key %q", "lint.options."+rule+"."+k)
+					continue
+				}
+				s, ok := vv.(string)
+				if !ok || (s != "breakReturnOnly" && s != "allow" && s != "deny") {
+					l.warn("invalid configuration value for lint.options.%s.oneLineIf", rule)
+					continue
+				}
+				ll.MultipleStatementsOneLineIf = &s
+				parsed = true
+			}
+		default:
+			l.warn("unknown configuration key %q", "lint.options."+rule)
+		}
+	}
+	return parsed
+}
+
 func integerValue(v any) (int64, bool) {
 	n, ok := v.(json.Number)
 	if !ok {
@@ -641,6 +860,38 @@ func Merge(base Config, layer Layer) Config {
 		}
 		if layer.Formatter.SortRequires != nil {
 			out.Formatter.SortRequires = *layer.Formatter.SortRequires
+		}
+	}
+	if layer.Lint != nil {
+		if layer.Lint.Preset != nil {
+			out.Lint.Preset = *layer.Lint.Preset
+		}
+		if layer.Lint.EmptyIfCommentsCount != nil {
+			out.Lint.EmptyIfCommentsCount = *layer.Lint.EmptyIfCommentsCount
+		}
+		if layer.Lint.EmptyLoopCommentsCount != nil {
+			out.Lint.EmptyLoopCommentsCount = *layer.Lint.EmptyLoopCommentsCount
+		}
+		if layer.Lint.ShadowedLocalIgnorePattern != nil {
+			out.Lint.ShadowedLocalIgnorePattern = *layer.Lint.ShadowedLocalIgnorePattern
+		}
+		if layer.Lint.UnusedLocalIgnorePattern != nil {
+			out.Lint.UnusedLocalIgnorePattern = *layer.Lint.UnusedLocalIgnorePattern
+		}
+		if layer.Lint.UnusedParameterIgnorePattern != nil {
+			out.Lint.UnusedParameterIgnorePattern = *layer.Lint.UnusedParameterIgnorePattern
+		}
+		if layer.Lint.UnusedParameterAllowUnusedSelf != nil {
+			out.Lint.UnusedParameterAllowUnusedSelf = *layer.Lint.UnusedParameterAllowUnusedSelf
+		}
+		if layer.Lint.UnscopedGlobalWriteIgnorePattern != nil {
+			out.Lint.UnscopedGlobalWriteIgnorePattern = *layer.Lint.UnscopedGlobalWriteIgnorePattern
+		}
+		if layer.Lint.CyclomaticMaximumComplexity != nil {
+			out.Lint.CyclomaticMaximumComplexity = *layer.Lint.CyclomaticMaximumComplexity
+		}
+		if layer.Lint.MultipleStatementsOneLineIf != nil {
+			out.Lint.MultipleStatementsOneLineIf = *layer.Lint.MultipleStatementsOneLineIf
 		}
 	}
 	if layer.Experimental != nil && layer.Experimental.BudgetNotifications != nil {

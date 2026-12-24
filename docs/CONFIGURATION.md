@@ -71,11 +71,14 @@ entry for editor completion; the server validates and ignores it:
     "types": true,
     "parameterNames": false
   },
+  "lint": {
+    "preset": "recommended"
+  },
   "formatter": {
     "columnWidth": 80,
     "lineEndings": "preserve",
     "quoteStyle": "autoPreferDouble",
-    "callParentheses": "always",
+    "callParentheses": "none",
     "spaceAfterFunctionNames": "never",
     "blockNewlineGaps": "never",
     "collapseSimpleStatement": "never",
@@ -100,17 +103,19 @@ A runnable project using `metaFiles` is in
 | `budget.warningThreshold` | integer 1–100 | `90` | Percentage of token/character limit that triggers advisory threshold warnings |
 | `budget.warnings` | boolean | `true` | Enables advisory threshold warnings; over-limit diagnostics remain enabled |
 | `budget.codeLens` | boolean | `true` | Shows budget summary code lenses on carts/standalone units/included-file contexts |
-| `diagnostics.severities` | map code → severity | `{}` | Overrides default severity for budget and type/annotation codes |
+| `diagnostics.severities` | map code → severity | `{}` | Overrides default severity for budget, type/annotation, and lint codes |
 | `inlayHints.types` | boolean | `true` | Shows inferred type inlay hints for unannotated declarations |
 | `inlayHints.parameterNames` | boolean | `true` | Shows parameter-name inlay hints at resolved call arguments |
 | `formatter.columnWidth` | integer 0–1000 | `80` | Approximate display-column width for wrapping; `0` disables width-driven wrapping |
 | `formatter.lineEndings` | `preserve`/`unix`/`windows` | `preserve` | Line-ending output for code regions |
 | `formatter.quoteStyle` | `autoPreferDouble`/`autoPreferSingle`/`forceDouble`/`forceSingle` | `autoPreferDouble` | Short-string quote normalization |
-| `formatter.callParentheses` | `always`/`noSingleString`/`noSingleTable`/`none`/`input` | `always` | Parentheses normalization for single string/table call sugar |
+| `formatter.callParentheses` | `always`/`noSingleString`/`noSingleTable`/`none`/`input` | `none` | Parentheses normalization for single string/table call sugar (default token-minimizing) |
 | `formatter.spaceAfterFunctionNames` | `never`/`definitions`/`calls`/`always` | `never` | Space before function/call parentheses |
 | `formatter.blockNewlineGaps` | `never`/`preserve` | `never` | Blank-line gaps at block edges |
 | `formatter.collapseSimpleStatement` | `never`/`input`/`functionOnly`/`conditionalOnly`/`always` | `never` | Collapse eligible simple standard blocks to one line |
 | `formatter.sortRequires` | boolean | `false` | Sort consecutive top-level `local NAME = require(...)` blocks |
+| `lint.preset` | `off`/`recommended`/`strict` | `recommended` | Lint rule preset; `off` disables lint, `strict` adds stricter checks |
+| `lint.options.*` | per-rule object | see below | Per-rule lint options (`empty-if`, `empty-loop`, `shadowed-local`, `unused-local`, `unused-parameter`, `unscoped-global-write`, `cyclomatic-complexity`, `multiple-statements`) |
 | `experimental.budgetNotifications` | boolean | `true` | Enables the optional custom budget protocol used by bundled plugin status bars/breakdown snapshots |
 
 ### `files.standaloneLuaGlobs`
@@ -207,11 +212,12 @@ codes or values warn and are ignored. Budget/type/annotation codes:
 | `deprecated` | off | Reference to a `@deprecated` symbol |
 | `type-declaration-conflict` | warning | Conflicting declarations/fields |
 | `malformed-annotation` | warning | Malformed recognized LuaCATS annotation |
+| lint codes | preset (`warning`/`hint`) | See [linting.md](specs/linting.md) for the 35 lint codes; `strict` adds `deprecated` warning default |
 
 Syntax, cart structural, include, and unsupported-format diagnostic severities
 are fixed defaults (`syntax-error`/include errors are errors; cart structural
-warnings are warnings; `unsupported-cart-format` is a warning). Suppress type
-and annotation diagnostics locally with `---@diagnostic` directives, for
+warnings are warnings; `unsupported-cart-format` is a warning). Suppress type,
+annotation, and lint diagnostics locally with `---@diagnostic` directives, for
 example:
 
 ```lua
@@ -219,7 +225,7 @@ example:
 custom_global = 1
 ```
 
-Directives only affect type/annotation diagnostics, not syntax, budget,
+Directives only affect type/annotation/lint diagnostics, not syntax, budget,
 cart, or include diagnostics.
 
 ### `inlayHints.*`
@@ -235,6 +241,29 @@ Both options default to `true`:
 Inlay hints are display-only; disabling them does not affect diagnostics,
 formatting, or budget code lenses.
 
+### `lint.*`
+
+The linter is enabled by default with the `recommended` preset. `off`
+disables all lint rules; `strict` adds stricter scope/style/complexity rules
+and enables the existing `deprecated` type diagnostic at warning severity
+unless overridden. Per-rule options:
+
+- `lint.options.empty-if.commentsCount` / `empty-loop.commentsCount` (default
+  `false`): when `true`, comments make an otherwise empty block non-empty.
+- `lint.options.shadowed-local.ignorePattern`,
+  `unused-local.ignorePattern`, `unused-parameter.ignorePattern`, and
+  `unscoped-global-write.ignorePattern` (RE2 regexps; default `^_`).
+- `lint.options.unused-parameter.allowUnusedSelf` (default `true`).
+- `lint.options.cyclomatic-complexity.maximumComplexity` (default `40`).
+- `lint.options.multiple-statements.oneLineIf`
+  (`breakReturnOnly`/`allow`/`deny`; default `breakReturnOnly`).
+
+Explicit `diagnostics.severities` entries override preset defaults (`off`
+disables a rule; a non-`off` severity enables a rule outside the preset).
+Lint quick fixes appear in editors; `source.fixAll.picolsp` applies safe
+auto-fixes. See `docs/specs/linting.md` (or [linting.md](specs/linting.md))
+for the full rule catalog and token-saving/formatter interaction.
+
 ### `formatter.*`
 
 Formatting style options merge per leaf key across workspace config and LSP
@@ -243,11 +272,13 @@ settings. Indentation is not configured here: LSP `FormattingOptions`
 request. `columnWidth: 0` means no width-driven wrapping. `lineEndings:
 preserve` keeps original per-line endings; `unix`/`windows` normalize code
 regions while keeping `.p8` non-code bytes untouched. `callParentheses`
-default `always` can increase token count when it parenthesizes string/table
-call sugar; use `input` to preserve authored parentheses. Unknown keys or
-invalid values warn and fall back per key. See
-[`docs/specs/PHASE_9.md`](specs/PHASE_9.md) for full normative rules and the
-deferred token-count follow-up notes.
+default `none` omits parentheses for single string/table call sugar to save
+tokens; use `input` to preserve authored parentheses or `always` to
+parenthesize (subject to existing lint conflict gating). Unary `-`/`~` plus
+an immediately following numeric literal remains adjacent so PICO-8 sign
+folding is never lost. Unknown keys or invalid values warn and fall back per
+key. See [`docs/specs/PHASE_9.md`](specs/PHASE_9.md) and
+[`docs/specs/linting.md`](specs/linting.md).
 
 ### `experimental.budgetNotifications`
 
@@ -269,7 +300,8 @@ Editor settings override file keys and do not modify `.picolsp.json`.
 - **VS Code:** settings such as `picolsp.budget.warningThreshold`,
   `picolsp.files.standaloneLuaGlobs`, `picolsp.workspace.exclude`,
   `picolsp.metaFiles`, `picolsp.diagnostics.severities`,
-  `picolsp.inlayHints.*`, and `picolsp.experimental.budgetNotifications`.
+  `picolsp.inlayHints.*`, `picolsp.formatter.*`, `picolsp.lint.*`, and
+  `picolsp.experimental.budgetNotifications`.
   Extension-only settings: `picolsp.binaryPath`, `picolsp.files.attachToLua`,
   `picolsp.trace.server`. The extension sends only explicitly configured
   server keys to the server, preserving `.picolsp.json` for unset keys. See
@@ -277,7 +309,7 @@ Editor settings override file keys and do not modify `.picolsp.json`.
 - **Neovim:** pass the same server keys under `settings = { ... }` in
   `require('picolsp').setup({...})`; plugin options include `cmd`,
   `auto_download`, `server_version`, `lua_attachment`, `server_log_level`,
-  `log_file`, and `statusline`. With the default `lua_attachment = 'auto'`,
+  `log_file`, `fix_on_save`, and `statusline`. With the default `lua_attachment = 'auto'`,
   `.lua` files inside a `.p8` workspace are detected as `pico8-lua` while
   non-PICO-8 `.lua` files stay `lua` for `lua_ls`; see the
   [Neovim README](../editors/neovim/README.md) (including the

@@ -10,6 +10,17 @@ for `1.0.0`.
 
 ### Server
 
+- Added the Phase 10 PICO-8-aware linter (`lint.preset` default
+  `recommended`; `off`/`strict` presets) with selene-inspired correctness
+  rules, PICO-8 callback/catalog rules, `mustUse` catalog metadata, strict
+  scope/style/complexity rules, and token-saving rules with exact computed
+  token deltas and verified quick fixes. Added `source.fixAll.picolsp`
+  document auto-fix, lint suppression via `---@diagnostic`, `lint.*`
+  config/schema, and `picolsp check` lint diagnostics.
+- Resolved Phase 9 token conflicts: default `formatter.callParentheses` is
+  now `none`, unary `-`/`~` + numeric literal is an atomic formatter
+  invariant that preserves sign folding, and `call-sugar-parens` is gated
+  against explicit formatter modes.
 - Added the Phase 9 opinionated formatter core: Doc IR width-aware printer,
   PICO-8-aware layout/comment handling, `formatter.*` configuration and
   schema, quote/call-parenthesis/function-spacing/collapse/require-sort
@@ -19,6 +30,11 @@ for `1.0.0`.
 
 ### Neovim
 
+- Added default-on `fix_on_save` (`fix_on_save = true`) alongside
+  `format_on_save`: the abortable save hook requests `source.fixAll.picolsp`,
+  synchronizes applied edits, then formats, then writes; failures abort the
+  write and notify. Added `settings.lint`/quick-fix documentation and
+  integration/unit tests.
 - Added default-on `format_on_save` (`format_on_save = true`) using the
   server's document formatting provider; failed formatting aborts the write
   and shows an error notification. Added `settings.formatter` documentation
@@ -26,6 +42,11 @@ for `1.0.0`.
 
 ### VS Code
 
+- Added `picolsp.lint.preset`/`picolsp.lint.options` settings, documented
+  built-in quick-fix UI and `editor.codeActionsOnSave`
+  (`source.fixAll.picolsp`) save-time auto-fix usage, and added quick-fix,
+  suppression, source-fix, and settings mapping tests. Updated
+  `formatter.callParentheses` default to `none`.
 - Added `picolsp.formatter.*` settings with validation and server pass-through
   (explicit settings preserve `.picolsp.json` precedence), documented
   built-in `editor.formatOnSave`/Format Document/Selection support, and added

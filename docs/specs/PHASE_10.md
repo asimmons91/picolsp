@@ -1,7 +1,6 @@
 # Phase 10 — PICO-8-Aware Linter, Quick Fixes, and Editor Integration
 
-**Status:** Provisional (decisions resolved; normative spec complete,
-implementation not started)
+**Status:** Stable (Phase 10 implemented)
 **Phase:** 10
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -717,6 +716,9 @@ formatting, not by mixing semantic lint rewrites into
   and PICO-8 additions, quick fixes, CLI/editor integration, and token-saving
   conflict resolution with Phase 9 (default call parentheses `none`, unary
   sign/literal atomic invariant, conflict gating).
+- 2026-12-24: Implemented Phase 10: all rules/quick fixes, config/schema,
+  CLI/LSP integration, formatter conflict resolution, editor save pipeline,
+  tests, and docs (`docs/specs/linting.md`).
 - 2026-12-24: Set default preset to `recommended`; added standard
   `source.fixAll.picolsp` document auto-fix and save-pipeline integration
   (Neovim default-on `fix_on_save` with `format_on_save`; VS Code built-in

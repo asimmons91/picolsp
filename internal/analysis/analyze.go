@@ -15,6 +15,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/counting"
+	"github.com/asimmons91/picolsp/internal/lint"
 	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
 	"github.com/asimmons91/picolsp/internal/types"
@@ -151,6 +152,7 @@ func AnalyzeWithOptions(root assembly.Root, resolver assembly.Resolver, cfg conf
 		u.TypeEnv = res.Env
 		u.addTypeDiagnostics(res)
 		u.Symbols = buildSymbolIndex(u)
+		u.runLint()
 	}
 	// Sort diagnostics deterministically by URI, span, code, message.
 	sort.SliceStable(u.Diagnostics, func(i, j int) bool {
@@ -304,6 +306,9 @@ func TypeSeverity(cfg config.Config, code string) (source.Severity, bool) {
 	if code == "syntax-error" {
 		return source.SeverityError, true
 	}
+	if code == "deprecated" && cfg.Lint.Preset == "strict" {
+		def = "warning"
+	}
 	if def == "" {
 		return "", false
 	}
@@ -368,10 +373,14 @@ func (u *Unit) addTypeDiagnostics(res *types.Result) {
 			continue
 		}
 		if d.URI != "" {
-			u.Diagnostics = append(u.Diagnostics, Diagnostic{
+			diag := Diagnostic{
 				Code: d.Code, Severity: sev, Message: d.Message, URI: d.URI, Span: d.Span,
 				Related: mapRelated(d.Related),
-			})
+			}
+			if d.Code == "deprecated" {
+				diag.Tags = []string{"deprecated"}
+			}
+			u.Diagnostics = append(u.Diagnostics, diag)
 			continue
 		}
 		uri, span := u.RootURI, d.Span
@@ -382,10 +391,14 @@ func (u *Unit) addTypeDiagnostics(res *types.Result) {
 				continue
 			}
 		}
-		u.Diagnostics = append(u.Diagnostics, Diagnostic{
+		diag := Diagnostic{
 			Code: d.Code, Severity: sev, Message: d.Message, URI: uri, Span: span,
 			FlatSpan: d.Span, HasFlat: true, Related: mapRelated(d.Related),
-		})
+		}
+		if d.Code == "deprecated" {
+			diag.Tags = []string{"deprecated"}
+		}
+		u.Diagnostics = append(u.Diagnostics, diag)
 	}
 	sort.SliceStable(u.Diagnostics, func(i, j int) bool {
 		a, b := u.Diagnostics[i], u.Diagnostics[j]
@@ -520,4 +533,92 @@ func CombinedHoverMarkdown(units []*Unit, fileURI string) string {
 		}
 	}
 	return strings.Join(parts, "\n---\n\n")
+}
+
+func (u *Unit) runLint() {
+	if u == nil || u.Tree == nil {
+		return
+	}
+	flat := []byte(nil)
+	if u.Assembled != nil {
+		flat = u.Assembled.Text
+	}
+	if flat == nil {
+		flat = u.Tree.Source
+	}
+	ctx := &lint.Context{
+		Tree: u.Tree, Flat: flat, Assembled: u.Assembled,
+		Origins: u.OriginSources, Config: u.Config,
+		Catalog: catalog.Default(), Types: u.TypeInfo, Facts: buildLintFacts(u),
+	}
+	res := lint.Analyze(ctx)
+	u.LintContext = ctx
+	u.LintFixAll = res.FixAll
+	for _, d := range res.Diagnostics {
+		ad := Diagnostic{
+			Code: d.Code, Severity: d.Severity, Message: d.Message,
+			URI: d.URI, Span: d.Span, FlatSpan: d.FlatSpan, HasFlat: d.HasFlat,
+			Fix: d.Fix, TokenDelta: d.TokenDelta, HasTokenDelta: d.HasDelta,
+			AutoFixable: d.AutoFixable, Tags: append([]string(nil), d.Tags...),
+		}
+		for _, rel := range d.Related {
+			ad.Related = append(ad.Related, RelatedInformation{URI: rel.URI, Span: rel.Span, Message: rel.Message})
+		}
+		u.Diagnostics = append(u.Diagnostics, ad)
+	}
+}
+
+func buildLintFacts(u *Unit) *lint.Facts {
+	f := &lint.Facts{Scopes: map[int]lint.ScopeFact{}}
+	if u == nil || u.Symbols == nil {
+		return f
+	}
+	for _, sc := range u.Symbols.Scopes {
+		if sc == nil {
+			continue
+		}
+		parent := 0
+		if sc.Parent != nil {
+			parent = sc.Parent.ID + 1
+		}
+		f.Scopes[sc.ID+1] = lint.ScopeFact{ID: sc.ID + 1, ParentID: parent, Span: sc.Span, Depth: sc.Depth}
+	}
+	for _, b := range u.Symbols.Bindings {
+		if b == nil {
+			continue
+		}
+		parent := 0
+		if b.Scope != nil && b.Scope.Parent != nil {
+			parent = b.Scope.Parent.ID + 1
+		}
+		scopeID := 0
+		if b.Scope != nil {
+			scopeID = b.Scope.ID + 1
+		}
+		f.Bindings = append(f.Bindings, lint.BindingFact{
+			ID: b.ID + 1, Name: b.Name, Kind: string(b.Kind),
+			NameSpan: b.NameSpan, FullSpan: b.FullSpan,
+			ScopeID: scopeID, ParentScopeID: parent,
+			IsLocal: b.IsLocal, IsGlobal: b.IsGlobal,
+			IsFunction: b.IsFunction, IsMethod: b.IsMethod,
+			IsParameter: b.Kind == BindParameter, IsLoopVariable: b.Kind == BindLoopVariable,
+			Vararg: b.Vararg, Params: append([]string(nil), b.Params...),
+			Builtin: b.Builtin != nil,
+		})
+	}
+	for _, r := range u.Symbols.Refs {
+		bid := 0
+		if r.Binding != nil {
+			bid = r.Binding.ID + 1
+		}
+		builtin := ""
+		if r.Builtin != nil {
+			builtin = r.Builtin.Name
+		}
+		f.Refs = append(f.Refs, lint.RefFact{
+			BindingID: bid, Name: r.Name, Span: r.FlatSpan,
+			Write: r.Write, Builtin: builtin, InDoc: r.InDoc,
+		})
+	}
+	return f
 }

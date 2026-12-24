@@ -38,7 +38,8 @@
     },
     "abs": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ABS"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ABS",
+      "mustUse": true
     },
     "add": {
       "category": "tables",
@@ -46,7 +47,8 @@
     },
     "all": {
       "category": "tables",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ALL"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ALL",
+      "mustUse": true
     },
     "assert": {
       "category": "system",
@@ -55,35 +57,42 @@
     },
     "atan2": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ATAN2"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ATAN2",
+      "mustUse": true
     },
     "band": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "bnot": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "bor": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "btn": {
       "category": "input",
       "examples": [
         "if btn(0) then x -= 1 end"
       ],
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#BTN"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#BTN",
+      "mustUse": true
     },
     "btnp": {
       "category": "input",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#BTNP",
+      "mustUse": true,
       "notes": "Probe API-003 observed btnp() with no arguments returns a numeric button-state bitfield; btnp(b) returns a boolean."
     },
     "bxor": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "camera": {
       "category": "graphics",
@@ -95,11 +104,13 @@
     },
     "ceil": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#CEIL"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#CEIL",
+      "mustUse": true
     },
     "chr": {
       "category": "strings",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#CHR"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#CHR",
+      "mustUse": true
     },
     "circ": {
       "category": "graphics",
@@ -135,7 +146,8 @@
     },
     "cos": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#COS"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#COS",
+      "mustUse": true
     },
     "costatus": {
       "category": "lua",
@@ -143,7 +155,8 @@
     },
     "count": {
       "category": "tables",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#COUNT"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#COUNT",
+      "mustUse": true
     },
     "cstore": {
       "category": "memory",
@@ -176,7 +189,8 @@
     },
     "fget": {
       "category": "graphics",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#FGET"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#FGET",
+      "mustUse": true
     },
     "fillp": {
       "category": "graphics",
@@ -188,7 +202,8 @@
     },
     "flr": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#FLR"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#FLR",
+      "mustUse": true
     },
     "folder": {
       "category": "system",
@@ -227,7 +242,8 @@
     },
     "lshr": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "map": {
       "category": "map",
@@ -235,7 +251,8 @@
     },
     "max": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#MAX"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#MAX",
+      "mustUse": true
     },
     "memcpy": {
       "category": "memory",
@@ -251,15 +268,18 @@
     },
     "mget": {
       "category": "map",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#MGET"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#MGET",
+      "mustUse": true
     },
     "mid": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#MID"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#MID",
+      "mustUse": true
     },
     "min": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#MIN"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#MIN",
+      "mustUse": true
     },
     "mset": {
       "category": "map",
@@ -272,6 +292,7 @@
     "ord": {
       "category": "strings",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#ORD",
+      "mustUse": true,
       "notes": "Probe API-003 observed ord(1) == 49 because non-string values are coerced via tostr in 0.2.7; probe API-004 observed nil results for out-of-range indices (and multiple nil results when NUM_RESULTS exceeds remaining characters).",
       "variadicReturns": true
     },
@@ -285,7 +306,8 @@
     },
     "pairs": {
       "category": "tables",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PAIRS"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PAIRS",
+      "mustUse": true
     },
     "pal": {
       "category": "graphics",
@@ -301,19 +323,23 @@
     "peek": {
       "category": "memory",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PEEK",
+      "mustUse": true,
       "variadicReturns": true
     },
     "peek2": {
       "category": "memory",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PEEK2"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PEEK2",
+      "mustUse": true
     },
     "peek4": {
       "category": "memory",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PEEK4"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PEEK4",
+      "mustUse": true
     },
     "pget": {
       "category": "graphics",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PGET"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#PGET",
+      "mustUse": true
     },
     "pico8.button": {
       "category": "types",
@@ -410,11 +436,13 @@
     },
     "rotl": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "rotr": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "rrect": {
       "category": "graphics",
@@ -438,6 +466,7 @@
         "local count = select(\"#\", 1, 2, 3)"
       ],
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Function_Arguments",
+      "mustUse": true,
       "variadicReturns": true
     },
     "serial": {
@@ -457,19 +486,23 @@
     },
     "sget": {
       "category": "graphics",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SGET"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SGET",
+      "mustUse": true
     },
     "shl": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "shr": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Bitwise_Operations",
+      "mustUse": true
     },
     "sin": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SIN"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SIN",
+      "mustUse": true
     },
     "split": {
       "category": "strings",
@@ -487,7 +520,8 @@
     },
     "sqrt": {
       "category": "math",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SQRT"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SQRT",
+      "mustUse": true
     },
     "srand": {
       "category": "math",
@@ -507,6 +541,7 @@
         "local cpu = stat(1)"
       ],
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#STAT",
+      "mustUse": true,
       "notes": "Documented codes: 0 memory usage, 1 CPU fraction, 4 clipboard text, 6 parameter string, 7 framerate, 16..26 legacy audio mixer state, 30 keyboard availability, 31 keyboard character, 32/33 mouse position, 34 mouse buttons, 36 mouse wheel, 38/39 relative mouse motion, 46..49 playing sfx per channel, 50..53 note per channel, 54 current pattern, 55 patterns played, 56 ticks in pattern, 57 music playing, 80..85 UTC time, 90..95 local time, 100 breadcrumb label, 110 frame-by-frame mode, 120/121 dropped file/image available."
     },
     "stop": {
@@ -521,6 +556,7 @@
     "sub": {
       "category": "strings",
       "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#SUB",
+      "mustUse": true,
       "notes": "Probe API-003 observed that in PICO-8 0.2.7 a non-numeric POS1 returns the remainder from POS0 (e.g. sub(\"abc\", 2, true) == \"bc\" and sub(\"abc\", 2, \"x\") == \"bc\"), despite the manual describing a single-character result."
     },
     "t": {
@@ -537,15 +573,18 @@
     },
     "tonum": {
       "category": "strings",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#TONUM"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#TONUM",
+      "mustUse": true
     },
     "tostr": {
       "category": "strings",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#TOSTR"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#TOSTR",
+      "mustUse": true
     },
     "type": {
       "category": "strings",
-      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#TYPE"
+      "manualURL": "https://www.lexaloffle.com/dl/docs/pico-8_manual.html#TYPE",
+      "mustUse": true
     },
     "yield": {
       "category": "lua",

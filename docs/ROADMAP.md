@@ -1437,9 +1437,9 @@ sustainable as a hobby project across Pico-8 and editor changes.
 ## Phase 9 — Opinionated formatter (StyLua parity for PICO-8 Lua)
 
 **Status:** Implemented (Phase 9 formatter core and editor formatting; see
-[PHASE_9.md](specs/PHASE_9.md)). Phase 10 proposes changing two formatter
-token defaults/invariants once implemented; current defaults remain the Phase
-9 baseline until then.
+[PHASE_9.md](specs/PHASE_9.md)). Phase 10 is implemented and updates two
+formatter token defaults/invariants (call parentheses `none`, unary
+sign/literal adjacency).
 
 **Goal:** Upgrade the Phase 6 whitespace/indentation-only formatter to an
 opinionated, deterministic, width-aware pretty-printer with feature parity
@@ -1509,18 +1509,18 @@ invariants.
 
 ### Remaining open items
 None; all draft questions are resolved in [PHASE_9.md](specs/PHASE_9.md).
-Phase 9 is implemented. Deferred token-count edge-case follow-ups (unary
-sign-folding guard and call-parenthesis token increases) are noted in
-[PHASE_9.md](specs/PHASE_9.md) §12 and [BACKLOG.md](BACKLOG.md); Phase 10
-(proposed) resolves them, while current Phase 9 defaults remain unchanged
-until Phase 10 is implemented.
+Phase 9 is implemented. Phase 10 resolves the deferred token-count edge-case
+follow-ups (unary sign-folding guard and call-parenthesis token increases):
+`formatter.callParentheses` defaults to `none` and unary sign/number-literal
+adjacency is an atomic invariant.
 
 ---
 
 ## Phase 10 — PICO-8-aware linter, quick fixes, and editor integration
 
-**Status:** Proposed (spec complete and ready for implementation; see
-[PHASE_10.md](specs/PHASE_10.md)).
+**Status:** Implemented (Phase 10 linter, quick fixes, auto-fix on save,
+formatter conflict resolution, config/CLI/editor integration, tests, and docs;
+see [PHASE_10.md](specs/PHASE_10.md) and [linting.md](specs/linting.md)).
 
 **Goal:** Add a PICO-8-aware linter (default preset `recommended`) with
 selene-inspired generic Lua rules, PICO-8 callback/catalog/type-aware rules,
@@ -1620,10 +1620,10 @@ saving where possible.
   `---@diagnostic`; no editor-side lint rules or new keymaps.
 
 ### Remaining open items
-None; all decisions are resolved in [PHASE_10.md](specs/PHASE_10.md).
-Implementation has not started. Probe-gated rules (fixed-point literals,
+None; all decisions are resolved and implemented in
+[PHASE_10.md](specs/PHASE_10.md). Probe-gated rules (fixed-point literals,
 floor-division/memory-operator/all-loop idioms), token-hotspot analytics,
-compressed-size feedback, and CLI/cross-document fixes are deferred to
+compressed-size feedback, and CLI/cross-document fixes remain deferred to
 [PHASE_10.md](specs/PHASE_10.md) §13 and [BACKLOG.md](BACKLOG.md).
 
 ---
@@ -1644,7 +1644,7 @@ the phases that depend on them:
 | Workspace indexing, references, rename semantics | Phase 5 |
 | Formatting style, semantic tokens, inlay hints, code actions | Phase 6 |
 | Opinionated formatting style, options, and verification | Phase 9 |
-| Lint rule catalog, presets, quick fixes, token/formatter conflict policy | Phase 10 |
+| Lint rule catalog, presets, quick fixes, token/formatter conflict policy | Phase 10 (implemented; [linting.md](specs/linting.md)) |
 | Custom budget protocol, plugin setup/update UX | Phase 7 |
 | Release/versioning/maintenance policy | Phase 8 |
 

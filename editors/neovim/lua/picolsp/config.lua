@@ -14,6 +14,7 @@ M.defaults = {
   server_version = M.PINNED_SERVER_VERSION,
   lua_attachment = "auto",
   format_on_save = true,
+  fix_on_save = true,
   statusline = { enabled = true, format = nil },
   server_log_level = "warn",
   log_file = nil,
@@ -71,6 +72,12 @@ function M.resolve(opts)
       error("picolsp.setup: format_on_save must be a boolean")
     end
     out.format_on_save = opts.format_on_save
+  end
+  if opts.fix_on_save ~= nil then
+    if type(opts.fix_on_save) ~= "boolean" then
+      error("picolsp.setup: fix_on_save must be a boolean")
+    end
+    out.fix_on_save = opts.fix_on_save
   end
   if opts.statusline ~= nil then
     if type(opts.statusline) ~= "table" then

@@ -51,7 +51,7 @@ func TestFalsePositiveCorpusValidFixtures(t *testing.T) {
 			}
 			unit := Analyze(assembly.Root{
 				Kind: kind, URI: source.FileURI(mainPath), Path: mainPath, Data: data,
-			}, assembly.OSResolver{}, config.Default())
+			}, assembly.OSResolver{}, testConfigNoLint())
 			checked++
 			if len(unit.Diagnostics) != 0 {
 				t.Errorf("%s/%s: false-positive diagnostics on valid fixture: %+v", category, entry.Name(), unit.Diagnostics)

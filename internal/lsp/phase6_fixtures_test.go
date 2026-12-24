@@ -15,6 +15,7 @@ import (
 	"go.lsp.dev/uri"
 
 	"github.com/asimmons91/picolsp/internal/format"
+	"github.com/asimmons91/picolsp/internal/lint"
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
@@ -102,6 +103,9 @@ func collectFixtureActions(t *testing.T, s *testSession, docURI string, diag *pr
 		}
 		if len(item.Diagnostics) > 0 {
 			ga.DiagnosticCode = protocolDiagnosticCodeString(item.Diagnostics[0])
+		}
+		if lint.IsLintCode(ga.DiagnosticCode) {
+			continue
 		}
 		if item.Edit != nil {
 			for _, e := range item.Edit.Changes[uri.URI(docURI)] {

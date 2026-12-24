@@ -14,12 +14,19 @@ import (
 	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/format"
 	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/lint"
 	"github.com/asimmons91/picolsp/internal/luacats"
 	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
 	"github.com/asimmons91/picolsp/internal/types"
 	"github.com/asimmons91/picolsp/internal/workspace"
 )
+
+func init() {
+	for _, r := range lint.Rules {
+		suppressibleDiagnosticCodes[r.Code] = true
+	}
+}
 
 var suppressibleDiagnosticCodes = map[string]bool{
 	"malformed-annotation":      true,
@@ -815,6 +822,116 @@ func malformedCleanupActionFor(s *Server, docURI string, text []byte, layout *fo
 	return s.makeCodeAction(docURI, "Remove malformed annotation", protoDiag, source.Span{Start: start, End: end}, "", &preferred, codec)
 }
 
+func lintQuickFixActionFor(s *Server, snap *workspace.Snapshot, docURI string, text []byte, codec *PositionCodec, diag analysis.Diagnostic, protoDiag protocol.Diagnostic) *protocol.CodeAction {
+	if diag.Fix == nil || len(diag.Fix.Edits) == 0 {
+		return nil
+	}
+	changes := map[uri.URI][]protocol.TextEdit{}
+	codecs := map[string]*PositionCodec{docURI: codec}
+	texts := map[string][]byte{docURI: text}
+	for _, ed := range diag.Fix.Edits {
+		if ed.URI == "" {
+			return nil
+		}
+		c := codecs[ed.URI]
+		if c == nil {
+			t, ok := texts[ed.URI]
+			if !ok {
+				ot, found := snap.OriginText(ed.URI)
+				if !found {
+					return nil
+				}
+				t = ot
+				texts[ed.URI] = t
+			}
+			c = NewPositionCodec(t, s.encoding)
+			codecs[ed.URI] = c
+		}
+		changes[uri.URI(ed.URI)] = append(changes[uri.URI(ed.URI)], protocol.TextEdit{
+			Range:   c.RangeForSpan(ed.Span.Start, ed.Span.End),
+			NewText: ed.NewText,
+		})
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	kind := protocol.CodeActionKindQuickFix
+	var preferred *bool
+	if diag.Fix.Preferred {
+		p := true
+		preferred = &p
+	}
+	return &protocol.CodeAction{
+		Title:       diag.Fix.Title,
+		Kind:        &kind,
+		Diagnostics: []protocol.Diagnostic{protoDiag},
+		IsPreferred: preferred,
+		Edit:        &protocol.WorkspaceEdit{Changes: changes},
+	}
+}
+
+func lintFixAllActionFor(s *Server, snap *workspace.Snapshot, units []*analysis.Unit, docURI string, text []byte, codec *PositionCodec) *protocol.CodeAction {
+	if len(units) == 0 {
+		return nil
+	}
+	var edits []lint.Edit
+	seen := map[string]bool{}
+	title := "Fix all auto-fixable lint issues"
+	titleSet := false
+	for _, u := range units {
+		if u == nil || u.LintFixAll == nil {
+			continue
+		}
+		fix := u.LintFixAll[docURI]
+		if fix == nil || len(fix.Edits) == 0 {
+			continue
+		}
+		if !titleSet && len(units) == 1 {
+			title = fix.Title
+			titleSet = true
+		}
+		for _, ed := range fix.Edits {
+			if ed.URI != docURI {
+				continue
+			}
+			key := ed.URI + "|" + itoaSpan(ed.Span) + "|" + ed.NewText
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			edits = append(edits, ed)
+		}
+	}
+	if len(edits) == 0 {
+		return nil
+	}
+	sort.SliceStable(edits, func(i, j int) bool {
+		if edits[i].Span.Start != edits[j].Span.Start {
+			return edits[i].Span.Start < edits[j].Span.Start
+		}
+		return edits[i].Span.End < edits[j].Span.End
+	})
+	var protoEdits []protocol.TextEdit
+	for _, ed := range edits {
+		protoEdits = append(protoEdits, protocol.TextEdit{
+			Range:   codec.RangeForSpan(ed.Span.Start, ed.Span.End),
+			NewText: ed.NewText,
+		})
+	}
+	kind := protocol.CodeActionKind("source.fixAll.picolsp")
+	return &protocol.CodeAction{
+		Title: title,
+		Kind:  &kind,
+		Edit: &protocol.WorkspaceEdit{
+			Changes: map[uri.URI][]protocol.TextEdit{uri.URI(docURI): protoEdits},
+		},
+	}
+}
+
+func itoaSpan(sp source.Span) string {
+	return strconv.Itoa(sp.Start) + ":" + strconv.Itoa(sp.End)
+}
+
 func (s *Server) CodeAction(ctx context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, requestCancelled()
@@ -823,18 +940,22 @@ func (s *Server) CodeAction(ctx context.Context, params *protocol.CodeActionPara
 	if snap == nil {
 		return []protocol.CommandOrCodeAction{}, nil
 	}
-	if len(params.Context.Only) > 0 {
-		allowed := false
-		for _, k := range params.Context.Only {
-			ks := string(k)
-			if ks == "" || ks == "quickfix" || strings.HasPrefix("quickfix", ks+".") {
-				allowed = true
-				break
-			}
+	quickfixAllowed := len(params.Context.Only) == 0
+	sourceFixAllAllowed := false
+	for _, k := range params.Context.Only {
+		ks := string(k)
+		if len(params.Context.Only) == 0 {
+			break
 		}
-		if !allowed {
-			return []protocol.CommandOrCodeAction{}, nil
+		if ks == "" || ks == "quickfix" || strings.HasPrefix("quickfix", ks+".") {
+			quickfixAllowed = true
 		}
+		if ks == "source.fixAll" || ks == "source.fixAll.picolsp" {
+			sourceFixAllAllowed = true
+		}
+	}
+	if !quickfixAllowed && !sourceFixAllAllowed {
+		return []protocol.CommandOrCodeAction{}, nil
 	}
 	docURI := workspace.NormalizeURI(string(params.TextDocument.URI))
 	text, ok := snap.OriginText(docURI)
@@ -846,6 +967,18 @@ func (s *Server) CodeAction(ctx context.Context, params *protocol.CodeActionPara
 	layout.MarkMultiLineTokenLines()
 	allCurrent := currentDiagnosticsFor(snap, docURI)
 	units := s.unitsForDocument(snap, docURI)
+	var sourceActions []protocol.CommandOrCodeAction
+	if sourceFixAllAllowed {
+		if action := lintFixAllActionFor(s, snap, units, docURI, text, codec); action != nil {
+			sourceActions = append(sourceActions, action)
+		}
+	}
+	if !quickfixAllowed {
+		if sourceActions == nil {
+			sourceActions = []protocol.CommandOrCodeAction{}
+		}
+		return sourceActions, nil
+	}
 
 	type matchedDiag struct {
 		diag  analysis.Diagnostic
@@ -912,7 +1045,7 @@ func (s *Server) CodeAction(ctx context.Context, params *protocol.CodeActionPara
 		}
 		return matched[i].diag.Code < matched[j].diag.Code
 	})
-	var out []protocol.CommandOrCodeAction
+	out := append([]protocol.CommandOrCodeAction(nil), sourceActions...)
 	for _, m := range matched {
 		if action := suppressActionFor(s, snap, docURI, text, layout, codec, m.diag, m.proto, allCurrent); action != nil {
 			out = append(out, action)
@@ -921,6 +1054,9 @@ func (s *Server) CodeAction(ctx context.Context, params *protocol.CodeActionPara
 			out = append(out, action)
 		}
 		if action := malformedCleanupActionFor(s, docURI, text, layout, codec, m.diag, m.proto); action != nil {
+			out = append(out, action)
+		}
+		if action := lintQuickFixActionFor(s, snap, docURI, text, codec, m.diag, m.proto); action != nil {
 			out = append(out, action)
 		}
 	}

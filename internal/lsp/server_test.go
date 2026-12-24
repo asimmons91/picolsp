@@ -318,8 +318,9 @@ func TestInitializeCapabilitiesAndConfigPull(t *testing.T) {
 		res.Capabilities.FoldingRangeProvider != protocol.Boolean(true) {
 		t.Errorf("formatting/inlay/folding capabilities = %+v", res.Capabilities)
 	}
-	if ca, ok := res.Capabilities.CodeActionProvider.(*protocol.CodeActionOptions); !ok || len(ca.CodeActionKinds) != 1 ||
-		ca.CodeActionKinds[0] != protocol.CodeActionKindQuickFix {
+	if ca, ok := res.Capabilities.CodeActionProvider.(*protocol.CodeActionOptions); !ok || len(ca.CodeActionKinds) != 2 ||
+		ca.CodeActionKinds[0] != protocol.CodeActionKindQuickFix ||
+		ca.CodeActionKinds[1] != protocol.CodeActionKind("source.fixAll.picolsp") {
 		t.Errorf("codeActionProvider = %#v", res.Capabilities.CodeActionProvider)
 	}
 	if st, ok := res.Capabilities.SemanticTokensProvider.(*protocol.SemanticTokensOptions); !ok ||

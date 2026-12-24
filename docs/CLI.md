@@ -137,10 +137,10 @@ picolsp check [--json] [--] <path...>
 
 Reports diagnostics for:
 
-- text `.p8` carts (cart structural, include, syntax, budget, and type
-  diagnostics)
-- standalone/flat `.lua` or text files (syntax, budget, and type diagnostics;
-  stdin `-` is treated as standalone)
+- text `.p8` carts (cart structural, include, syntax, budget, type, and
+  enabled lint diagnostics)
+- standalone/flat `.lua` or text files (syntax, budget, type, and enabled
+  lint diagnostics; stdin `-` is treated as standalone)
 - configured meta files (meta annotation/type diagnostics)
 - existing `.p8.png`/`.p8.rom` files — reported as an `unsupported-cart-format`
   warning; binary carts are never decoded or edited
@@ -236,6 +236,11 @@ Per-file entry fields:
 | `diagnostics` | Always present array; each has `code`, `severity`, `message`, `uri` (omitted when same as the checked root), `start`, `end` (origin byte offsets), and optional `relatedInformation[]` with `uri`, `message`, `start`, `end` |
 | `breakdown` | Optional cart contributor breakdown (same fields as `tokens --json`) |
 
+Diagnostics include enabled lint rules (default preset `recommended`; disable
+with `lint.preset = "off"` in `.picolsp.json`); lint warnings/hints do not
+fail `check` unless configured as errors. `check` does not apply quick fixes;
+lint quick fixes and `source.fixAll.picolsp` are LSP/editor actions. See
+[CONFIGURATION.md](CONFIGURATION.md) and [specs/linting.md](specs/linting.md).
 Diagnostics use stable lowercase kebab-case codes and the default severities
 documented in [CONFIGURATION.md](CONFIGURATION.md); each diagnostic's
 `severity` is the effective post-config severity (`error`, `warning`,

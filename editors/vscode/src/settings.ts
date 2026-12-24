@@ -7,6 +7,11 @@ export const DEFAULT_WARNING_THRESHOLD = 90;
 export const DEFAULT_FORMATTER_COLUMN_WIDTH = 80;
 
 export type ServerSeverity = "error" | "warning" | "information" | "hint" | "off";
+export type LintPreset = "off" | "recommended" | "strict";
+export interface LintSettings {
+  preset: LintPreset;
+  options: Record<string, unknown>;
+}
 export type FormatterLineEndings = "preserve" | "unix" | "windows";
 export type FormatterQuoteStyle =
   | "autoPreferDouble"
@@ -47,6 +52,7 @@ export interface PicoLspServerSettings {
   diagnostics: { severities: Record<string, ServerSeverity> };
   inlayHints: { types: boolean; parameterNames: boolean };
   formatter: FormatterSettings;
+  lint: LintSettings;
   experimental: { budgetNotifications: boolean };
 }
 
@@ -77,6 +83,7 @@ export interface RawPicoLspConfig {
     collapseSimpleStatement?: unknown;
     sortRequires?: unknown;
   };
+  lint?: { preset?: unknown; options?: unknown };
   experimental?: { budgetNotifications?: unknown };
   trace?: { server?: unknown };
 }
@@ -118,6 +125,7 @@ function enumValue<T extends string>(value: unknown, allowed: readonly T[], fall
     : fallback;
 }
 
+const lintPresets: readonly LintPreset[] = ["off", "recommended", "strict"];
 const formatterLineEndings: readonly FormatterLineEndings[] = ["preserve", "unix", "windows"];
 const formatterQuoteStyles: readonly FormatterQuoteStyle[] = [
   "autoPreferDouble",
@@ -152,7 +160,7 @@ export function defaultFormatterSettings(): FormatterSettings {
     columnWidth: DEFAULT_FORMATTER_COLUMN_WIDTH,
     lineEndings: "preserve",
     quoteStyle: "autoPreferDouble",
-    callParentheses: "always",
+    callParentheses: "none",
     spaceAfterFunctionNames: "never",
     blockNewlineGaps: "never",
     collapseSimpleStatement: "never",
@@ -179,6 +187,19 @@ function traceValue(value: unknown): TraceLevel {
   return value === "messages" || value === "verbose" || value === "off" ? value : "off";
 }
 
+function lintOptionsValue(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      out[key] = raw;
+    }
+  }
+  return out;
+}
+
 export function defaultConfig(): NormalizedExtensionConfig {
   return {
     binaryPath: "",
@@ -192,6 +213,7 @@ export function defaultConfig(): NormalizedExtensionConfig {
       diagnostics: { severities: {} },
       inlayHints: { types: true, parameterNames: true },
       formatter: defaultFormatterSettings(),
+      lint: { preset: "recommended", options: {} },
       experimental: { budgetNotifications: true },
     },
   };
@@ -223,11 +245,15 @@ export function readSettingsFromGetter(
       columnWidth: get("formatter.columnWidth", DEFAULT_FORMATTER_COLUMN_WIDTH),
       lineEndings: get("formatter.lineEndings", "preserve"),
       quoteStyle: get("formatter.quoteStyle", "autoPreferDouble"),
-      callParentheses: get("formatter.callParentheses", "always"),
+      callParentheses: get("formatter.callParentheses", "none"),
       spaceAfterFunctionNames: get("formatter.spaceAfterFunctionNames", "never"),
       blockNewlineGaps: get("formatter.blockNewlineGaps", "never"),
       collapseSimpleStatement: get("formatter.collapseSimpleStatement", "never"),
       sortRequires: get("formatter.sortRequires", false),
+    },
+    lint: {
+      preset: get("lint.preset", "recommended"),
+      options: get("lint.options", {}),
     },
     experimental: { budgetNotifications: get("experimental.budgetNotifications", true) },
     trace: { server: get("trace.server", "off") },
@@ -243,6 +269,7 @@ export function normalizeConfig(raw: RawPicoLspConfig | undefined): NormalizedEx
   const diagnostics = raw.diagnostics ?? {};
   const inlay = raw.inlayHints ?? {};
   const formatter = raw.formatter ?? {};
+  const lint = raw.lint ?? {};
   const experimental = raw.experimental ?? {};
   const trace = raw.trace ?? {};
   return {
@@ -267,7 +294,7 @@ export function normalizeConfig(raw: RawPicoLspConfig | undefined): NormalizedEx
         columnWidth: columnWidthValue(formatter.columnWidth),
         lineEndings: enumValue(formatter.lineEndings, formatterLineEndings, "preserve"),
         quoteStyle: enumValue(formatter.quoteStyle, formatterQuoteStyles, "autoPreferDouble"),
-        callParentheses: enumValue(formatter.callParentheses, formatterCallParentheses, "always"),
+        callParentheses: enumValue(formatter.callParentheses, formatterCallParentheses, "none"),
         spaceAfterFunctionNames: enumValue(
           formatter.spaceAfterFunctionNames,
           formatterSpaceAfterFunctionNames,
@@ -280,6 +307,10 @@ export function normalizeConfig(raw: RawPicoLspConfig | undefined): NormalizedEx
           "never",
         ),
         sortRequires: boolValue(formatter.sortRequires, false),
+      },
+      lint: {
+        preset: enumValue(lint.preset, lintPresets, "recommended"),
+        options: lintOptionsValue(lint.options),
       },
       experimental: {
         budgetNotifications: boolValue(experimental.budgetNotifications, true),
@@ -302,6 +333,7 @@ export function mapServerSettings(raw: RawPicoLspConfig | NormalizedExtensionCon
       diagnostics: { severities: { ...normalized.server.diagnostics.severities } },
       inlayHints: { ...normalized.server.inlayHints },
       formatter: { ...normalized.server.formatter },
+      lint: { preset: normalized.server.lint.preset, options: { ...normalized.server.lint.options } },
       experimental: { ...normalized.server.experimental },
     };
   }
@@ -317,6 +349,7 @@ export interface ServerSettingsOverrides {
   diagnostics?: { severities?: Record<string, ServerSeverity> };
   inlayHints?: { types?: boolean; parameterNames?: boolean };
   formatter?: Partial<FormatterSettings>;
+  lint?: { preset?: LintPreset; options?: Record<string, unknown> };
   experimental?: { budgetNotifications?: boolean };
 }
 
@@ -411,7 +444,7 @@ export function readServerSettingsOverrides(
   }
   const callParentheses = explicit("formatter.callParentheses");
   if (callParentheses !== undefined) {
-    formatter.callParentheses = enumValue(callParentheses, formatterCallParentheses, "always");
+    formatter.callParentheses = enumValue(callParentheses, formatterCallParentheses, "none");
   }
   const spaceAfterFunctionNames = explicit("formatter.spaceAfterFunctionNames");
   if (spaceAfterFunctionNames !== undefined) {
@@ -439,6 +472,18 @@ export function readServerSettingsOverrides(
   }
   if (Object.keys(formatter).length > 0) {
     out.formatter = formatter;
+  }
+  const lint: NonNullable<ServerSettingsOverrides["lint"]> = {};
+  const lintPreset = explicit("lint.preset");
+  if (lintPreset !== undefined) {
+    lint.preset = enumValue(lintPreset, lintPresets, "recommended");
+  }
+  const lintOptions = explicit("lint.options");
+  if (lintOptions !== undefined) {
+    lint.options = lintOptionsValue(lintOptions);
+  }
+  if (Object.keys(lint).length > 0) {
+    out.lint = lint;
   }
   const budgetNotifications = explicit("experimental.budgetNotifications");
   if (budgetNotifications !== undefined) {

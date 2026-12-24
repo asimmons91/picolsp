@@ -17,7 +17,7 @@ func TestDefaultsAndMergePrecedence(t *testing.T) {
 		t.Fatalf("inlay hint defaults = %+v", d.InlayHints)
 	}
 	if d.Formatter.ColumnWidth != 80 || d.Formatter.LineEndings != "preserve" || d.Formatter.QuoteStyle != "autoPreferDouble" ||
-		d.Formatter.CallParentheses != "always" || d.Formatter.SpaceAfterFunctionNames != "never" ||
+		d.Formatter.CallParentheses != "none" || d.Formatter.SpaceAfterFunctionNames != "never" ||
 		d.Formatter.BlockNewlineGaps != "never" || d.Formatter.CollapseSimpleStatement != "never" || d.Formatter.SortRequires {
 		t.Fatalf("formatter defaults = %+v", d.Formatter)
 	}
@@ -223,7 +223,7 @@ func TestSchemaMatchesValidator(t *testing.T) {
 	if !ok {
 		t.Fatal("schema missing properties")
 	}
-	for _, key := range []string{"$schema", "files", "workspace", "budget", "diagnostics", "metaFiles", "inlayHints", "formatter", "experimental"} {
+	for _, key := range []string{"$schema", "files", "workspace", "budget", "diagnostics", "metaFiles", "inlayHints", "formatter", "lint", "experimental"} {
 		if _, ok := props[key]; !ok {
 			t.Errorf("schema missing property %q", key)
 		}
@@ -343,5 +343,76 @@ func TestMetaFilesGlobValidationAndTypeSeverities(t *testing.T) {
 	if l.Diagnostics == nil || l.Diagnostics.Severities["param-type-mismatch"] != "error" ||
 		l.Diagnostics.Severities["deprecated"] != "warning" || l.Diagnostics.Severities["malformed-annotation"] != "off" {
 		t.Fatalf("type severities = %+v", l.Diagnostics)
+	}
+}
+
+func TestLintConfigDefaultsMergeAndValidation(t *testing.T) {
+	d := Default()
+	if d.Lint.Preset != "recommended" || d.Lint.EmptyIfCommentsCount || d.Lint.EmptyLoopCommentsCount ||
+		d.Lint.ShadowedLocalIgnorePattern != "^_" || d.Lint.UnusedLocalIgnorePattern != "^_" ||
+		d.Lint.UnusedParameterIgnorePattern != "^_" || !d.Lint.UnusedParameterAllowUnusedSelf ||
+		d.Lint.UnscopedGlobalWriteIgnorePattern != "^_" || d.Lint.CyclomaticMaximumComplexity != 40 ||
+		d.Lint.MultipleStatementsOneLineIf != "breakReturnOnly" {
+		t.Fatalf("lint defaults = %+v", d.Lint)
+	}
+	file, err := ParseJSON([]byte(`{
+		"lint": {
+			"preset": "strict",
+			"options": {
+				"empty-if": {"commentsCount": true},
+				"empty-loop": {"commentsCount": true},
+				"shadowed-local": {"ignorePattern": "^ignore"},
+				"unused-local": {"ignorePattern": "^_u"},
+				"unused-parameter": {"ignorePattern": "^_p", "allowUnusedSelf": false},
+				"unscoped-global-write": {"ignorePattern": "^G"},
+				"cyclomatic-complexity": {"maximumComplexity": 10},
+				"multiple-statements": {"oneLineIf": "allow"}
+			}
+		},
+		"diagnostics": {"severities": {"compound-assignment": "warning", "unused-local": "off"}}
+	}`))
+	if err != nil || len(file.Warnings) != 0 {
+		t.Fatalf("lint config parse = %+v, %v", file.Warnings, err)
+	}
+	eff := Merge(d, file)
+	if eff.Lint.Preset != "strict" || !eff.Lint.EmptyIfCommentsCount || !eff.Lint.EmptyLoopCommentsCount ||
+		eff.Lint.ShadowedLocalIgnorePattern != "^ignore" || eff.Lint.UnusedLocalIgnorePattern != "^_u" ||
+		eff.Lint.UnusedParameterIgnorePattern != "^_p" || eff.Lint.UnusedParameterAllowUnusedSelf ||
+		eff.Lint.UnscopedGlobalWriteIgnorePattern != "^G" || eff.Lint.CyclomaticMaximumComplexity != 10 ||
+		eff.Lint.MultipleStatementsOneLineIf != "allow" {
+		t.Fatalf("lint merged = %+v", eff.Lint)
+	}
+	bad, err := ParseJSON([]byte(`{
+		"lint": {
+			"preset": "bogus",
+			"options": {
+				"empty-if": {"commentsCount": "yes", "extra": true},
+				"unused-local": {"ignorePattern": "["},
+				"cyclomatic-complexity": {"maximumComplexity": 0},
+				"multiple-statements": {"oneLineIf": "sometimes"},
+				"unknown-rule": {}
+			},
+			"extra": true
+		},
+		"diagnostics": {"severities": {"not-a-lint-code": "warning"}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(bad.Warnings, "\n")
+	for _, want := range []string{"lint.preset", "lint.options", "empty-if.commentsCount", "lint.options.empty-if.extra", "unused-local.ignorePattern", "cyclomatic-complexity.maximumComplexity", "multiple-statements.oneLineIf", "lint.options.unknown-rule", "lint.extra", "unknown diagnostic code"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("lint warnings missing %q:\n%s", want, joined)
+		}
+	}
+	effBad := Merge(d, bad)
+	if effBad.Lint.Preset != "recommended" || effBad.Lint.EmptyIfCommentsCount || effBad.Lint.CyclomaticMaximumComplexity != 40 {
+		t.Fatalf("lint invalid fallback = %+v", effBad.Lint)
+	}
+	// A non-off severity override enables a rule even at preset off, and off disables.
+	enabled, _ := ParseJSON([]byte(`{"lint":{"preset":"off"},"diagnostics":{"severities":{"compound-assignment":"warning"}}}`))
+	effEnabled := Merge(d, enabled)
+	if effEnabled.Lint.Preset != "off" {
+		t.Fatalf("preset = %q", effEnabled.Lint.Preset)
 	}
 }

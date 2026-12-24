@@ -61,7 +61,7 @@ func TestPhase9TablesCallsAndSpacing(t *testing.T) {
 		{
 			name: "function call sugar default",
 			in:   "local a=require \"foo\"\nlocal b=f{1,2}\n",
-			want: "local a = require(\"foo\")\nlocal b = f({ 1, 2 })\n",
+			want: "local a = require \"foo\"\nlocal b = f { 1, 2 }\n",
 		},
 		{
 			name: "long string kept",
@@ -147,7 +147,7 @@ func TestPhase9PreservesCommentsAndIsIdempotent(t *testing.T) {
 
 func TestPhase9SortRequires(t *testing.T) {
 	in := "local C=require(\"c\")\nlocal A=require(\"a\")\nlocal B=require(\"b\")\nlocal x=1\nlocal Z=require(\"z\")\nlocal Y=require(\"y\")\n"
-	want := "local A = require(\"a\")\nlocal B = require(\"b\")\nlocal C = require(\"c\")\nlocal x = 1\nlocal Y = require(\"y\")\nlocal Z = require(\"z\")\n"
+	want := "local A = require \"a\"\nlocal B = require \"b\"\nlocal C = require \"c\"\nlocal x = 1\nlocal Y = require \"y\"\nlocal Z = require \"z\"\n"
 	if got := p9Format(t, in, Options{SortRequires: true}); got != want {
 		t.Fatalf("got:\n%q\nwant:\n%q", got, want)
 	}
@@ -236,5 +236,26 @@ func TestPhase9RangeSameLineStatements(t *testing.T) {
 	want := "x = 1; y = 2 -- keep\n"
 	if got != want {
 		t.Fatalf("same-line range got:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestPhase9UnarySignFoldingInvariant(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"local x=- 3\n", "local x = -3\n"},
+		{"local x=~ 1\n", "local x = ~1\n"},
+		{"local x=-\n3\n", "local x = -3\n"},
+		{"local function f()\nreturn fffffffffffffffffffffffffffffff + -12345\nend\n", ""},
+	}
+	for _, tc := range cases {
+		got := p9Format(t, tc.in, Options{})
+		if tc.want != "" && got != tc.want {
+			t.Errorf("format %q = %q, want %q", tc.in, got, tc.want)
+		}
+		if strings.Contains(tc.in, "-12345") && !strings.Contains(got, "-12345") {
+			t.Errorf("wrapped output separated unary sign/numeric literal: %q", got)
+		}
 	}
 }
