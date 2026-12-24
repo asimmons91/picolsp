@@ -7,7 +7,7 @@ whitespace-only formatting and quick-fix scope where they overlap.
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [PHASE_6.md](PHASE_6.md),
 [PHASE_4.md](PHASE_4.md), [PHASE_2.md](PHASE_2.md),
-[config.md](config.md), [quirks.md](quirks.md)
+[config.md](config.md), [quirks.md](quirks.md), [PHASE_11.md](PHASE_11.md)
 
 ## Scope
 
