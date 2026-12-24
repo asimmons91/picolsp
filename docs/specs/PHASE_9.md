@@ -125,10 +125,11 @@ require sorting), no new diagnostics/code actions, no on-type formatting.
   scope/end-of-block rules, compound-assignment newlines, number
   tokenization, call-sugar suffix attachment). Emit breaks only at
   grammar-safe points; verification catches violations.
-- **Token safety:** only the option-controlled rewrites in §6.2–§6.8 may
-  change token text or presence; identifiers, keywords, numeric spelling,
-  operators, long strings/comments, directives, and markers otherwise keep
-  their authored bytes.
+- **Token safety:** only the normalizations in §5.3 (redundant parentheses),
+  §5.4 (table separators/trailing comma), §5.7 (semicolons), and the
+  option-controlled rewrites in §6.2–§6.8 may change token text or presence;
+  identifiers, keywords, numeric spelling, operators, long strings/comments,
+  directives, and markers otherwise keep their authored bytes.
 - **Idempotence:** for every accepted input and option set,
   `format(format(x)) == format(x)`; verified internally before returning or
   writing output.
@@ -204,10 +205,15 @@ require sorting), no new diagnostics/code actions, no on-type formatting.
   `function t:m(...)` spacing per `spaceAfterFunctionNames` (§6.5); `if
   (cond)`, `elseif (cond)`, `while (cond)` keyword comparison spacing follows
   PICO-8 dialect grammar (see §6.9).
+- Parse-safe redundant parentheses around expressions are removed following
+  StyLua parity fixtures; parentheses required for precedence/semantics,
+  prefix expressions, comments/trivia, or call/method sugar attachment are
+  preserved.
 - Preserve authored token spelling: identifiers, keywords, operators,
   numeric literals (including leading-dot/hex/binary/fixed-point), long
-  strings/comments, and `//` comment markers. Only §6.2–§6.8 options rewrite
-  token text.
+  strings/comments, and `//` comment markers. Apart from the
+  parentheses/separator/semicolon rules above and in §5.4/§5.7, only §6.2–§6.8
+  options rewrite token text or presence.
 
 ### 5.4 Tables
 
@@ -279,8 +285,8 @@ require sorting), no new diagnostics/code actions, no on-type formatting.
 - Table field separators normalize to commas; multiline tables end with a
   trailing comma, single-line tables do not.
 - No statement reordering except enabled `sortRequires` (§6.8); no
-  token/statement insertion or removal beyond these semicolon/separator and
-  option-controlled transformations.
+  token/statement insertion or removal beyond these semicolon/separator,
+  redundant-parenthesis (§5.3), and option-controlled transformations.
 
 ## 6. PICO-8-specific rules and option behavior
 
@@ -316,12 +322,16 @@ require sorting), no new diagnostics/code actions, no on-type formatting.
 ### 6.3 Call parentheses
 
 - `callParentheses` modes apply to single-argument string/table call sugar:
-  - `always` (default): convert `f "x"` / `f{...}` / `t:m"x"` to
-    `f("x")` / `f({...})` / `t:m("x")` (space rules applied);
-  - `noSingleString`: omit parentheses only for single string-literal
-    argument calls;
-  - `noSingleTable`: omit only for single table-constructor argument calls;
-  - `none`: omit for both string and table single-argument calls;
+  - `always` (default): parenthesize both forms, converting `f "x"` /
+    `f{...}` / `t:m"x"` to `f("x")` / `f({...})` / `t:m("x")` (space rules
+    applied);
+  - `noSingleString`: omit parentheses for single string-literal argument
+    calls and parenthesize single table-constructor argument calls (`f{...}`
+    → `f({...})`);
+  - `noSingleTable`: omit parentheses for single table-constructor argument
+    calls and parenthesize single string-literal argument calls (`f "x"` →
+    `f("x")`);
+  - `none`: omit parentheses for both string and table single-argument calls;
   - `input`: preserve whether input used parentheses (otherwise format
     normally).
 - Never remove parentheses when doing so changes parse/attachment or creates
@@ -396,8 +406,9 @@ require sorting), no new diagnostics/code actions, no on-type formatting.
   cart tabs across boundaries, nested-block requires, or statements with
   multiple assignments/targets. `local require = require(...)`, non-require
   statements, blank lines, comment-only lines, ignore directives, labels,
-  malformed statements, or blank-line gaps split blocks. A require with
-  attached leading comments moves with its comments; comments between
+  malformed statements, or blank-line gaps split blocks. Standalone leading
+  comments at the start of a require block stay at the block start; trailing
+  comments move with their require statement; comment-only lines between
   requires split blocks.
 - Sorting is stable for equal names; sorting happens before layout printing
   and is included in AST verification canonicalization (§8.1).
