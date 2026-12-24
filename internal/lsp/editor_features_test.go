@@ -68,6 +68,31 @@ func TestLSPFormattingInertDocumentsReturnNoEdits(t *testing.T) {
 	if err != nil || len(edits) != 0 {
 		t.Fatalf("formatting plain lua = %+v, %v", edits, err)
 	}
+	// Configured meta files remain formattable workspace documents.
+	metaRoot := t.TempDir()
+	writeTestFile(t, filepath.Join(metaRoot, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua"]}`)
+	metaPath := filepath.Join(metaRoot, "types.meta.lua")
+	metaText := "---@meta\nlocal   Foo={}\n"
+	writeTestFile(t, metaPath, metaText)
+	s3 := startSession(t)
+	defer s3.close()
+	s3.initialize(metaRoot, nil, false, false, false)
+	metaURI := source.FileURI(metaPath)
+	if err := s3.srv.DidOpen(s3.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(metaURI), LanguageID: "lua", Version: 1, Text: metaText,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	metaEdits, err := s3.srv.Formatting(s3.ctx, &protocol.DocumentFormattingParams{
+		TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(metaURI)},
+		Options:      protocol.FormattingOptions{TabSize: 2, InsertSpaces: true},
+	})
+	if err != nil || len(metaEdits) == 0 {
+		t.Fatalf("formatting configured meta file = %+v, %v", metaEdits, err)
+	}
+	if got := applyProtocolEdits(t, metaText, metaEdits, EncodingUTF16); got != "---@meta\nlocal Foo = {}\n" {
+		t.Fatalf("formatted meta file = %q", got)
+	}
 }
 
 func TestLSPRangeFormattingSkipsNoOpClippedEdits(t *testing.T) {

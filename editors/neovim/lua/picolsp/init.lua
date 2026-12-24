@@ -277,7 +277,7 @@ local function on_budget_notification(_, params, ctx)
   if not compat or compat.custom_enabled ~= true then
     return
   end
-  statusline.store_snapshot(params)
+  statusline.store_snapshot(params, client_id)
   statusline.on_active_change(0, state.opts)
 end
 
@@ -311,6 +311,7 @@ function M.pull_for_buffer(bufnr)
   if not client or not client_custom_enabled(client) then
     return false
   end
+  local owner = client.id
   local ok, sent = pcall(function()
     return client:request("workspace/executeCommand", {
       command = "picolsp.getBudget",
@@ -327,7 +328,7 @@ function M.pull_for_buffer(bufnr)
       if type(result) ~= "table" or type(result.snapshots) ~= "table" then
         return
       end
-      statusline.store_snapshots(result.snapshots)
+      statusline.store_snapshots(result.snapshots, owner)
       statusline.on_active_change(bufnr, state.opts)
     end, bufnr)
   end)
@@ -699,6 +700,7 @@ end
 local function on_exit(_code, _signal, client_id)
   state.compat[client_id] = nil
   state.client_info[client_id] = nil
+  statusline.remove_owner(client_id)
   vim.schedule(function()
     local remaining = vim.lsp.get_clients({ name = "picolsp" })
     local bufnr = vim.api.nvim_get_current_buf()

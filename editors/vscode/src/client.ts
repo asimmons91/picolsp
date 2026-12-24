@@ -201,7 +201,6 @@ export class PicolspClientManager {
   private async restoreAfterAutomaticRestart(
     client: PicolspLanguageClient,
     generation: number,
-    config: NormalizedExtensionConfig,
   ): Promise<void> {
     const init = client.initializeResult as InitializeResult | undefined;
     if (!init) {
@@ -210,6 +209,7 @@ export class PicolspClientManager {
     if (this.client !== client || generation !== this.generation || client.state !== State.Running) {
       return;
     }
+    const config = readWorkspaceConfig();
     this.compatibility = evaluateServerCompatibility(
       init,
       config,
@@ -393,7 +393,7 @@ export class PicolspClientManager {
         return;
       }
       if (this.compatibility === undefined && this.compatibilityReady) {
-        void this.restoreAfterAutomaticRestart(client, generation, config);
+        void this.restoreAfterAutomaticRestart(client, generation);
       }
       this.onDidChange();
     });

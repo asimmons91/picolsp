@@ -322,6 +322,14 @@ func (s *Server) publishBudgetsLockedNoLock(ctx context.Context, snap *workspace
 		prev = make(map[string]sentBudget)
 	}
 	current := make(map[string]sentBudget, len(prev))
+	parentRoots := map[string]bool{}
+	for _, parents := range snap.IncludedParents {
+		for _, p := range parents {
+			if p != nil {
+				parentRoots[p.RootURI] = true
+			}
+		}
+	}
 	uris := make([]string, 0, len(snap.RootUnits))
 	for uri := range snap.RootUnits {
 		uris = append(uris, uri)
@@ -329,9 +337,10 @@ func (s *Server) publishBudgetsLockedNoLock(ctx context.Context, snap *workspace
 	sort.Strings(uris)
 	for _, uri := range uris {
 		u := snap.RootUnits[uri]
-		if u != nil && u.Kind == analysis.UnitStandalone && len(snap.IncludedParents[uri]) > 0 {
-			// An included .lua is represented by its parent contexts, matching
-			// picolsp.getBudget; do not push its own standalone snapshot.
+		if u != nil && u.Kind == analysis.UnitStandalone && len(snap.IncludedParents[uri]) > 0 && !parentRoots[u.RootURI] {
+			// An included leaf .lua is represented by its parent contexts,
+			// matching picolsp.getBudget; keep standalone units that are also
+			// parents of another included file in chained includes.
 			continue
 		}
 		if !unitHasBudgetSnapshot(u) || !u.Config.Experimental.BudgetNotifications {

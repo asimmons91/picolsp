@@ -173,6 +173,37 @@ func (s *Server) supportsProgress() bool {
 	return s.supportsWorkDoneProgress
 }
 
+func (s *Server) beginIndexProgress(ctx, bgCtx context.Context, gen int, client protocol.Client) {
+	// Serialize WorkDoneProgressCreate and Begin with progress writes from
+	// other generations while keeping cancellation paths lock-free.
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
+	s.indexMu.Lock()
+	current := s.indexGen == gen
+	s.indexMu.Unlock()
+	if !current {
+		return
+	}
+	_ = client.WorkDoneProgressCreate(bgCtx, &protocol.WorkDoneProgressCreateParams{
+		Token: protocol.String(IndexProgressToken),
+	})
+	s.indexMu.Lock()
+	current = s.indexGen == gen
+	s.indexMu.Unlock()
+	if !current {
+		return
+	}
+	cancellable := true
+	params := &protocol.ProgressParams{
+		Token: protocol.String(IndexProgressToken),
+		Value: progressValue(protocol.WorkDoneProgressBegin{
+			Kind: "begin", Title: "Indexing PICO-8 workspace",
+			Cancellable: &cancellable, Message: stringPtr("starting"),
+		}),
+	}
+	_ = client.Progress(ctx, params)
+}
+
 func (s *Server) sendIndexProgress(ctx context.Context, gen int, value any) {
 	client, ok := protocol.ClientFromContext(ctx)
 	if !ok || client == nil {
@@ -214,19 +245,7 @@ func (s *Server) startBackgroundIndex(handlerCtx context.Context, after func(con
 		client, _ = protocol.ClientFromContext(ctx)
 	}
 	if reportProgress && client != nil {
-		s.indexMu.Lock()
-		current := s.indexGen == gen
-		s.indexMu.Unlock()
-		if current {
-			_ = client.WorkDoneProgressCreate(bgCtx, &protocol.WorkDoneProgressCreateParams{
-				Token: protocol.String(IndexProgressToken),
-			})
-		}
-		cancellable := true
-		s.sendIndexProgress(ctx, gen, protocol.WorkDoneProgressBegin{
-			Kind: "begin", Title: "Indexing PICO-8 workspace",
-			Cancellable: &cancellable, Message: stringPtr("starting"),
-		})
+		s.beginIndexProgress(ctx, bgCtx, gen, client)
 	}
 	go func() {
 		defer cancel()

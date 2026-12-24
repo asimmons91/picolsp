@@ -345,6 +345,39 @@ local function write_lock_owner(lock, token)
   return true
 end
 
+local function remove_quarantined_lock(quarantine, lock, expected_owner, allow_recursive)
+  local uv = vim.uv or vim.loop
+  if read_lock_owner(quarantine) ~= expected_owner then
+    -- A fresh lock was moved between the stale check and rename; restore it
+    -- when the lock path is still free.
+    if not uv.fs_stat(lock) then
+      pcall(uv.fs_rename, quarantine, lock)
+    end
+    return false
+  end
+  if expected_owner ~= nil then
+    local ok = uv.fs_unlink(quarantine .. "/owner")
+    if not ok then
+      if not uv.fs_stat(lock) then
+        pcall(uv.fs_rename, quarantine, lock)
+      end
+      return false
+    end
+  end
+  local ok = uv.fs_rmdir(quarantine)
+  if ok then
+    return true
+  end
+  if allow_recursive then
+    pcall(vim.fn.delete, quarantine, "rf")
+    return true
+  end
+  if not uv.fs_stat(lock) then
+    pcall(uv.fs_rename, quarantine, lock)
+  end
+  return false
+end
+
 local function acquire_lock(root)
   local uv = vim.uv or vim.loop
   local lock = root .. "/.picolsp-install.lock"
@@ -371,8 +404,8 @@ local function acquire_lock(root)
       and st.mtime.sec
       and (os.time() - st.mtime.sec) > LOCK_STALE_SECONDS
     then
-      -- Re-check ownership and age before removing a stale lock; a failed
-      -- removal must back off and remain bounded by LOCK_TIMEOUT_MS.
+      -- Re-check ownership and age, then atomically rename the stale lock to
+      -- a unique quarantine path before verifying/deleting its owner file.
       local owner = read_lock_owner(lock)
       local st2 = uv.fs_stat(lock)
       local still_stale = st2
@@ -382,13 +415,9 @@ local function acquire_lock(root)
         and (os.time() - st2.mtime.sec) > LOCK_STALE_SECONDS
         and read_lock_owner(lock) == owner
       if still_stale then
-        local removed = true
-        if owner ~= nil then
-          removed = uv.fs_unlink(lock .. "/owner") and true or false
-        end
-        if removed then
-          local rmdir_ok = uv.fs_rmdir(lock)
-          if not rmdir_ok then
+        local quarantine = lock .. ".stale-" .. lock_token()
+        if uv.fs_rename(lock, quarantine) then
+          if not remove_quarantined_lock(quarantine, lock, owner, false) then
             vim.wait(25)
           end
         else
@@ -408,11 +437,11 @@ local function release_lock(lock, token)
     return
   end
   local uv = vim.uv or vim.loop
-  pcall(uv.fs_unlink, lock .. "/owner")
-  local ok = uv.fs_rmdir(lock)
-  if not ok then
-    pcall(vim.fn.delete, lock, "rf")
+  local quarantine = lock .. ".release-" .. lock_token()
+  if not uv.fs_rename(lock, quarantine) then
+    return
   end
+  remove_quarantined_lock(quarantine, lock, token, true)
 end
 
 local function fail_cleanup(deps, tmpdir, message)

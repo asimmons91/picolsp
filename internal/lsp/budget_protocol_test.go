@@ -645,6 +645,46 @@ func TestBudgetPullUsesContributingContextConfigs(t *testing.T) {
 	}
 }
 
+func TestBudgetPushKeepsChainedIncludedStandaloneParent(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"files":{"standaloneLuaGlobs":["*.lua"]}}`)
+	aPath := filepath.Join(root, "a.lua")
+	bPath := filepath.Join(root, "b.lua")
+	cPath := filepath.Join(root, "c.lua")
+	writeTestFile(t, cPath, "c=3\n")
+	writeTestFile(t, bPath, "#include c.lua\nb=2\n")
+	writeTestFile(t, aPath, "#include b.lua\na=1\n")
+	s := startSession(t)
+	s.initializeBudget(root, protocol.LSPAny(budgetV1Capability), false, nil)
+	aURI := workspaceNormalize(source.FileURI(aPath))
+	bURI := workspaceNormalize(source.FileURI(bPath))
+	cURI := workspaceNormalize(source.FileURI(cPath))
+	seen := map[string]bool{}
+	deadline := time.After(5 * time.Second)
+	for !seen[aURI] || !seen[bURI] {
+		select {
+		case raw := <-s.client.budgetCh:
+			note := decodeBudget(t, raw)
+			if note.Unit.URI == cURI && note.State == budgetStateUpdated {
+				t.Fatalf("included leaf c.lua received standalone push: %+v", note)
+			}
+			if note.State == budgetStateUpdated {
+				seen[note.Unit.URI] = true
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for chained parent pushes: seen=%v", seen)
+		}
+	}
+	s.assertNoBudget(150 * time.Millisecond)
+	resp, err := callGetBudget(s, `{"uri":"`+cURI+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Snapshots) != 1 || resp.Snapshots[0].Unit.URI != bURI {
+		t.Fatalf("chained included pull = %+v, want parent %s", resp.Snapshots, bURI)
+	}
+}
+
 func TestBudgetPullIncludedStandaloneUsesParentContext(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"files":{"standaloneLuaGlobs":["*.lua"]}}`)

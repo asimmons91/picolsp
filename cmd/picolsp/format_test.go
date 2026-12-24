@@ -496,6 +496,36 @@ func TestRunFormatExplicitSymlinkDirectory(t *testing.T) {
 	}
 }
 
+func TestRunFormatSymlinkDirectoryUsesLogicalPatterns(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeCLIFile(t, filepath.Join(root, "real", "a.lua"), "local x=1\n")
+	if err := os.Symlink("real", filepath.Join(root, "linkdir")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	writeCLIFile(t, filepath.Join(root, ".picolspignore"), "linkdir/\n")
+	var stdout, stderr bytes.Buffer
+	code := runFormat([]string{"--check", "--respect-ignores", "--output-format", "summary", "linkdir"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || stdout.Len() != 0 {
+		t.Fatalf("logical ignore for symlink dir: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if err := os.Remove(filepath.Join(root, ".picolspignore")); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runFormat([]string{"--check", "--glob", "linkdir/**/*.lua", "--output-format", "summary", "linkdir"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 || !strings.Contains(stdout.String(), "linkdir/a.lua") {
+		t.Fatalf("logical glob for symlink dir: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runFormat([]string{"--check", "--glob", "real/**/*.lua", "linkdir"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || stdout.Len() != 0 {
+		t.Fatalf("physical glob should not match logical symlink: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
 func TestRunFormatBudgetRefusal(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "big.lua")

@@ -472,7 +472,7 @@ func (d *formatDiscovery) discover(args []string, explicit bool) ([]formatInput,
 				walkRoot = resolved
 			}
 		}
-		base := d.baseRootFor(walkRoot)
+		base := d.baseRootFor(abs)
 		m := d.matcherFor(base)
 		err = filepath.WalkDir(walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -481,12 +481,17 @@ func (d *formatDiscovery) discover(args []string, explicit bool) ([]formatInput,
 			if path == walkRoot {
 				return nil
 			}
+			relToRoot, err := filepath.Rel(walkRoot, path)
+			if err != nil {
+				return nil
+			}
+			logicalPath := filepath.Join(abs, relToRoot)
 			name := entry.Name()
 			if entry.IsDir() {
 				if name == ".git" || (!d.allowHidden && strings.HasPrefix(name, ".")) {
 					return filepath.SkipDir
 				}
-				if m.ignored(path, true) {
+				if m.ignored(logicalPath, true) {
 					return filepath.SkipDir
 				}
 				return nil
@@ -494,25 +499,21 @@ func (d *formatDiscovery) discover(args []string, explicit bool) ([]formatInput,
 			if !d.allowHidden && strings.HasPrefix(name, ".") {
 				return nil
 			}
-			if !isSupportedFormatPath(path) || isBinCartPath(path) {
+			if !isSupportedFormatPath(logicalPath) || isBinCartPath(logicalPath) {
 				return nil
 			}
-			if m.ignored(path, false) {
+			if m.ignored(logicalPath, false) {
 				return nil
 			}
-			rel := relativeForGlob(d.cwd, walkRoot, path)
+			rel := relativeForGlob(d.cwd, abs, logicalPath)
 			if !d.globs.match(rel) {
 				return nil
 			}
-			display := path
-			if rel, err := filepath.Rel(walkRoot, path); err == nil {
-				if arg == "." {
-					display = rel
-				} else {
-					display = filepath.Join(arg, rel)
-				}
+			display := filepath.Join(arg, relToRoot)
+			if arg == "." {
+				display = relToRoot
 			}
-			add(display, path, false)
+			add(display, logicalPath, false)
 			return nil
 		})
 		if err != nil {

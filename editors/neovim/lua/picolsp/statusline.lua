@@ -5,10 +5,12 @@ local M = {}
 M.canonical_uri = uri_util.canonical
 
 M.snapshots = {}
+M.snapshot_owners = {}
 M.last_active_key = nil
 
 function M.reset()
   M.snapshots = {}
+  M.snapshot_owners = {}
   M.last_active_key = nil
 end
 
@@ -43,7 +45,7 @@ function M.buffer_uri(bufnr)
 end
 
 --- Store a pushed snapshot; returns true when state changed.
-function M.store_snapshot(snapshot)
+function M.store_snapshot(snapshot, owner)
   if type(snapshot) ~= "table" or type(snapshot.unit) ~= "table" or type(snapshot.unit.uri) ~= "string" then
     return false
   end
@@ -51,6 +53,7 @@ function M.store_snapshot(snapshot)
   if snapshot.state == "removed" then
     local existed = M.snapshots[uri] ~= nil
     M.snapshots[uri] = nil
+    M.snapshot_owners[uri] = nil
     if existed then
       M.fire_event(uri)
     end
@@ -69,17 +72,36 @@ function M.store_snapshot(snapshot)
     end
   end
   M.snapshots[uri] = copy
+  if owner ~= nil then
+    M.snapshot_owners[uri] = owner
+  end
   M.fire_event(uri)
   return true
 end
 
-function M.store_snapshots(list)
+function M.store_snapshots(list, owner)
   local changed = false
   if type(list) ~= "table" then
     return false
   end
   for _, snapshot in ipairs(list) do
-    if M.store_snapshot(snapshot) then
+    if M.store_snapshot(snapshot, owner) then
+      changed = true
+    end
+  end
+  return changed
+end
+
+function M.remove_owner(owner)
+  if owner == nil then
+    return false
+  end
+  local changed = false
+  for uri, snapshot in pairs(M.snapshots) do
+    if snapshot and M.snapshot_owners[uri] == owner then
+      M.snapshots[uri] = nil
+      M.snapshot_owners[uri] = nil
+      M.fire_event(uri)
       changed = true
     end
   end

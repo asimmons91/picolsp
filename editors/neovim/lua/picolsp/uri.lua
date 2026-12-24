@@ -22,17 +22,92 @@ local function has_valid_percent_escapes(text)
   return true
 end
 
-local function split_path_query_fragment(path)
-  local cut = nil
+local function split_path_and_fragment(path)
   local q = path:find("?", 1, true)
+  local h = path:find("#", 1, true)
+  local cut = nil
   if q then
     cut = q
   end
-  local h = path:find("#", 1, true)
   if h and (not cut or h < cut) then
     cut = h
   end
-  return cut and path:sub(1, cut - 1) or path
+  local path_part = cut and path:sub(1, cut - 1) or path
+  local fragment = nil
+  if h then
+    fragment = path:sub(h + 1)
+  end
+  return path_part, fragment
+end
+
+local function resolve_case_insensitive_path(decoded)
+  local uv = vim.uv or vim.loop
+  local is_windows = vim.fn.has("win32") == 1
+  local is_macos = vim.fn.has("mac") == 1 or vim.fn.has("macunix") == 1 or vim.fn.has("osx") == 1
+  if not is_windows and not is_macos then
+    return decoded
+  end
+  local cur = "/"
+  local rest = decoded
+  if is_windows and decoded:match("^/[A-Za-z]:") then
+    cur = decoded:sub(1, 4)
+    rest = decoded:sub(5)
+  else
+    rest = decoded:sub(2)
+  end
+  local parts = {}
+  for part in rest:gmatch("[^/]+") do
+    parts[#parts + 1] = part
+  end
+  for i, part in ipairs(parts) do
+    local entries = nil
+    local handle = uv and uv.fs_scandir and uv.fs_scandir(cur)
+    if handle then
+      entries = {}
+      while true do
+        local name = uv.fs_scandir_next(handle)
+        if not name then
+          break
+        end
+        entries[#entries + 1] = name
+      end
+    end
+    local match = nil
+    if entries then
+      for _, name in ipairs(entries) do
+        if name == part then
+          match = name
+          break
+        end
+      end
+      if not match then
+        for _, name in ipairs(entries) do
+          if name:lower() == part:lower() then
+            match = name
+            break
+          end
+        end
+      end
+    end
+    if not match then
+      local base = cur
+      if base:sub(-1) ~= "/" then
+        base = base .. "/"
+      end
+      local candidate = base .. part
+      if uv and uv.fs_lstat and uv.fs_lstat(candidate) then
+        match = part
+      else
+        local tail = table.concat(parts, "/", i)
+        return clean_path(base .. tail)
+      end
+    end
+    if cur:sub(-1) ~= "/" then
+      cur = cur .. "/"
+    end
+    cur = cur .. match
+  end
+  return clean_path(cur)
 end
 
 local function clean_path(path)
@@ -100,30 +175,17 @@ function M.canonical(raw)
     -- local paths; canonicalize the common localhost/empty authority cases.
     return raw
   end
-  -- The server's URIToPath/NormalizeURI drops query and fragment components.
-  local path_part = split_path_query_fragment(path)
+  -- The server's URIToPath/NormalizeURI drops query and fragment components
+  -- while net/url.Parse validates path and fragment percent escapes.
+  local path_part, fragment = split_path_and_fragment(path)
   if path_part:sub(1, 1) ~= "/" then
     return raw
   end
-  -- Reject malformed percent escapes like net/url.Parse does.
-  if not has_valid_percent_escapes(path_part) then
+  if not has_valid_percent_escapes(path_part) or (fragment and not has_valid_percent_escapes(fragment)) then
     return raw
   end
   local decoded = clean_path(percent_decode(path_part))
-  local uv = vim.uv or vim.loop
-  local is_windows = vim.fn.has("win32") == 1
-  local real_input = decoded
-  if is_windows and real_input:match("^/[A-Za-z]:") then
-    real_input = real_input:sub(2)
-  end
-  local resolved = uv and uv.fs_realpath and uv.fs_realpath(real_input) or nil
-  if resolved and resolved ~= "" then
-    resolved = resolved:gsub("\\", "/")
-    if is_windows and resolved:match("^[A-Za-z]:") then
-      resolved = "/" .. resolved
-    end
-    decoded = clean_path(resolved)
-  end
+  decoded = resolve_case_insensitive_path(decoded)
   -- Windows drive letters are lowercased by the server's URI encoder.
   decoded = decoded:gsub("^/(%a):", function(drive)
     return "/" .. drive:lower() .. ":"
@@ -156,8 +218,9 @@ function M.path(raw)
   if authority ~= "" and authority:lower() ~= "localhost" then
     return nil
   end
-  local path_part = split_path_query_fragment(path)
-  if path_part:sub(1, 1) ~= "/" or not has_valid_percent_escapes(path_part) then
+  local path_part, fragment = split_path_and_fragment(path)
+  if path_part:sub(1, 1) ~= "/" or not has_valid_percent_escapes(path_part) or
+    (fragment and not has_valid_percent_escapes(fragment)) then
     return nil
   end
   return clean_path(percent_decode(path_part))

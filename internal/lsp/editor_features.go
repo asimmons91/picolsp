@@ -68,6 +68,9 @@ func formattingEligibleDocument(snap *workspace.Snapshot, docURI string) bool {
 	if snap == nil {
 		return false
 	}
+	if snap.MetaFiles[docURI] {
+		return true
+	}
 	if u := snap.RootUnits[docURI]; u != nil && u.Kind != analysis.UnitUnsupported {
 		return true
 	}

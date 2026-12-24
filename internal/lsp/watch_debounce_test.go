@@ -247,6 +247,90 @@ func TestCancelBackgroundIndexDoesNotBlockOnProgressWrite(t *testing.T) {
 	}
 }
 
+type orderedProgressClient struct {
+	protocol.Client
+	events  chan string
+	entered chan struct{}
+	block   chan struct{}
+}
+
+func (c *orderedProgressClient) Progress(_ context.Context, _ *protocol.ProgressParams) error {
+	c.events <- "progress"
+	if c.block != nil {
+		select {
+		case c.entered <- struct{}{}:
+		default:
+		}
+		<-c.block
+	}
+	return nil
+}
+
+func (c *orderedProgressClient) WorkDoneProgressCreate(_ context.Context, _ *protocol.WorkDoneProgressCreateParams) error {
+	c.events <- "create"
+	return nil
+}
+
+func TestBeginIndexProgressSerializedWithInflightProgress(t *testing.T) {
+	srv := NewServer(nil)
+	client := &orderedProgressClient{
+		events: make(chan string, 4), entered: make(chan struct{}, 1), block: make(chan struct{}),
+	}
+	ctx := protocol.WithClient(context.Background(), client)
+	srv.indexMu.Lock()
+	srv.indexGen = 1
+	srv.indexMu.Unlock()
+	oldDone := make(chan struct{})
+	go func() {
+		srv.sendIndexProgress(ctx, 1, protocol.WorkDoneProgressBegin{Kind: "begin", Message: stringPtr("old")})
+		close(oldDone)
+	}()
+	select {
+	case <-client.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("old progress write did not start")
+	}
+	if ev := <-client.events; ev != "progress" {
+		t.Fatalf("first event = %q", ev)
+	}
+	srv.indexMu.Lock()
+	srv.indexGen = 2
+	srv.indexMu.Unlock()
+	newDone := make(chan struct{})
+	go func() {
+		srv.beginIndexProgress(ctx, ctx, 2, client)
+		close(newDone)
+	}()
+	select {
+	case ev := <-client.events:
+		t.Fatalf("new progress event %q raced ahead of in-flight progress write", ev)
+	case <-time.After(75 * time.Millisecond):
+	}
+	close(client.block)
+	select {
+	case <-oldDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("old progress write did not return")
+	}
+	select {
+	case <-newDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("new begin progress did not finish")
+	}
+	var got []string
+	for {
+		select {
+		case ev := <-client.events:
+			got = append(got, ev)
+		default:
+			if len(got) != 2 || got[0] != "create" || got[1] != "progress" {
+				t.Fatalf("new progress event order = %v, want [create progress]", got)
+			}
+			return
+		}
+	}
+}
+
 func TestIndexProgressGenerationDropsStaleEnd(t *testing.T) {
 	srv := NewServer(nil)
 	client := newTestClient()
