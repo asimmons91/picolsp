@@ -297,7 +297,9 @@ The editor settings API uses section `picolsp`. Keys mirror the `.picolsp.json`
 structure (without the file wrapper), scoped per resource/workspace folder.
 Editor settings override file keys and do not modify `.picolsp.json`.
 
-- **VS Code:** settings such as `picolsp.budget.warningThreshold`,
+- **VS Code:** install the standalone
+  [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
+  extension and use settings such as `picolsp.budget.warningThreshold`,
   `picolsp.files.standaloneLuaGlobs`, `picolsp.workspace.exclude`,
   `picolsp.metaFiles`, `picolsp.diagnostics.severities`,
   `picolsp.inlayHints.*`, `picolsp.formatter.*`, `picolsp.lint.*`, and
@@ -308,8 +310,8 @@ Editor settings override file keys and do not modify `.picolsp.json`.
   also contributes language-scoped defaults enabling
   `editor.codeActionsOnSave` `source.fixAll.picolsp` (`"explicit"`) for
   `[pico8]`/`[pico8-lua]`, which users can override or set to `"never"` in a
-  language-scoped block. See
-  [`editors/vscode/README.md`](../editors/vscode/README.md).
+  language-scoped block. See the
+  [extension README](https://github.com/asimmons91/picolsp-vscode#readme).
 - **Neovim:** install the standalone
   [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
   plugin and pass the same server keys under `settings = { ... }` in

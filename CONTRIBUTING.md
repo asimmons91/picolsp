@@ -23,22 +23,15 @@ mise run fuzz-smoke # timed fuzz targets (FUZZTIME=30s default)
 mise run release-dry-run
 ```
 
-VS Code extension checks can be run from its directory:
+Editor plugins live in standalone repositories:
 
-```sh
-cd editors/vscode
-npm ci
-npm test
-npm run test:integration   # uses xvfb-run when available; real server smoke
-npm run package:targets -- --targets linux-x64 --out-dir artifacts
-npm run package:verify -- --targets linux-x64 --out-dir artifacts
-```
-
-The Neovim plugin lives in the standalone
-[`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
-repository; run its headless tests with
-`nvim --headless -u tests/minimal_init.lua` from that checkout (see its README
-for real-server test binaries).
+- Neovim: [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim).
+  Run its headless tests with `nvim --headless -u tests/minimal_init.lua` from
+  that checkout (see its README for real-server test binaries).
+- VS Code: [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode).
+  Run `npm ci`, `npm test`, `npm run test:integration`,
+  `npm run package:targets`, and `npm run package:verify` from that checkout
+  (see its README for packaging details and test server binaries).
 
 ## Specs, fixtures, and quirks workflow
 
@@ -54,9 +47,10 @@ for real-server test binaries).
   When a probe resolves, update `docs/specs/quirks.md`, the relevant domain
   spec, schema (if config-visible), fixtures, and tests together.
 - Update `docs/specs/PHASE_N.md` implementation notes and `CHANGELOG.md`
-  (under `Unreleased` with `Server`/`VS Code` headings) for user-visible
-  changes here. The standalone Neovim plugin maintains its own changelog in
-  `asimmons91/picolsp.nvim`. Keep the schema and docs in sync.
+  (under `Unreleased` with the `Server` heading) for user-visible changes
+  here. The standalone editor plugins maintain their own changelogs in
+  `asimmons91/picolsp.nvim` and `asimmons91/picolsp-vscode`. Keep the schema
+  and docs in sync.
 
 ## Pull requests
 
@@ -64,9 +58,9 @@ for real-server test binaries).
   and update specs/docs when contracts change.
 - No CLA or DCO sign-off is required.
 - Required CI checks (once branch protection is enabled): `fmt-vet`, `lint`,
-  `test`, `cross-build`, `plugins`, and the benchmark gate. Tests run on Linux
-  and cross-build verifies all six release targets compile. Pull requests may
-  be waived by a maintainer with justification.
+  `test`, `cross-build`, and the benchmark gate. Tests run on Linux and
+  cross-build verifies all six release targets compile. Pull requests may be
+  waived by a maintainer with justification.
 - CI never auto-commits fixes; fix findings in the branch.
 - After opening a PR, the maintainer reviews it with the repository's
   `code-review` workflow (up to five rounds) before merge readiness.

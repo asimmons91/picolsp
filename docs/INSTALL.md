@@ -1,23 +1,24 @@
 # Installing PicoLSP
 
 PicoLSP ships as a single static `picolsp` server binary (Linux, macOS, and
-Windows on `amd64`/`arm64`) plus thin editor plugins: the standalone
-[`picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim) Neovim plugin and
-the VS Code extension. The server works with any LSP client over stdio; the
-plugins are optional.
+Windows on `amd64`/`arm64`) plus thin standalone editor plugins:
+[`picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim) for Neovim and
+[`picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode) for VS Code.
+The server works with any LSP client over stdio; the plugins are optional.
 
-> **Current release:** server `v0.5.0`, VS Code extension `vscode/v0.5.0`,
-> and standalone Neovim plugin
+> **Current release:** server `v0.5.0`, standalone VS Code extension
+> [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
+> `v0.5.0`, and standalone Neovim plugin
 > [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
-> `v0.5.0`. Server/VS Code examples below use version `0.5.0`; use the matching
-> version for later releases.
+> `v0.5.0`. Examples below use version `0.5.0`; use the matching version for
+> later releases.
 
 ## Choose an installation path
 
 | You use | Install |
 |---|---|
 | Neovim 0.11+ (including LazyVim) | [Standalone `picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim), with `picolsp` on `PATH`, `cmd`, or verified downloads enabled by default |
-| VS Code 1.150+ | Platform-specific VSIX from the `vscode/v0.5.0` release |
+| VS Code 1.150+ | Platform-specific VSIX from the standalone `picolsp-vscode` `v0.5.0` release |
 | Another LSP client | Manual `picolsp` binary over stdio |
 | CLI only (`tokens`/`check`) | Manual binary or `go install` |
 | Source checkout | `go build ./cmd/picolsp` or `go run ./cmd/picolsp` |
@@ -177,7 +178,10 @@ buffers attach only in a Pico-8 project context by default.
 Requirements: VS Code **1.150+** (`engines.vscode: ^1.150.0`) and one of the
 six platform VSIXs (or a custom `picolsp.binaryPath`).
 
-Download the matching VSIX from the `vscode/v0.5.0` release:
+The extension lives in the standalone
+[`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
+repository. Download the matching VSIX from its
+[`v0.5.0` release](https://github.com/asimmons91/picolsp-vscode/releases/tag/v0.5.0):
 
 | Platform/architecture | VSIX target |
 |---|---|
@@ -196,8 +200,9 @@ Reload VS Code. Each VSIX bundles only the matching `bin/<target>/picolsp`
 (`picolsp.exe` on Windows). If you need a different server binary, set
 `picolsp.binaryPath` in settings. Marketplace and Open VSX publishing are not
 configured; GitHub Releases are the release channel for VSIX assets. See the
-[VS Code README](../editors/vscode/README.md) for settings, commands,
-status-bar behavior, packaging, and verification.
+[extension README](https://github.com/asimmons91/picolsp-vscode#readme) for
+settings, commands, status-bar behavior, packaging, and verification. The old
+`editors/vscode/` directory in this repository is a redirect note only.
 
 Commands include **PicoLSP: Show Version Info**, **Show Budget Breakdown**,
 **Show Logs**, **Restart Language Server**, **Open Documentation**, and
@@ -253,7 +258,9 @@ build and matches the release version for archives/plugin-bundled binaries.
   `:PicoLSPUpdate` to refresh a cached downloaded server binary. Remove the
   plugin from your plugin manager/`runtimepath`; optional server cache lives
   under `stdpath('data')/picolsp/`.
-- **VS Code extension:** install the new VSIX (or uninstall the extension from
-  the Extensions view). `binaryPath` overrides are user-managed.
+- **VS Code extension:** update the standalone
+  [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
+  extension by installing the new VSIX (or uninstall it from the Extensions
+  view). `binaryPath` overrides are user-managed.
 - **CLI/go install:** replace the binary or rerun `go install` with the new
   tag.

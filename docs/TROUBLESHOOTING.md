@@ -34,8 +34,10 @@ In editors:
   `:PicoLSPInfo` for plugin/server/PICO-8 versions and `:checkhealth picolsp`
   for setup status, filetype detection registration, LSP config/enabled
   state, resolved binary, and active clients.
-- **VS Code extension:** open **PicoLSP: Show Logs** (the `PicoLSP` output
-  channel); `picolsp.trace.server` controls language-client tracing. **Show
+- **VS Code extension:** the standalone
+  [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
+  extension writes to the **`PicoLSP`** output channel; open **PicoLSP: Show
+  Logs**. `picolsp.trace.server` controls language-client tracing. **Show
   Version Info** reports extension, server, PICO-8, and protocol versions.
 - When reporting an issue, include the server `version --json` output,
   plugin/editor versions, PICO-8 version/platform, OS/arch, a minimal `.p8`
@@ -52,9 +54,9 @@ In editors:
   false` to disable). If `opts.cmd` is set, `:PicoLSPUpdate` refuses to
   overwrite it. Check `:checkhealth picolsp`.
 - **VS Code binary resolution:** `picolsp.binaryPath` (if non-empty) → bundled
-  `bin/<target>/picolsp[.exe]`. The extension does not download binaries at
-  runtime; install the VSIX matching your OS/architecture or set
-  `picolsp.binaryPath`.
+  `bin/<target>/picolsp[.exe]` in the standalone `picolsp-vscode` extension.
+  The extension does not download binaries at runtime; install the VSIX
+  matching your OS/architecture or set `picolsp.binaryPath`.
 - **Version compatibility:** bundled plugins require server `MIN_SERVER_VERSION`
   `0.5.0` and budget protocol `[1]`. A server older than the minimum or
   without a common custom budget protocol version shows an error and disables
