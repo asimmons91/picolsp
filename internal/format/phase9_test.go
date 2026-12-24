@@ -212,3 +212,29 @@ func TestPhase9RangeCart(t *testing.T) {
 		t.Fatalf("cart range got:\n%q\nwant:\n%q", got, want)
 	}
 }
+
+func TestPhase9RangePreservesTrailingCommentsAndIgnore(t *testing.T) {
+	in := "local x=1 -- keep\n-- picolsp: ignore\nlocal   y=2\nlocal z=3\n"
+	res, err := FormatRangePhase9([]byte(in), false, Options{}, 0, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := applyEdits(in, res.Edits)
+	want := "local x = 1 -- keep\n-- picolsp: ignore\nlocal   y=2\nlocal z = 3\n"
+	if got != want {
+		t.Fatalf("range comment/ignore got:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestPhase9RangeSameLineStatements(t *testing.T) {
+	in := "x=1; y=2 -- keep\n"
+	res, err := FormatRangePhase9([]byte(in), false, Options{}, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := applyEdits(in, res.Edits)
+	want := "x = 1; y = 2 -- keep\n"
+	if got != want {
+		t.Fatalf("same-line range got:\n%q\nwant:\n%q", got, want)
+	}
+}

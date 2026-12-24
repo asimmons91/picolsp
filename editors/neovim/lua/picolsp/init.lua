@@ -313,7 +313,7 @@ end
 local FORMAT_TIMEOUT_MS = 1000
 
 local function write_buffer(bufnr, file)
-  local bang = vim.fn.expand("<bang>") == "!" and "!" or ""
+  local bang = vim.v.cmdbang == 1 and "!" or ""
   local cmd = "silent noautocmd write" .. bang
   local target = file or ""
   local current = vim.api.nvim_buf_get_name(bufnr)
