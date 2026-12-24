@@ -23,7 +23,7 @@
         "startCharacter": 0,
         "endLine": 3,
         "endCharacter": 0,
-        "newText": "  ---@diagnostic disable-next-line: undefined-global\n"
+        "newText": "  ---@diagnostic disable-next-line: undefined-global, unused-local\n"
       }
     ]
   },

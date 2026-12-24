@@ -165,13 +165,13 @@ is required for the current release process.
   - `plugins`: Neovim headless tests; VS Code `npm ci`, unit tests/build,
     extension-host smoke under Xvfb, and one-target VSIX packaging/verification
     smoke (`linux-x64`).
-  - `benchmark`: PRs touching Go code and pushes to `main`; runs
+  - `benchmark`: pushes to `main` only (not pull requests); runs
     `go test -run '^$' -bench . -benchmem -count=10 ./internal/...`, fetches
     `latest.txt` from the `benchmarks` branch, compares with `benchstat` and
     `scripts/benchmark-gate.mjs`, uploads artifacts, and updates the baseline
     on `main` (creating the orphan `benchmarks` branch on first run). If the
-    branch does not exist yet, PRs warn and skip the gate until `main` seeds
-    it.
+    branch does not exist yet, `main` warns and skips the gate until the
+    baseline is seeded.
   - `fuzz-smoke`: only `main` pushes and `workflow_dispatch` (non-blocking on
     PRs), default 30s per target; crash artifacts uploaded on failure.
   - `govulncheck`: `mise run vuln` (`govulncheck ./...` pinned in `mise.toml`).
@@ -182,9 +182,9 @@ is required for the current release process.
 - `.github/dependabot.yml`: weekly updates for Go modules, GitHub Actions, and
   `editors/vscode` npm dependencies; no auto-merge.
 - Required status checks once branch protection is enabled: `fmt-vet`,
-  `lint`, `test`, `cross-build`, `plugins`, and the benchmark gate. A
-  maintainer may waive a benchmark gate with the `benchmark-regression-ok` PR
-  label plus justification.
+  `lint`, `test`, `cross-build`, and `plugins`. Benchmark tracking runs on
+  `main` pushes (not PRs), so the benchmark gate protects `main` after merge
+  and updates the baseline there.
 
 ### 4.2 Lint policy
 

@@ -121,6 +121,217 @@
             "malformed-annotation": {
               "$ref": "#/$defs/severity"
             }
+,
+            "almost-swapped": {
+              "$ref": "#/$defs/severity"
+            },
+            "duplicate-keys": {
+              "$ref": "#/$defs/severity"
+            },
+            "constant-table-comparison": {
+              "$ref": "#/$defs/severity"
+            },
+            "if-same-then-else": {
+              "$ref": "#/$defs/severity"
+            },
+            "ifs-same-cond": {
+              "$ref": "#/$defs/severity"
+            },
+            "type-check-inside-call": {
+              "$ref": "#/$defs/severity"
+            },
+            "suspicious-reverse-loop": {
+              "$ref": "#/$defs/severity"
+            },
+            "unbalanced-assignments": {
+              "$ref": "#/$defs/severity"
+            },
+            "unreachable-code": {
+              "$ref": "#/$defs/severity"
+            },
+            "same-scope-redeclaration": {
+              "$ref": "#/$defs/severity"
+            },
+            "and-or-fallback": {
+              "$ref": "#/$defs/severity"
+            },
+            "empty-if": {
+              "$ref": "#/$defs/severity"
+            },
+            "empty-loop": {
+              "$ref": "#/$defs/severity"
+            },
+            "conflicting-callbacks": {
+              "$ref": "#/$defs/severity"
+            },
+            "non-global-callback": {
+              "$ref": "#/$defs/severity"
+            },
+            "must-use-call": {
+              "$ref": "#/$defs/severity"
+            },
+            "unused-local": {
+              "$ref": "#/$defs/severity"
+            },
+            "unused-parameter": {
+              "$ref": "#/$defs/severity"
+            },
+            "shadowed-local": {
+              "$ref": "#/$defs/severity"
+            },
+            "compound-assignment": {
+              "$ref": "#/$defs/severity"
+            },
+            "list-append-idiom": {
+              "$ref": "#/$defs/severity"
+            },
+            "print-shorthand": {
+              "$ref": "#/$defs/severity"
+            },
+            "unfolded-sign-literal": {
+              "$ref": "#/$defs/severity"
+            },
+            "call-sugar-parens": {
+              "$ref": "#/$defs/severity"
+            },
+            "unscoped-global-write": {
+              "$ref": "#/$defs/severity"
+            },
+            "misspelled-global": {
+              "$ref": "#/$defs/severity"
+            },
+            "shadowed-builtin": {
+              "$ref": "#/$defs/severity"
+            },
+            "callback-typo": {
+              "$ref": "#/$defs/severity"
+            },
+            "self-comparison": {
+              "$ref": "#/$defs/severity"
+            },
+            "constant-condition": {
+              "$ref": "#/$defs/severity"
+            },
+            "cyclomatic-complexity": {
+              "$ref": "#/$defs/severity"
+            },
+            "parenthese-conditions": {
+              "$ref": "#/$defs/severity"
+            },
+            "multiple-statements": {
+              "$ref": "#/$defs/severity"
+            },
+            "mixed-table": {
+              "$ref": "#/$defs/severity"
+            },
+            "unnecessary-string-escape": {
+              "$ref": "#/$defs/severity"
+            }
+          }
+        }
+      }
+    },
+    "lint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "type": "string",
+          "enum": ["off", "recommended", "strict"],
+          "default": "recommended",
+          "description": "Lint rule preset; recommended is the default, off disables lint rules, strict adds stricter checks."
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "empty-if": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "commentsCount": {
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            },
+            "empty-loop": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "commentsCount": {
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            },
+            "shadowed-local": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ignorePattern": {
+                  "type": "string",
+                  "default": "^_"
+                }
+              }
+            },
+            "unused-local": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ignorePattern": {
+                  "type": "string",
+                  "default": "^_"
+                }
+              }
+            },
+            "unused-parameter": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ignorePattern": {
+                  "type": "string",
+                  "default": "^_"
+                },
+                "allowUnusedSelf": {
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            },
+            "unscoped-global-write": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ignorePattern": {
+                  "type": "string",
+                  "default": "^_"
+                }
+              }
+            },
+            "cyclomatic-complexity": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "maximumComplexity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000,
+                  "default": 40
+                }
+              }
+            },
+            "multiple-statements": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "oneLineIf": {
+                  "type": "string",
+                  "enum": ["breakReturnOnly", "allow", "deny"],
+                  "default": "breakReturnOnly"
+                }
+              }
+            }
           }
         }
       }
@@ -184,7 +395,7 @@
         "callParentheses": {
           "type": "string",
           "enum": ["always", "noSingleString", "noSingleTable", "none", "input"],
-          "default": "always"
+          "default": "none"
         },
         "spaceAfterFunctionNames": {
           "type": "string",

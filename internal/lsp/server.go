@@ -229,7 +229,10 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 		DocumentFormattingProvider:      protocol.Boolean(true),
 		DocumentRangeFormattingProvider: protocol.Boolean(true),
 		CodeActionProvider: &protocol.CodeActionOptions{
-			CodeActionKinds: []protocol.CodeActionKind{protocol.CodeActionKindQuickFix},
+			CodeActionKinds: []protocol.CodeActionKind{
+				protocol.CodeActionKindQuickFix,
+				protocol.CodeActionKind("source.fixAll.picolsp"),
+			},
 		},
 		SemanticTokensProvider: &protocol.SemanticTokensOptions{
 			Legend: protocol.SemanticTokensLegend{
@@ -803,6 +806,20 @@ func (s *Server) convertDiagnostics(snap *workspace.Snapshot, diags []analysis.D
 			Code:     protocol.String(d.Code),
 			Source:   protocol.NewOptional("PicoLSP"),
 			Message:  protocol.String(d.Message),
+		}
+		if len(d.Tags) > 0 {
+			var tags []protocol.DiagnosticTag
+			for _, tag := range d.Tags {
+				switch tag {
+				case "unnecessary":
+					tags = append(tags, protocol.DiagnosticTagUnnecessary)
+				case "deprecated":
+					tags = append(tags, protocol.DiagnosticTagDeprecated)
+				}
+			}
+			if len(tags) > 0 {
+				pd.Tags = protocol.NewDiagnosticTags(tags...)
+			}
 		}
 		for _, rel := range d.Related {
 			relText, ok := texts[rel.URI]

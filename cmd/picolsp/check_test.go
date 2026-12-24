@@ -309,3 +309,45 @@ func TestCheckUsageAndIOErrors(t *testing.T) {
 		t.Fatalf("write failure exit=%d", code)
 	}
 }
+
+func TestCheckLintDiagnosticsAndConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lint.lua")
+	writeCLIFile(t, path, "print(1)\n")
+	var stdout, stderr bytes.Buffer
+	if code := runIO([]string{"check", path}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("lint check exit = %d, stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "hint print-shorthand:") || !strings.Contains(stdout.String(), "saves 1 token") {
+		t.Fatalf("human lint output = %q", stdout.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runIO([]string{"check", "--json", path}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("lint JSON exit = %d, stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"code":"print-shorthand"`) || !strings.Contains(stdout.String(), `"severity":"hint"`) {
+		t.Fatalf("lint JSON output = %s", stdout.String())
+	}
+	// lint.preset=off disables lint diagnostics from workspace config.
+	writeCLIFile(t, filepath.Join(dir, ".picolsp.json"), `{"lint":{"preset":"off"}}`)
+	stdout.Reset()
+	stderr.Reset()
+	if code := runIO([]string{"check", "--json", path}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("lint-off JSON exit = %d", code)
+	}
+	if strings.Contains(stdout.String(), "print-shorthand") {
+		t.Fatalf("lint-off still reported lint: %s", stdout.String())
+	}
+	// Severity override can enable a strict rule and fail check as error.
+	writeCLIFile(t, filepath.Join(dir, ".picolsp.json"), `{"lint":{"preset":"strict"},"diagnostics":{"severities":{"unscoped-global-write":"error"}}}`)
+	writeCLIFile(t, path, "g=1\nprint(g)\n")
+	stdout.Reset()
+	stderr.Reset()
+	if code := runIO([]string{"check", "--json", path}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("strict error lint exit = %d, stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"code":"unscoped-global-write"`) || !strings.Contains(stdout.String(), `"severity":"error"`) {
+		t.Fatalf("strict lint JSON = %s", stdout.String())
+	}
+}

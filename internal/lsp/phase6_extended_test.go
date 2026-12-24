@@ -253,7 +253,7 @@ func TestLSPPhase6CodeActionsSuppressExtendAndCleanup(t *testing.T) {
 		t.Fatalf("suppress action metadata = %+v", suppress)
 	}
 	got := applyCodeAction(t, code, suppress, docURI, EncodingUTF16)
-	want := "if true then\n  ---@diagnostic disable-next-line: operator-type-mismatch, undefined-global\n  local x = \"s\" + 1 + missing\nend\n"
+	want := "if true then\n  ---@diagnostic disable-next-line: operator-type-mismatch, undefined-global, unused-local\n  local x = \"s\" + 1 + missing\nend\n"
 	if got != want {
 		t.Fatalf("suppressed = %q, want %q", got, want)
 	}
@@ -298,7 +298,7 @@ func TestLSPPhase6CodeActionsSuppressExtendAndCleanup(t *testing.T) {
 		t.Fatalf("no extend suppress action: %+v", acts)
 	}
 	got = applyCodeAction(t, extendCode, suppress, extendURI, EncodingUTF16)
-	if got != "---@diagnostic disable-next-line: operator-type-mismatch, undefined-global\r\nlocal x = \"s\" + 1 + missing\r\n" {
+	if got != "---@diagnostic disable-next-line: operator-type-mismatch, undefined-global, unused-local\r\nlocal x = \"s\" + 1 + missing\r\n" {
 		t.Fatalf("extended directive = %q", got)
 	}
 
@@ -751,7 +751,7 @@ func TestLSPPhase6ReviewFixes(t *testing.T) {
 			t.Fatalf("suppress action missing for long-string fixture: %+v", actions)
 		}
 		got := applyCodeAction(t, code, suppress, docURI, EncodingUTF16)
-		want := "local s = [[\n---@diagnostic disable-next-line: assign-type-mismatch ]]\n---@diagnostic disable-next-line: operator-type-mismatch\nlocal x = \"s\" + 1\n"
+		want := "local s = [[\n---@diagnostic disable-next-line: assign-type-mismatch ]]\n---@diagnostic disable-next-line: operator-type-mismatch, unused-local\nlocal x = \"s\" + 1\n"
 		if got != want {
 			t.Fatalf("suppress on long-string line = %q, want %q", got, want)
 		}
@@ -951,7 +951,7 @@ func TestLSPPhase6SuppressAfterDocBlock(t *testing.T) {
 		t.Fatalf("suppress action missing: %+v", actions)
 	}
 	got := applyCodeAction(t, code, suppress, docURI, EncodingUTF16)
-	want := "---@type string\n---@diagnostic disable-next-line: assign-type-mismatch\nlocal x = 1\n"
+	want := "---@type string\n---@diagnostic disable-next-line: assign-type-mismatch, unused-local\nlocal x = 1\n"
 	if got != want {
 		t.Fatalf("doc block suppress edit = %q, want %q", got, want)
 	}

@@ -42,9 +42,17 @@ func configHash(cfg config.Config) string {
 	b.WriteString(strings.Join(cfg.Files.StandaloneLuaGlobs, "\x1f"))
 	b.WriteString("|exclude=")
 	b.WriteString(strings.Join(cfg.Workspace.Exclude, "\x1f"))
-	fmt.Fprintf(&b, "|budget=%d/%t/%t|meta=%s|exp=%t|sev=",
+	fmt.Fprintf(&b, "|budget=%d/%t/%t|meta=%s|exp=%t|lint=%s/%t/%t/%s/%s/%s/%t/%s/%d/%s|fmt=%d/%s/%s/%s/%s/%s/%s/%t|sev=",
 		cfg.Budget.WarningThreshold, cfg.Budget.Warnings, cfg.Budget.CodeLens,
-		strings.Join(cfg.MetaFiles, "\x1f"), cfg.Experimental.BudgetNotifications)
+		strings.Join(cfg.MetaFiles, "\x1f"), cfg.Experimental.BudgetNotifications,
+		cfg.Lint.Preset, cfg.Lint.EmptyIfCommentsCount, cfg.Lint.EmptyLoopCommentsCount,
+		cfg.Lint.ShadowedLocalIgnorePattern, cfg.Lint.UnusedLocalIgnorePattern,
+		cfg.Lint.UnusedParameterIgnorePattern, cfg.Lint.UnusedParameterAllowUnusedSelf,
+		cfg.Lint.UnscopedGlobalWriteIgnorePattern, cfg.Lint.CyclomaticMaximumComplexity,
+		cfg.Lint.MultipleStatementsOneLineIf,
+		cfg.Formatter.ColumnWidth, cfg.Formatter.LineEndings, cfg.Formatter.QuoteStyle,
+		cfg.Formatter.CallParentheses, cfg.Formatter.SpaceAfterFunctionNames,
+		cfg.Formatter.BlockNewlineGaps, cfg.Formatter.CollapseSimpleStatement, cfg.Formatter.SortRequires)
 	keys := make([]string, 0, len(cfg.Diagnostics.Severities))
 	for k := range cfg.Diagnostics.Severities {
 		keys = append(keys, k)

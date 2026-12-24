@@ -83,8 +83,7 @@ Use the GitHub issue forms:
   vulnerability reporting as described in [`SECURITY.md`](SECURITY.md).
 
 Label taxonomy: `bug`, `enhancement`, `spec`, `fixtures`, `pico8-update`,
-`plugins`, `ci`, `docs`, `good first issue`, `benchmark-regression-ok` (PR
-waiver label with justification).
+`plugins`, `ci`, `docs`, `good first issue`.
 
 ## Code of conduct
 

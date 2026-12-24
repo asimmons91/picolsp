@@ -1,8 +1,9 @@
 # Formatting and Editor Experience Specification
 
-**Status:** Stable (Phase 6 implemented; see [PHASE_6.md](PHASE_6.md) §10).
-A proposed [PHASE_9.md](PHASE_9.md) specifies a superseding StyLua-parity
-opinionated formatter; this spec remains current until Phase 9 is implemented.
+**Status:** Stable (Phase 6/9/10 implemented; see [PHASE_6.md](PHASE_6.md),
+[PHASE_9.md](PHASE_9.md), and [linting.md](linting.md)). The Phase 9/10
+opinionated formatter and lint quick fixes supersede the Phase 6
+whitespace-only formatting and quick-fix scope where they overlap.
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [PHASE_6.md](PHASE_6.md),
 [PHASE_4.md](PHASE_4.md), [PHASE_2.md](PHASE_2.md),

@@ -75,6 +75,18 @@
         "path": "./syntaxes/pico8.tmLanguage.json"
       }
     ],
+    "configurationDefaults": {
+      "[pico8]": {
+        "editor.codeActionsOnSave": {
+          "source.fixAll.picolsp": "explicit"
+        }
+      },
+      "[pico8-lua]": {
+        "editor.codeActionsOnSave": {
+          "source.fixAll.picolsp": "explicit"
+        }
+      }
+    },
     "commands": [
       {
         "command": "picolsp.restartServer",
@@ -255,7 +267,7 @@
             "none",
             "input"
           ],
-          "default": "always",
+          "default": "none",
           "scope": "resource",
           "description": "Parentheses normalization for single string/table call sugar."
         },
@@ -299,6 +311,23 @@
           "default": false,
           "scope": "resource",
           "description": "Sort consecutive top-level local require blocks."
+        },
+        "picolsp.lint.preset": {
+          "type": "string",
+          "enum": [
+            "off",
+            "recommended",
+            "strict"
+          ],
+          "default": "recommended",
+          "scope": "resource",
+          "description": "Lint rule preset; recommended enables low-noise correctness and token-saving rules, strict adds stricter checks, off disables lint rules."
+        },
+        "picolsp.lint.options": {
+          "type": "object",
+          "default": {},
+          "scope": "resource",
+          "description": "Per-rule lint options keyed by rule code (for example {\"empty-if\":{\"commentsCount\":false}})."
         },
         "picolsp.experimental.budgetNotifications": {
           "type": "boolean",

@@ -1,7 +1,7 @@
 # Phase 9 — Opinionated Formatter (StyLua Parity for PICO-8 Lua)
 
-**Status:** Stable (Phase 9 implemented; Phase 10 proposes token-saving
-follow-ups in §7.3/§12 once implemented)
+**Status:** Stable (Phase 9 implemented; Phase 10 token-saving formatter
+defaults/invariants are implemented as described in §7.3/§12)
 **Phase:** 9
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -39,7 +39,7 @@ Resolved decisions:
   idempotent and verified; no general Lua support.
 - **Defaults:** hybrid picolsp defaults — 2-space indentation via LSP
   `FormattingOptions`, `columnWidth = 80`, line endings `preserve`,
-  `quoteStyle = autoPreferDouble`, `callParentheses = always`,
+  `quoteStyle = autoPreferDouble`, `callParentheses = none`,
   `spaceAfterFunctionNames = never`, `blockNewlineGaps = never`,
   `collapseSimpleStatement = never`, `sortRequires = false`.
 - **Config:** camelCase options under `formatter` in `.picolsp.json` and the
@@ -499,7 +499,7 @@ allows only these keys:
 | `formatter.columnWidth` | integer 0–1000 (`0` = no width wrapping) | `80` |
 | `formatter.lineEndings` | `preserve`, `unix`, `windows` | `preserve` |
 | `formatter.quoteStyle` | `autoPreferDouble`, `autoPreferSingle`, `forceDouble`, `forceSingle` | `autoPreferDouble` |
-| `formatter.callParentheses` | `always`, `noSingleString`, `noSingleTable`, `none`, `input` | `always` |
+| `formatter.callParentheses` | `always`, `noSingleString`, `noSingleTable`, `none`, `input` | `none` |
 | `formatter.spaceAfterFunctionNames` | `never`, `definitions`, `calls`, `always` | `never` |
 | `formatter.blockNewlineGaps` | `never`, `preserve` | `never` |
 | `formatter.collapseSimpleStatement` | `never`, `input`, `functionOnly`, `conditionalOnly`, `always` | `never` |
@@ -586,11 +586,13 @@ added.
   for formatter setting mapping/overrides/defaults plus extension-host smoke
   coverage for document formatting and `editor.formatOnSave`; update plugin
   READMEs and settings tables.
-- **Phase 10 extension (proposed):** [PHASE_10.md](PHASE_10.md) §9 extends
+- **Phase 10 extension (implemented):** [PHASE_10.md](PHASE_10.md) §9 extends
   the Neovim save hook with default-on `fix_on_save` running
-  `source.fixAll.picolsp` before formatting, and documents VS Code built-in
-  `editor.codeActionsOnSave` (`source.fixAll.picolsp`) alongside
-  `editor.formatOnSave`; formatter provider semantics above remain pure.
+  `source.fixAll.picolsp` before formatting, contributes language-scoped
+  VS Code `editor.codeActionsOnSave` defaults enabling
+  `source.fixAll.picolsp` for `[pico8]`/`[pico8-lua]`, and documents it
+  alongside `editor.formatOnSave`; formatter provider semantics above remain
+  pure.
 
 ## 8. Verification, budgets, and tests
 
@@ -825,13 +827,12 @@ case-insensitive CLI-side):
 
 ## 12. Follow-up candidates (deferred)
 
-These token-count edge cases are recorded for potential later formatter
-changes. Current normative rules and defaults above remain unchanged for
-now. [PHASE_10.md](PHASE_10.md) §6 proposes resolving both candidates once
-Phase 10 lands: `callParentheses` default becomes `none`, and unary
-sign/numeric-literal adjacency becomes an atomic formatter invariant. Until
-then, the Phase 9 defaults below describe the current implementation
-baseline.
+These token-count edge cases were resolved by Phase 10
+([PHASE_10.md](PHASE_10.md) §6): `callParentheses` defaults to `none`, and
+unary sign/numeric-literal adjacency is an atomic formatter invariant that
+never inserts whitespace/newlines between the sign and literal while
+normalizing removable trivia. The notes below retain the original follow-up
+rationale.
 
 - **Unary sign-folding guard:** PICO-8 folds unary `-`/`~` into an immediately
   adjacent numeric literal (`TOK-001`/`TOK-002`). Inserting whitespace or a
@@ -843,17 +844,13 @@ baseline.
   Follow-up candidate: make that pair unbreakable (never insert whitespace/
   newline between them) and/or add a post-format folded-sign adjacency check
   or token-delta tracking.
-- **Call-parenthesis token increases:** default `callParentheses = always`
-  deliberately adds an opening `(` token (+1 per conversion) for string/table
-  call sugar (`f "x"` → `f("x")`, `f{...}` → `f({...})`, `t:m"x"` →
-  `t:m("x")`). Other non-`input` modes can add parentheses to the opposite
-  call form; `quoteStyle`, separators, layout, and sorting do not change
-  token counts (commas/semicolons/closers/comments/whitespace are free;
-  strings stay one token). Verification canonicalizes call parentheses and
-  budget refusal only triggers at the 8192-token limit, so under-limit token
-  increases are allowed. Follow-up candidate: token-delta reporting/warning,
-  CLI/LSP visibility, or reconsidering `input` for token-sensitive projects;
-  default stays `always` for now.
+- **Call-parenthesis token increases (resolved):** the original follow-up
+  noted that `callParentheses = always` added an opening `(` token (+1 per
+  conversion) for string/table call sugar. Phase 10 changes the default to
+  `none` (token-minimizing), gates `call-sugar-parens` against explicit
+  token-increasing formatter modes, and reports exact token deltas in lint
+  suggestions. `quoteStyle`, separators, layout, and sorting still do not
+  change token counts.
 - **Shift-operator adjacency quirk:** malformed `<<`/`>>` plus a directly
   adjacent two-character operator (`a>>-=1` = 5 tokens vs `a>> -=1` = 4) is
   only reduced by operator spacing, and malformed statements are left

@@ -23,12 +23,14 @@ require('picolsp').setup({
   -- server_version = '0.4.0',           -- pinned release version
   -- lua_attachment = 'auto',            -- auto | always | never
   -- format_on_save = true,              -- format attached buffers before write
+  -- fix_on_save = true,                 -- apply safe lint auto-fixes before formatting
   -- server_log_level = 'warn',
   -- log_file = nil,                      -- default: stdpath('cache')/picolsp/picolsp.log
   settings = {
     -- Mirrors the server's picolsp settings section; .picolsp.json remains
     -- the repo-shared configuration.
     -- budget = { warningThreshold = 90 },
+    -- lint = { preset = 'recommended' },
   },
 })
 ```
@@ -195,7 +197,36 @@ vim.keymap.set('n', '<leader>pb', '<cmd>PicoLSPBudget<cr>', { desc = 'PicoLSP bu
 vim.keymap.set('n', '<leader>pl', '<cmd>PicoLSPLog<cr>', { desc = 'PicoLSP log' })
 ```
 
-## Formatting and format on save
+## Linting, quick fixes, and fix/format on save
+
+Lint diagnostics come from the server using its standard LSP diagnostics;
+`lint.preset` defaults to `recommended` (`off` disables, `strict` adds
+stricter checks). Use Neovim's built-in quick-fix UI
+(`vim.lsp.buf.code_action()`, or LazyVim's default quick-fix mapping) to
+apply a single lint quick fix or suppress a diagnostic with
+`---@diagnostic`. The server advertises `source.fixAll.picolsp` for
+document-scoped auto-fix all.
+
+The save hook runs **both** lint auto-fix and formatting by default:
+`fix_on_save = true` requests `source.fixAll.picolsp` and applies its edits
+first, then `format_on_save = true` requests document formatting, then writes.
+Newly added lint-fix code is therefore formatted before writing. Disable
+either independently:
+
+```lua
+require('picolsp').setup({
+  fix_on_save = false,     -- keep formatting, skip lint auto-fix
+  -- format_on_save = false, -- skip formatting
+})
+```
+
+If either step fails (for example a server error, verification/budget
+refusal, timeout, or edit-application failure), the write is aborted: the
+file is not modified, the buffer stays modified, and an error notification
+names the failure. Buffers without an attached PicoLSP client write normally;
+with both options `false` no save hook is installed.
+
+## Formatting
 
 Formatting uses the PicoLSP server's standard LSP document/range formatting
 providers; the plugin does not add formatting commands or default keymaps.
@@ -209,21 +240,11 @@ vim.keymap.set('n', '<leader>pf', '<cmd>lua vim.lsp.buf.format({ async = false }
 
 Format on save is **enabled by default** for PicoLSP-attached buffers
 (`pico8`, `pico8-lua`, and opted-in `lua` buffers according to
-`lua_attachment`). Before writing, the plugin synchronously requests
-`textDocument/formatting` using the buffer's `tabstop`/`expandtab`
-formatting options, applies the edits, and then writes the file. Disable it
-per setup:
-
-```lua
-require('picolsp').setup({
-  format_on_save = false,
-})
-```
-
-If formatting fails (for example a server verification/budget refusal or a
-timeout), the write is aborted: the file is not modified, the buffer stays
-modified, and an error notification reports the failure. Buffers without an
-attached PicoLSP client write normally.
+`lua_attachment`), together with `fix_on_save`. Before writing, the plugin
+synchronously requests `source.fixAll.picolsp` (when `fix_on_save` is true),
+applies the edits, then requests `textDocument/formatting` using the buffer's
+`tabstop`/`expandtab` formatting options (when `format_on_save` is true), and
+writes the file. Formatting behavior on failure matches the save hook above.
 
 Formatter style options use the existing `settings` pass-through table and
 the server's `picolsp` configuration section (`.picolsp.json` remains the
@@ -236,7 +257,7 @@ require('picolsp').setup({
       columnWidth = 80,
       lineEndings = 'preserve',
       quoteStyle = 'autoPreferDouble',
-      callParentheses = 'always',
+      callParentheses = 'none',
       spaceAfterFunctionNames = 'never',
       blockNewlineGaps = 'never',
       collapseSimpleStatement = 'never',

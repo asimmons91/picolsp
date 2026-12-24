@@ -1437,9 +1437,9 @@ sustainable as a hobby project across Pico-8 and editor changes.
 ## Phase 9 — Opinionated formatter (StyLua parity for PICO-8 Lua)
 
 **Status:** Implemented (Phase 9 formatter core and editor formatting; see
-[PHASE_9.md](specs/PHASE_9.md)). Phase 10 proposes changing two formatter
-token defaults/invariants once implemented; current defaults remain the Phase
-9 baseline until then.
+[PHASE_9.md](specs/PHASE_9.md)). Phase 10 is implemented and updates two
+formatter token defaults/invariants (call parentheses `none`, unary
+sign/literal adjacency).
 
 **Goal:** Upgrade the Phase 6 whitespace/indentation-only formatter to an
 opinionated, deterministic, width-aware pretty-printer with feature parity
@@ -1509,18 +1509,18 @@ invariants.
 
 ### Remaining open items
 None; all draft questions are resolved in [PHASE_9.md](specs/PHASE_9.md).
-Phase 9 is implemented. Deferred token-count edge-case follow-ups (unary
-sign-folding guard and call-parenthesis token increases) are noted in
-[PHASE_9.md](specs/PHASE_9.md) §12 and [BACKLOG.md](BACKLOG.md); Phase 10
-(proposed) resolves them, while current Phase 9 defaults remain unchanged
-until Phase 10 is implemented.
+Phase 9 is implemented. Phase 10 resolves the deferred token-count edge-case
+follow-ups (unary sign-folding guard and call-parenthesis token increases):
+`formatter.callParentheses` defaults to `none` and unary sign/number-literal
+adjacency is an atomic invariant.
 
 ---
 
 ## Phase 10 — PICO-8-aware linter, quick fixes, and editor integration
 
-**Status:** Proposed (spec complete and ready for implementation; see
-[PHASE_10.md](specs/PHASE_10.md)).
+**Status:** Implemented (Phase 10 linter, quick fixes, auto-fix on save,
+formatter conflict resolution, config/CLI/editor integration, tests, and docs;
+see [PHASE_10.md](specs/PHASE_10.md) and [linting.md](specs/linting.md)).
 
 **Goal:** Add a PICO-8-aware linter (default preset `recommended`) with
 selene-inspired generic Lua rules, PICO-8 callback/catalog/type-aware rules,
@@ -1561,7 +1561,9 @@ saving where possible.
   and VS Code; Neovim default-on `fix_on_save` unified abortable save hook
   (source fix-all then formatting, alongside existing `format_on_save`);
   VS Code `picolsp.lint.*` settings schema/mapping/override tests plus
-  documented built-in `editor.codeActionsOnSave` (`source.fixAll.picolsp`) +
+  language-scoped `configurationDefaults` enabling built-in
+  `editor.codeActionsOnSave` (`source.fixAll.picolsp`, overridable/disableable
+  in matching language-scoped settings) alongside documented
   `editor.formatOnSave` extension-host smoke; no custom lint logic/keymaps or
   extension-owned save listener.
 - **Tests/docs:** `testdata/lint/` corpus, quick-fix/round-trip/fuzz/
@@ -1580,10 +1582,11 @@ saving where possible.
   quick fixes through standard UI with settings pass-through and integration
   tests.
 - Auto-fix on save is implemented end-to-end: Neovim `fix_on_save` default-on
-  source fix-all then formatting in the abortable save hook; VS Code built-in
-  `editor.codeActionsOnSave` (`source.fixAll.picolsp`) plus
-  `editor.formatOnSave` documented and tested; save-time fix + format
-  round-trips preserve non-code bytes.
+  source fix-all then formatting in the abortable save hook; VS Code
+  contributes a language-scoped default for built-in
+  `editor.codeActionsOnSave` (`source.fixAll.picolsp`) and documents/tests it
+  with `editor.formatOnSave`; save-time fix + format round-trips preserve
+  non-code bytes.
 - Token-saving formatter conflict resolution is implemented and tested
   (default `callParentheses = none`, sign/literal atomic invariant,
   conflict-gated `call-sugar-parens`), with updated Phase 9 tests/docs and
@@ -1615,15 +1618,23 @@ saving where possible.
   planners; auto-fix on save composes source fix-all then formatting (formatter
   stays pure; no semantic rewrites inside `textDocument/formatting`), with
   Neovim default-on `fix_on_save` in the existing abortable save hook and VS
-  Code built-in `editor.codeActionsOnSave` (`source.fixAll.picolsp`) +
+  Code built-in `editor.codeActionsOnSave` (`source.fixAll.picolsp`, with
+  language-scoped `configurationDefaults` for `[pico8]`/`[pico8-lua]`) +
   `editor.formatOnSave` documented/tested; no CLI auto-fix, suppression via
   `---@diagnostic`; no editor-side lint rules or new keymaps.
+- **Post-review decisions:** catalog `mustUse` covers pure result-only
+  query/math/string/table APIs (stateful/side-effecting APIs excluded);
+  `suspicious-reverse-loop` stays auto-fixable on save after token-saving/
+  neutral fixes; VS Code contributes language-scoped
+  `editor.codeActionsOnSave` defaults enabling `source.fixAll.picolsp`
+  (`"explicit"`) for `[pico8]`/`[pico8-lua]` that users can override or
+  disable in a matching language-scoped settings block.
 
 ### Remaining open items
-None; all decisions are resolved in [PHASE_10.md](specs/PHASE_10.md).
-Implementation has not started. Probe-gated rules (fixed-point literals,
+None; all decisions are resolved and implemented in
+[PHASE_10.md](specs/PHASE_10.md). Probe-gated rules (fixed-point literals,
 floor-division/memory-operator/all-loop idioms), token-hotspot analytics,
-compressed-size feedback, and CLI/cross-document fixes are deferred to
+compressed-size feedback, and CLI/cross-document fixes remain deferred to
 [PHASE_10.md](specs/PHASE_10.md) §13 and [BACKLOG.md](BACKLOG.md).
 
 ---
@@ -1644,7 +1655,7 @@ the phases that depend on them:
 | Workspace indexing, references, rename semantics | Phase 5 |
 | Formatting style, semantic tokens, inlay hints, code actions | Phase 6 |
 | Opinionated formatting style, options, and verification | Phase 9 |
-| Lint rule catalog, presets, quick fixes, token/formatter conflict policy | Phase 10 |
+| Lint rule catalog, presets, quick fixes, token/formatter conflict policy | Phase 10 (implemented; [linting.md](specs/linting.md)) |
 | Custom budget protocol, plugin setup/update UX | Phase 7 |
 | Release/versioning/maintenance policy | Phase 8 |
 

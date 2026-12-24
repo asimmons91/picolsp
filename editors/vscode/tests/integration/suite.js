@@ -55,6 +55,13 @@ async function run() {
   assert.strictEqual(gameDoc.languageId, "pico8");
   const editor = await vscode.window.showTextDocument(gameDoc);
   assert.strictEqual(editor.document.languageId, "pico8");
+  assert.strictEqual(
+    vscode.workspace
+      .getConfiguration("editor", gameDoc)
+      .get("codeActionsOnSave")?.["source.fixAll.picolsp"],
+    "explicit",
+    "source.fixAll.picolsp default missing for pico8",
+  );
 
   const gameSnapshot = await waitFor("game.p8 budget snapshot", async () => {
     return api.snapshots.find((snap) => snap.unit.uri === gameUri.toString());
@@ -156,6 +163,20 @@ async function run() {
     const ok = await vscode.workspace.applyEdit(we);
     assert(ok, "failed to apply formatting edits");
   };
+  const textAfterEdits = (doc, edits) => {
+    const offsets = edits
+      .map((edit) => ({
+        start: doc.offsetAt(edit.range.start),
+        end: doc.offsetAt(edit.range.end),
+        newText: edit.newText,
+      }))
+      .sort((a, b) => b.start - a.start);
+    let text = doc.getText();
+    for (const edit of offsets) {
+      text = text.slice(0, edit.start) + edit.newText + text.slice(edit.end);
+    }
+    return text;
+  };
   await applyEdits(formatEdits);
   assert.strictEqual(formatEditor.document.getText(), "local a = 1\n");
   assert.strictEqual(
@@ -167,11 +188,24 @@ async function run() {
       formatEditor.document.positionAt(0),
       formatEditor.document.positionAt(formatEditor.document.getText().length),
     );
-    edit.replace(fullRange, "local b=2\n");
+    // Double space keeps stale edits for the equal-length original from
+    // masquerading as a formatting result for the edited buffer.
+    edit.replace(fullRange, "local  b=2\n");
   });
   assert.strictEqual(formatEditor.document.isDirty, true);
-  await sleep(300);
-  await formatEditor.document.save();
+  await waitFor("edited format fixture synced to server", async () => {
+    const edits = await vscode.commands.executeCommand(
+      "vscode.executeFormatDocumentProvider",
+      formatDoc.uri,
+      { tabSize: 2, insertSpaces: true },
+    );
+    if (!Array.isArray(edits) || edits.length === 0) {
+      return false;
+    }
+    return textAfterEdits(formatEditor.document, edits) === "local b = 2\n";
+  });
+  await sleep(500);
+  await vscode.commands.executeCommand("workbench.action.files.save");
   await waitFor("format on save output", async () => {
     return fs.readFileSync(formatPath, "utf8") === "local b = 2\n";
   });
@@ -190,20 +224,6 @@ async function run() {
     "quote-style fixture edit failed",
   );
   assert.strictEqual(formatEditor.document.getText(), 'local s="hi"\n');
-  const textAfterEdits = (doc, edits) => {
-    const offsets = edits
-      .map((edit) => ({
-        start: doc.offsetAt(edit.range.start),
-        end: doc.offsetAt(edit.range.end),
-        newText: edit.newText,
-      }))
-      .sort((a, b) => b.start - a.start);
-    let text = doc.getText();
-    for (const edit of offsets) {
-      text = text.slice(0, edit.start) + edit.newText + text.slice(edit.end);
-    }
-    return text;
-  };
   await waitFor("forceSingle formatter setting applied", async () => {
     const edits = await vscode.commands.executeCommand(
       "vscode.executeFormatDocumentProvider",
@@ -218,6 +238,134 @@ async function run() {
   await vscode.workspace
     .getConfiguration("picolsp")
     .update("formatter.quoteStyle", undefined, vscode.ConfigurationTarget.Workspace);
+  await vscode.workspace
+    .getConfiguration("editor")
+    .update("formatOnSave", undefined, vscode.ConfigurationTarget.Workspace);
+
+  // Lint diagnostics, quick fixes, suppression, and save-time auto-fix.
+  const lintPath = path.join(workspace, "lint.lua");
+  fs.writeFileSync(lintPath, "print(1)\n");
+  const lintDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(lintPath));
+  const lintEditor = await vscode.window.showTextDocument(lintDoc);
+  await vscode.commands.executeCommand("picolsp.enableForCurrentFile");
+  await waitFor("lint fixture language mode", async () => {
+    return lintEditor.document.languageId === "pico8-lua";
+  });
+  const lintDiag = await waitFor("print-shorthand diagnostic", async () => {
+    return vscode.languages.getDiagnostics(lintDoc.uri).find((d) => d.code === "print-shorthand");
+  });
+  const lintActions = await vscode.commands.executeCommand(
+    "vscode.executeCodeActionProvider",
+    lintDoc.uri,
+    lintDiag.range,
+  );
+  const lintFix = (lintActions || []).find(
+    (a) => a && typeof a.title === "string" && a.title.includes("print shorthand"),
+  );
+  assert(lintFix && lintFix.edit, "print-shorthand quick fix missing");
+  assert(await vscode.workspace.applyEdit(lintFix.edit), "lint quick fix apply failed");
+  assert.strictEqual(lintEditor.document.getText(), "?1\n");
+
+  const suppressPath = path.join(workspace, "suppress.lua");
+  fs.writeFileSync(suppressPath, "print(3)\n");
+  const suppressDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(suppressPath));
+  const suppressEditor = await vscode.window.showTextDocument(suppressDoc);
+  await vscode.commands.executeCommand("picolsp.enableForCurrentFile");
+  await waitFor("suppress fixture language mode", async () => {
+    return suppressEditor.document.languageId === "pico8-lua";
+  });
+  const suppressDiag = await waitFor("suppress print-shorthand diagnostic", async () => {
+    return vscode.languages.getDiagnostics(suppressDoc.uri).find((d) => d.code === "print-shorthand");
+  });
+  const suppressActions = await vscode.commands.executeCommand(
+    "vscode.executeCodeActionProvider",
+    suppressDoc.uri,
+    suppressDiag.range,
+  );
+  const suppressFix = (suppressActions || []).find(
+    (a) => a && typeof a.title === "string" && a.title.startsWith("Suppress print-shorthand"),
+  );
+  assert(suppressFix && suppressFix.edit, "lint suppress quick fix missing");
+  assert(await vscode.workspace.applyEdit(suppressFix.edit), "lint suppress apply failed");
+  assert(suppressEditor.document.getText().startsWith("---@diagnostic disable-next-line: print-shorthand\n"));
+
+  const fixSavePath = path.join(workspace, "autofix.lua");
+  fs.writeFileSync(fixSavePath, "local x=0\n");
+  const fixSaveDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(fixSavePath));
+  const fixSaveEditor = await vscode.window.showTextDocument(fixSaveDoc);
+  await vscode.commands.executeCommand("picolsp.enableForCurrentFile");
+  await waitFor("autofix fixture language mode", async () => {
+    return fixSaveEditor.document.languageId === "pico8-lua";
+  });
+  await fixSaveEditor.edit((edit) => {
+    const fullRange = new vscode.Range(
+      fixSaveEditor.document.positionAt(0),
+      fixSaveEditor.document.positionAt(fixSaveEditor.document.getText().length),
+    );
+    edit.replace(fullRange, "local  x=1\nprint(2)\n");
+  });
+  await waitFor("autofix print-shorthand diagnostic", async () => {
+    return vscode.languages.getDiagnostics(fixSaveDoc.uri).find((d) => d.code === "print-shorthand");
+  });
+  assert.strictEqual(
+    vscode.workspace
+      .getConfiguration("editor", fixSaveDoc)
+      .get("codeActionsOnSave")?.["source.fixAll.picolsp"],
+    "explicit",
+    "source.fixAll.picolsp default missing for pico8-lua",
+  );
+  await vscode.workspace
+    .getConfiguration("editor")
+    .update("formatOnSave", true, vscode.ConfigurationTarget.Workspace);
+  await waitFor("format on save enabled for autofix fixture", async () => {
+    return vscode.workspace.getConfiguration("editor", fixSaveDoc.uri).get("formatOnSave") === true;
+  });
+  await sleep(300);
+  await vscode.commands.executeCommand("workbench.action.files.save");
+  await waitFor("combined lint fix and format on save output", async () => {
+    return fs.readFileSync(fixSavePath, "utf8") === "local x = 1\n?2\n";
+  });
+
+  // Users can still disable the contributed language-scoped default with a
+  // language-scoped override.
+  await vscode.workspace
+    .getConfiguration("editor", fixSaveDoc)
+    .update(
+      "codeActionsOnSave",
+      { "source.fixAll.picolsp": "never" },
+      vscode.ConfigurationTarget.Workspace,
+      true,
+    );
+  await waitFor("codeActionsOnSave override visible", async () => {
+    return (
+      vscode.workspace
+        .getConfiguration("editor", fixSaveDoc)
+        .get("codeActionsOnSave")?.["source.fixAll.picolsp"] === "never"
+    );
+  });
+  await fixSaveEditor.edit((edit) => {
+    const fullRange = new vscode.Range(
+      fixSaveEditor.document.positionAt(0),
+      fixSaveEditor.document.positionAt(fixSaveEditor.document.getText().length),
+    );
+    edit.replace(fullRange, "print(44)\n");
+  });
+  await waitFor("disabled autofix print-shorthand diagnostic", async () => {
+    return vscode.languages
+      .getDiagnostics(fixSaveDoc.uri)
+      .find((d) => d.code === "print-shorthand" && d.range.end.character >= 9);
+  });
+  await sleep(300);
+  await vscode.commands.executeCommand("workbench.action.files.save");
+  await sleep(800);
+  assert.strictEqual(
+    fs.readFileSync(fixSavePath, "utf8"),
+    "print(44)\n",
+    "disabled source.fixAll.picolsp still applied on save",
+  );
+  await vscode.workspace
+    .getConfiguration("editor", fixSaveDoc)
+    .update("codeActionsOnSave", undefined, vscode.ConfigurationTarget.Workspace, true);
   await vscode.workspace
     .getConfiguration("editor")
     .update("formatOnSave", undefined, vscode.ConfigurationTarget.Workspace);

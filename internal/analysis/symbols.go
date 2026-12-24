@@ -104,6 +104,7 @@ type Binding struct {
 	Params          []string
 	Vararg          bool
 	TypeAnnotation  string
+	ParamDocumented bool
 	StringAnnotated bool
 	StringValue     bool
 	StringHistory   []stringState

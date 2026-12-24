@@ -29,7 +29,7 @@ func NewSuppressionIndexWithOrigin(src []byte, directives []DirectiveSpec, origi
 
 // Suppressed reports whether code at flat offset is suppressed by a directive.
 func (s *SuppressionIndex) Suppressed(code string, offset int) bool {
-	if s == nil || len(s.directives) == 0 || !IsTypeDiagnosticCode(code) {
+	if s == nil || len(s.directives) == 0 || code == "" {
 		return false
 	}
 	line := s.lines.Line(offset)

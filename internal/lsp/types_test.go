@@ -31,7 +31,7 @@ func lspPositionAt(text string, index int) protocol.Position {
 
 func TestLSPTypeDiagnosticsMetaToolingAndConfig(t *testing.T) {
 	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"],"lint":{"preset":"off"}}`)
 	metaPath := filepath.Join(root, "game.meta.lua")
 	writeTestFile(t, metaPath, `---@meta
 ---@class Player
@@ -246,7 +246,7 @@ func TestLSPTypeSeverityOverridesDeprecatedAndDirectiveSuppression(t *testing.T)
 
 func TestRound2LSPMetaDiskEventRefreshAndDiagnosticClearing(t *testing.T) {
 	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
+	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"],"lint":{"preset":"off"}}`)
 	metaPath := filepath.Join(root, "game.meta.lua")
 	metaURI := source.FileURI(metaPath)
 	writeTestFile(t, metaPath, "---@meta\n---@class Player\n---@field hp number\n")

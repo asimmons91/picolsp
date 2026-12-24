@@ -82,7 +82,7 @@ func DefaultOptions() Options {
 		ColumnWidth:             80,
 		LineEndings:             LineEndingsPreserve,
 		QuoteStyle:              QuoteAutoPreferDouble,
-		CallParentheses:         CallParensAlways,
+		CallParentheses:         CallParensNone,
 		SpaceAfterFunctionNames: SpaceAfterNever,
 		BlockNewlineGaps:        BlockGapsNever,
 		CollapseSimpleStatement: CollapseNever,
@@ -109,7 +109,7 @@ func (o Options) normalized() Options {
 		o.QuoteStyle = QuoteAutoPreferDouble
 	}
 	if o.CallParentheses == "" {
-		o.CallParentheses = CallParensAlways
+		o.CallParentheses = CallParensNone
 	}
 	if o.SpaceAfterFunctionNames == "" {
 		o.SpaceAfterFunctionNames = SpaceAfterNever

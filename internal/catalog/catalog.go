@@ -71,6 +71,7 @@ type Entry struct {
 	Notes            string
 	Deprecated       bool
 	DeprecatedNote   string
+	MustUse          bool
 	Callback         bool
 	VariadicReturns  bool
 	StringMethod     bool
@@ -121,6 +122,7 @@ type manifestEntry struct {
 	VariadicReturns bool     `json:"variadicReturns"`
 	StringMethod    bool     `json:"stringMethod"`
 	Deprecated      bool     `json:"deprecated"`
+	MustUse         bool     `json:"mustUse"`
 	Notes           string   `json:"notes"`
 	Examples        []string `json:"examples"`
 }
@@ -613,6 +615,7 @@ func buildFunctionEntry(def luacats.Definition, m manifestEntry) (*Entry, error)
 		Name: def.Name, Category: m.Category, Summary: summary,
 		ManualURL: m.ManualURL, Notes: m.Notes,
 		Deprecated: m.Deprecated || hasDep, DeprecatedNote: strings.TrimSpace(depTag.Args),
+		MustUse:  m.MustUse,
 		Callback: m.Callback, VariadicReturns: m.VariadicReturns, StringMethod: m.StringMethod,
 		Signatures: sigs, Examples: append([]string(nil), m.Examples...), Doc: doc,
 		definitionSource: def.Source,
@@ -664,6 +667,7 @@ func buildStringMethodEntry(field luacats.FieldAnnotation, m manifestEntry, doc 
 	return &Entry{
 		Name: field.Name, Kind: KindMethod, Category: m.Category, Summary: summary,
 		ManualURL: m.ManualURL, Notes: m.Notes, Deprecated: m.Deprecated,
+		MustUse:  m.MustUse,
 		Callback: m.Callback, VariadicReturns: m.VariadicReturns,
 		StringMethod: true, Receiver: "string", Signatures: []Signature{sig},
 		Examples: append([]string(nil), m.Examples...), Doc: doc,
@@ -745,6 +749,9 @@ func validateEntry(cat *Catalog, e *Entry) error {
 	}
 	if e.Kind != KindMethod && e.StringMethod {
 		return fmt.Errorf("stringMethod marker is only valid on method entries")
+	}
+	if e.MustUse && e.Kind != KindFunction {
+		return fmt.Errorf("mustUse marker is only valid on function entries")
 	}
 	if e.Kind == KindClass && e.ClassParent != "" {
 		if err := validateNamedType(cat, e.ClassParent); err != nil {

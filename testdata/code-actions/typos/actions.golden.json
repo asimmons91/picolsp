@@ -9,7 +9,7 @@
         "startCharacter": 0,
         "endLine": 0,
         "endCharacter": 0,
-        "newText": "---@diagnostic disable-next-line: undefined-global\n"
+        "newText": "---@diagnostic disable-next-line: print-shorthand, undefined-global\n"
       }
     ]
   },
@@ -38,7 +38,7 @@
         "startCharacter": 0,
         "endLine": 7,
         "endCharacter": 0,
-        "newText": "---@diagnostic disable-next-line: unknown-field\n"
+        "newText": "---@diagnostic disable-next-line: unknown-field, unused-local\n"
       }
     ]
   },
@@ -67,7 +67,7 @@
         "startCharacter": 0,
         "endLine": 8,
         "endCharacter": 0,
-        "newText": "---@diagnostic disable-next-line: unknown-field\n"
+        "newText": "---@diagnostic disable-next-line: unknown-field, unused-local\n"
       }
     ]
   },
@@ -96,7 +96,7 @@
         "startCharacter": 0,
         "endLine": 11,
         "endCharacter": 0,
-        "newText": "---@diagnostic disable-next-line: undefined-global\n"
+        "newText": "---@diagnostic disable-next-line: print-shorthand, undefined-global\n"
       }
     ]
   }

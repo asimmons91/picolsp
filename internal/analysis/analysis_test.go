@@ -61,7 +61,7 @@ func TestAnalyzeBasicFixtureOracleAndSurfaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: source.FileURI(filepath.Join(dir, "main.p8")), Path: filepath.Join(dir, "main.p8"), Data: data}, assembly.OSResolver{}, config.Default())
+	u := Analyze(assembly.Root{Kind: assembly.RootCart, URI: source.FileURI(filepath.Join(dir, "main.p8")), Path: filepath.Join(dir, "main.p8"), Data: data}, assembly.OSResolver{}, testConfigNoLint())
 	if u.Tokens.Total != 43 || u.Chars != 282 {
 		t.Fatalf("totals = %d/%d, want 43/282", u.Tokens.Total, u.Chars)
 	}

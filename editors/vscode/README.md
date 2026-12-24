@@ -75,11 +75,13 @@ read by the server and is not duplicated in the settings UI.
 | `picolsp.formatter.columnWidth` | integer 0–1000 | `80` | Server setting; `0` disables width-driven wrapping. |
 | `picolsp.formatter.lineEndings` | preserve/unix/windows | `preserve` | Server setting. |
 | `picolsp.formatter.quoteStyle` | autoPreferDouble/autoPreferSingle/forceDouble/forceSingle | `autoPreferDouble` | Server setting. |
-| `picolsp.formatter.callParentheses` | always/noSingleString/noSingleTable/none/input | `always` | Server setting. |
+| `picolsp.formatter.callParentheses` | always/noSingleString/noSingleTable/none/input | `none` | Server setting; default token-minimizing. |
 | `picolsp.formatter.spaceAfterFunctionNames` | never/definitions/calls/always | `never` | Server setting. |
 | `picolsp.formatter.blockNewlineGaps` | never/preserve | `never` | Server setting. |
 | `picolsp.formatter.collapseSimpleStatement` | never/input/functionOnly/conditionalOnly/always | `never` | Server setting. |
 | `picolsp.formatter.sortRequires` | boolean | `false` | Server setting. |
+| `picolsp.lint.preset` | off/recommended/strict | `recommended` | Server setting; lint preset. |
+| `picolsp.lint.options` | object | `{}` | Server setting; per-rule lint options keyed by rule code. |
 | `picolsp.experimental.budgetNotifications` | boolean | `true` | Custom budget protocol toggle; false omits the client capability and uses standard LSP only. |
 | `picolsp.trace.server` | off/messages/verbose | `off` | Standard language-client tracing in the `PicoLSP` output channel. |
 
@@ -90,12 +92,53 @@ server settings (leaving unset keys to `.picolsp.json` under the server's
 defaults < file < editor-settings precedence) and excludes extension-only
 keys.
 
+## Linting, quick fixes, and save-time auto-fix
+
+Lint diagnostics use the language client's standard LSP diagnostics and
+built-in Quick Fix UI (lightbulb / `Ctrl+.` / **Quick Fix...**). With the
+default `picolsp.lint.preset = "recommended"`, suggested fixes and
+suppressions for lint diagnostics appear alongside type/syntax quick fixes;
+see [docs/specs/linting.md](../../docs/specs/linting.md) for the rule catalog
+and `source.fixAll.picolsp` auto-fix set.
+
+The extension contributes language-scoped `editor.codeActionsOnSave` defaults
+enabling `"source.fixAll.picolsp": "explicit"` for `[pico8]` and
+`[pico8-lua]`, so safe lint auto-fixes run on explicit save without extra
+configuration. `editor.formatOnSave` remains opt-in; enable it alongside the
+default to format after fixes:
+
+```json
+{
+  "[pico8]": { "editor.formatOnSave": true },
+  "[pico8-lua]": { "editor.formatOnSave": true }
+}
+```
+
+Because the contributed default is language-scoped, override or disable it in
+a `[pico8]`/`[pico8-lua]` block (language-scoped settings take precedence
+over generic `editor.codeActionsOnSave` values for the same key), for
+example:
+
+```json
+{
+  "[pico8]": { "editor.codeActionsOnSave": { "source.fixAll.picolsp": "never" } },
+  "[pico8-lua]": { "editor.codeActionsOnSave": { "source.fixAll.picolsp": "never" } }
+}
+```
+
+The generic `"source.fixAll"` filter is also accepted. No extension-owned
+save listener or custom lint command is added; save participant ordering is
+handled by VS Code and covered by the extension-host smoke test.
+
 ## Formatting and format on save
 
 Formatting uses the language client's standard LSP document/range formatting
 providers for `pico8`, `pico8-lua`, and attached `lua` documents; no
 extension-owned formatting command or save listener is added. Use VS Code's
-built-in **Format Document** / **Format Selection** commands.
+built-in **Format Document** / **Format Selection** commands. The default
+`picolsp.formatter.callParentheses = "none"` omits single string/table call
+parentheses to save tokens; unary sign/numeric-literal adjacency is preserved
+for PICO-8 sign folding.
 
 Format on save uses VS Code's built-in `editor.formatOnSave` setting (off by
 default in VS Code). Enable it globally, per workspace, or for PicoLSP
@@ -221,9 +264,10 @@ The extension-host smoke test builds the real server locally, launches VS
 Code with the unpacked extension and `picolsp.binaryPath` pointing at the
 built server, opens a `.p8` file, and checks activation, language
 registration, client initialization, settings, status bar, commands, log
-channel, budget breakdown, document formatting/format-on-save, and formatter
-settings pass-through. Run it under a display (for example `xvfb-run` on
-Linux) with:
+channel, budget breakdown, document formatting/format-on-save, lint
+diagnostics/quick fixes/suppression, the default `source.fixAll.picolsp`
+save-time auto-fix and its override/disable path, and formatter/lint settings
+pass-through. Run it under a display (for example `xvfb-run` on Linux) with:
 
 ```sh
 npm run build
@@ -253,3 +297,6 @@ npm run test:integration
    unformatted buffer, save, and confirm it formats; change a
    `picolsp.formatter.*` setting and confirm subsequent formatting reflects
    it without restarting the server.
+8. With the default `source.fixAll.picolsp` save action, save a buffer with
+   an auto-fixable lint diagnostic and confirm the safe fix is applied; set
+   `"source.fixAll.picolsp": "never"` to confirm it can be disabled.

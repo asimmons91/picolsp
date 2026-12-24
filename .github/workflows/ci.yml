@@ -113,6 +113,7 @@ jobs:
           npm run package:verify -- --targets linux-x64 --out-dir artifacts
 
   benchmark:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -121,30 +122,13 @@ jobs:
         with:
           fetch-depth: 0
       - uses: jdx/mise-action@v5.6.2
-      - name: Detect Go changes
-        id: changes
-        shell: bash
-        run: |
-          set -eu
-          run=true
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch -q origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
-            if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -E '\.go$' | grep -v '^editors/' | grep -q .; then
-              run=true
-            else
-              run=false
-            fi
-          fi
-          echo "run=${run}" >> "$GITHUB_OUTPUT"
       - name: Run benchmarks
-        if: steps.changes.outputs.run == 'true'
         shell: bash
         run: |
           set -eu
           go test -run '^$' -bench . -benchmem -count=10 ./internal/... > current.txt
       - name: Fetch benchmark baseline
         id: baseline
-        if: steps.changes.outputs.run == 'true'
         shell: bash
         run: |
           set -eu
@@ -157,10 +141,8 @@ jobs:
             echo "::warning::No benchmarks branch baseline exists yet; benchmark gate skipped until main seeds it."
           fi
       - name: Compare against baseline
-        if: steps.changes.outputs.run == 'true' && steps.baseline.outputs.has == '1'
+        if: steps.baseline.outputs.has == '1'
         shell: bash
-        env:
-          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           set -eu
           # GitHub-hosted runners can use different CPU models between runs;
@@ -174,13 +156,9 @@ jobs:
           fi
           benchstat -ignore cpu baseline.txt current.txt > comparison.txt
           benchstat -ignore cpu -format csv baseline.txt current.txt > comparison.csv 2>/dev/null
-          if printf ',%s,' "$PR_LABELS" | grep -q ',benchmark-regression-ok,'; then
-            echo "::warning::benchmark-regression-ok label present; benchmark gate waived by maintainer"
-          else
-            node scripts/benchmark-gate.mjs "${gate_args[@]}" comparison.csv
-          fi
+          node scripts/benchmark-gate.mjs "${gate_args[@]}" comparison.csv
       - name: Upload benchmark artifacts
-        if: always() && steps.changes.outputs.run == 'true'
+        if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: benchmarks
@@ -191,7 +169,6 @@ jobs:
             comparison.csv
           if-no-files-found: ignore
       - name: Update benchmark baseline on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.run == 'true'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

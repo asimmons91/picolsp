@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/asimmons91/picolsp/internal/assembly"
-	"github.com/asimmons91/picolsp/internal/config"
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
@@ -19,7 +18,7 @@ func TestDiagnosticDirectiveOriginScoping(t *testing.T) {
 	mainData := []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n---@diagnostic disable: assign-type-mismatch\n#include lib.lua\nlocal x = 1\nx = \"bad\"\n")
 	u := Analyze(assembly.Root{
 		Kind: assembly.RootCart, URI: source.FileURI(mainPath), Path: mainPath, Data: mainData,
-	}, memFS{files: files}, config.Default())
+	}, memFS{files: files}, testConfigNoLint())
 	libURI := source.FileURI(libPath)
 	mainDiags := u.DiagnosticsForURI(source.FileURI(mainPath))
 	libDiags := u.DiagnosticsForURI(libURI)
@@ -33,7 +32,7 @@ func TestDiagnosticDirectiveOriginScoping(t *testing.T) {
 	files[libPath] = []byte("---@diagnostic disable: assign-type-mismatch\nlocal y = 1\ny = \"bad\"\n")
 	u = Analyze(assembly.Root{
 		Kind: assembly.RootCart, URI: source.FileURI(mainPath), Path: mainPath, Data: mainData,
-	}, memFS{files: files}, config.Default())
+	}, memFS{files: files}, testConfigNoLint())
 	if d := u.DiagnosticsForURI(libURI); len(d) != 0 {
 		t.Fatalf("included directive did not suppress included diagnostic: %+v", d)
 	}

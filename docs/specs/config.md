@@ -1,6 +1,6 @@
 # Configuration Specification
 
-**Status:** Stable (Phases 2–6 implemented; Phase 4 activates `metaFiles`/type severities; Phase 5 activates folder-scoped standalone globs/excludes and watcher reload; Phase 6 activates `inlayHints`)
+**Status:** Stable (Phases 2–10 implemented; Phase 4 activates `metaFiles`/type severities; Phase 5 activates folder-scoped standalone globs/excludes and watcher reload; Phase 6 activates `inlayHints`; Phase 9 activates `formatter`; Phase 10 activates `lint` and default-recommended lint severities)
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [PHASE_2.md](PHASE_2.md),
 [PHASE_6.md](PHASE_6.md), [PHASE_7.md](PHASE_7.md)
@@ -55,18 +55,24 @@ workspace/LSP layers; later phases add keys alongside these.
 | `budget.warningThreshold` | integer 1–100 | `90` | Active Phase 2 |
 | `budget.warnings` | boolean | `true` | Active Phase 2 (`false` forces threshold diagnostics off even with severity overrides) |
 | `budget.codeLens` | boolean | `true` | Active Phase 2 (hides cart, standalone, and included-file budget lenses; hover stays available) |
-| `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2/4 (four budget codes plus all 14 type codes: `param-type-mismatch`, `missing-parameter`, `redundant-parameter`, `return-type-mismatch`, `assign-type-mismatch`, `operator-type-mismatch`, `not-callable`, `not-indexable`, `unknown-field`, `undefined-global`, `cast-type-mismatch`, `deprecated` [off default], `type-declaration-conflict`, `malformed-annotation`; unknown keys/values warn and are ignored) |
+| `diagnostics.severities` | map code → `error\|warning\|information\|hint\|off` | `{}` | Active Phase 2/4/10 (four budget codes, all 14 type codes, and all 35 lint codes; `deprecated` defaults off but `strict` preset enables warning; unknown keys/values warn and are ignored) |
 | `metaFiles` | string[] | `[]` | Active Phase 4 (validated POSIX-style globs relative to workspace folder; explicit meta stub files loaded outside cart budgets) |
 | `inlayHints.types` | boolean | `true` | Active Phase 6 (type inlay hints toggle; unknown key warns in earlier phases) |
 | `inlayHints.parameterNames` | boolean | `true` | Active Phase 6 (parameter-name inlay hints toggle; unknown key warns in earlier phases) |
 | `formatter.columnWidth` | integer `0..1000` | `80` | Phase 9 formatting line width (`0` disables width-driven wrapping) |
 | `formatter.lineEndings` | string enum | `preserve` | Phase 9 formatting line endings (`preserve`, `unix`, `windows`) |
 | `formatter.quoteStyle` | string enum | `autoPreferDouble` | Phase 9 short-string quote style (`autoPreferDouble`, `autoPreferSingle`, `forceDouble`, `forceSingle`) |
-| `formatter.callParentheses` | string enum | `always` | Phase 9 call-sugar parentheses (`always`, `noSingleString`, `noSingleTable`, `none`, `input`) |
+| `formatter.callParentheses` | string enum | `none` | Phase 9/10 call-sugar parentheses (`always`, `noSingleString`, `noSingleTable`, `none`, `input`); default token-minimizing |
 | `formatter.spaceAfterFunctionNames` | string enum | `never` | Phase 9 function-name spacing (`never`, `definitions`, `calls`, `always`) |
 | `formatter.blockNewlineGaps` | string enum | `never` | Phase 9 block-edge blank lines (`never`, `preserve`) |
 | `formatter.collapseSimpleStatement` | string enum | `never` | Phase 9 simple block collapsing (`never`, `input`, `functionOnly`, `conditionalOnly`, `always`) |
 | `formatter.sortRequires` | boolean | `false` | Phase 9 top-level require-block sorting |
+| `lint.preset` | `off`/`recommended`/`strict` | `recommended` | Phase 10 lint preset; `strict` enables `deprecated` warning default unless overridden |
+| `lint.options.empty-if.commentsCount`, `lint.options.empty-loop.commentsCount` | boolean | `false` | Comments count as content when true |
+| `lint.options.shadowed-local.ignorePattern`, `unused-local.ignorePattern`, `unused-parameter.ignorePattern`, `unscoped-global-write.ignorePattern` | RE2 regexp string | `^_` | Identifier ignore patterns |
+| `lint.options.unused-parameter.allowUnusedSelf` | boolean | `true` | Allow unused `self` parameter |
+| `lint.options.cyclomatic-complexity.maximumComplexity` | integer 1–1000 | `40` | Complexity threshold |
+| `lint.options.multiple-statements.oneLineIf` | `breakReturnOnly`/`allow`/`deny` | `breakReturnOnly` | Standard one-line if policy |
 | `experimental.budgetNotifications` | boolean | `true` | Active Phase 7 (toggles the optional custom budget protocol; `false` omits custom capabilities and sends no custom notifications/messages, standard LSP only; runtime changes stop notifications and disable `picolsp.getBudget`) |
 
 ## Normative validation rules
