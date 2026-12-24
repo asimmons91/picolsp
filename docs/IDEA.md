@@ -104,13 +104,14 @@ directional commitments; details will be refined in feature specs.
   a type model, type inference, and type-checking diagnostics, not only
   annotation display. Pico-8 API definitions should be authored in LuaCATS
   where practical.
-- **Diagnostic defaults — syntax, limits, and type diagnostics on by default;
-  other semantic checks opt-in.** By default, the server reports Pico-8
-  dialect syntax errors, token/character limit overages, and LuaCATS
-  type-checking diagnostics (using type inference and the bundled API
-  definitions). Other speculative lint checks (for example unused variables or
-  style rules) remain off by default and, if added, are opt-in. This revises
-  the earlier "high-confidence only" diagnostic default.
+- **Diagnostic defaults — syntax, limits, type diagnostics, and recommended
+  lint on by default.** By default, the server reports Pico-8 dialect syntax
+  errors, token/character limit overages, and LuaCATS type-checking
+  diagnostics (using type inference and the bundled API definitions). Phase
+  10 adds the PICO-8-aware linter with default preset `recommended`
+  (advisory warning/hint severities; `off` disables lint rules; `strict` is
+  opt-in). This supersedes the earlier opt-in lint default and revises the
+  earlier "high-confidence only" diagnostic default.
 - **Completion — Option C (type-inference-driven).** Completion covers the
   Pico-8 API, statically visible user symbols, LuaCATS annotations, and types
   inferred through expressions, function returns, and containers.

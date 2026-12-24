@@ -35,6 +35,7 @@ may be pulled forward or deferred.
 | 7 | Editor plugins and custom protocol | Optional budget hook, Neovim plugin, VS Code extension |
 | 8 | Release hardening, distribution, and maintenance | Release pipeline, install channels, quality gates, Pico-8 update loop |
 | 9 | Opinionated formatter (StyLua parity for PICO-8 Lua) | Width-aware pretty-printer, style options, ignore directives, verification |
+| 10 | PICO-8-aware linter and quick fixes | Default-recommended selene-adapted/PICO-8 rules, token-saving quick fixes and save-time auto-fix, editor/CLI integration, formatter conflict resolution |
 
 ---
 
@@ -1383,10 +1384,11 @@ sustainable as a hobby project across Pico-8 and editor changes.
 - **Deferred features after core completion:** demand-driven ranked candidate
   backlog, no fixed commitments; revisit by user demand. Suggested order:
   (1) compressed-code size feedback (Pico-8 `INFO` compressed size for
-  `.p8.png`/`.rom` export); (2) opt-in stricter type-checking/lint preset and
-  optional lint categories (e.g. `deprecated` enabled, unused variables/style
-  checks opt-in); (3) token optimization analytics (per-function hotspots,
-  token-saving hints); (4) read-only `.p8.png`/`.p8.rom` import/view (decode
+  `.p8.png`/`.rom` export); (2) stricter type-checking/lint preset and
+  optional lint categories (later specified by Phase 10: default
+  `recommended`; `strict`/style checks opt-in); (3) token optimization
+  analytics (per-function hotspots, token-saving hints); (4) read-only
+  `.p8.png`/`.p8.rom` import/view (decode
   code for viewing/diagnostics, no writing); (5) historical Pico-8 version
   profiles only if the latest-stable-only policy is deliberately revisited;
   (6) richer plugin features (run/export integration, asset viewing, etc.) as
@@ -1434,8 +1436,10 @@ sustainable as a hobby project across Pico-8 and editor changes.
 
 ## Phase 9 — Opinionated formatter (StyLua parity for PICO-8 Lua)
 
-**Status:** Proposed (spec complete and ready for implementation; see
-[PHASE_9.md](specs/PHASE_9.md)).
+**Status:** Implemented (Phase 9 formatter core and editor formatting; see
+[PHASE_9.md](specs/PHASE_9.md)). Phase 10 proposes changing two formatter
+token defaults/invariants once implemented; current defaults remain the Phase
+9 baseline until then.
 
 **Goal:** Upgrade the Phase 6 whitespace/indentation-only formatter to an
 opinionated, deterministic, width-aware pretty-printer with feature parity
@@ -1505,10 +1509,122 @@ invariants.
 
 ### Remaining open items
 None; all draft questions are resolved in [PHASE_9.md](specs/PHASE_9.md).
-Implementation has not started. Deferred token-count edge-case follow-ups
-(unary sign-folding guard and call-parenthesis token increases) are noted in
-[PHASE_9.md](specs/PHASE_9.md) §12 and [BACKLOG.md](BACKLOG.md); current
-defaults/rules are unchanged.
+Phase 9 is implemented. Deferred token-count edge-case follow-ups (unary
+sign-folding guard and call-parenthesis token increases) are noted in
+[PHASE_9.md](specs/PHASE_9.md) §12 and [BACKLOG.md](BACKLOG.md); Phase 10
+(proposed) resolves them, while current Phase 9 defaults remain unchanged
+until Phase 10 is implemented.
+
+---
+
+## Phase 10 — PICO-8-aware linter, quick fixes, and editor integration
+
+**Status:** Proposed (spec complete and ready for implementation; see
+[PHASE_10.md](specs/PHASE_10.md)).
+
+**Goal:** Add a PICO-8-aware linter (default preset `recommended`) with
+selene-inspired generic Lua rules, PICO-8 callback/catalog/type-aware rules,
+and token-saving rules with safe quick fixes and save-time auto-fix; integrate
+lint diagnostics/quick fixes/save pipeline into standard LSP and both owned
+editors; and resolve Phase 9 formatter token conflicts in favor of token
+saving where possible.
+
+### Deliverables / scope
+- **Lint engine/rules:** `internal/lint` over existing CST/symbol/type/
+  catalog/counting/source-map analysis; stable codes, presets
+  (`off`/`recommended` default/`strict`), rule options, false-positive
+  fixtures, incomplete-code safety, shared-include/cart context.
+- **Rule catalog:** ported/adapted selene rules (`almost-swapped`,
+  `duplicate-keys`, `constant-table-comparison`, `if-same-then-else`,
+  `ifs-same-cond`, `type-check-inside-call`, `suspicious-reverse-loop`,
+  `unbalanced-assignments`, `unused-local`/`unused-parameter`,
+  `shadowed-local`, `empty-if`/`empty-loop`, `multiple-statements`,
+  `mixed-table`, `parenthese-conditions`, `cyclomatic-complexity`,
+  `must-use-call`, etc.), PICO-8 callback/type-aware rules
+  (`conflicting-callbacks`, `non-global-callback`, `and-or-fallback`,
+  `shadowed-builtin`, `unscoped-global-write`, etc.), and token-saving rules
+  (`compound-assignment`, `list-append-idiom`, `print-shorthand`,
+  `unfolded-sign-literal`, `call-sugar-parens`); catalog `mustUse` metadata.
+- **Token/formatter conflict resolution:** formatter default
+  `callParentheses = none`; unary `-`/`~` + numeric literal atomic/unbreakable
+  invariant; shared conflict-gating for `call-sugar-parens`; round-trip tests
+  with Phase 9 formatter.
+- **Quick fixes/auto-fix/LSP:** verified direct `WorkspaceEdit` lint quick
+  fixes and document-scoped `source.fixAll.picolsp` (compatible with
+  `source.fixAll` filters) with exact token-delta reporting and budget/safety
+  checks; `---@diagnostic` suppression extended to lint codes; no new LSP
+  provider/custom protocol.
+- **Config/CLI:** `lint.preset`/`lint.options` and lint codes in
+  `diagnostics.severities`; schema/validation; `picolsp check` human/JSON/exit
+  integration; no new lint subcommand or CLI auto-fix.
+- **Editor integration/auto-fix on save:** standard quick-fix UI in Neovim
+  and VS Code; Neovim default-on `fix_on_save` unified abortable save hook
+  (source fix-all then formatting, alongside existing `format_on_save`);
+  VS Code `picolsp.lint.*` settings schema/mapping/override tests plus
+  documented built-in `editor.codeActionsOnSave` (`source.fixAll.picolsp`) +
+  `editor.formatOnSave` extension-host smoke; no custom lint logic/keymaps or
+  extension-owned save listener.
+- **Tests/docs:** `testdata/lint/` corpus, quick-fix/round-trip/fuzz/
+  benchmark/config/schema/CLI/editor tests; `linting.md`, config/CLI/README/
+  changelog/AGENTS/BACKLOG updates; selene-inspired acknowledgment/parity
+  table without copied code/fixtures.
+
+### Exit criteria
+- `lint.preset` defaults `recommended`; presets/rules/options/severity
+  overrides/suppression and schema/config validation work; all required rules
+  have positive/negative/false-positive fixtures and PICO-8/cart/include/
+  incomplete-code safety.
+- Safe lint quick fixes and document-scoped `source.fixAll.picolsp` are
+  verified, preserve non-code/cart/line-ending/budget invariants, report exact
+  token deltas, and never oscillate with formatting; both editors surface
+  quick fixes through standard UI with settings pass-through and integration
+  tests.
+- Auto-fix on save is implemented end-to-end: Neovim `fix_on_save` default-on
+  source fix-all then formatting in the abortable save hook; VS Code built-in
+  `editor.codeActionsOnSave` (`source.fixAll.picolsp`) plus
+  `editor.formatOnSave` documented and tested; save-time fix + format
+  round-trips preserve non-code bytes.
+- Token-saving formatter conflict resolution is implemented and tested
+  (default `callParentheses = none`, sign/literal atomic invariant,
+  conflict-gated `call-sugar-parens`), with updated Phase 9 tests/docs and
+  round-trip properties.
+- `picolsp check` includes lint diagnostics in human/JSON with correct exit
+  codes; benchmarks/fuzz gates pass; docs/attribution updated; no selene code
+  or fixtures copied.
+
+### Decisions recorded
+- **Direction/defaults:** PICO-8-aware linter with default preset
+  `recommended` (overrides the earlier opt-in lint default in
+  [IDEA.md](IDEA.md); `off` disables; `recommended` covers correctness/dead-
+  code/PICO-8 + token-saving hints; `strict` adds scope/shadow/style/
+  complexity rules and enables existing `deprecated`); existing syntax/budget/
+  type defaults unchanged ([PHASE_10.md](specs/PHASE_10.md)).
+- **Reference policy:** selene is a design/rule reference only, not a
+  dependency; independent Go implementation, no copied source/fixtures
+  without MPL-2.0 review; add selene-inspired acknowledgment and rule parity
+  table; no compatibility overclaiming.
+- **Token-saving precedence:** shared single-ownership policy (Option C):
+  formatter defaults become token-minimizing for syntax-only rewrites it owns
+  (`callParentheses = none`, unary sign/literal atomic enough to preserve
+  folding); linter owns semantic token-saving rewrites with exact counter
+  deltas; `call-sugar-parens` is conflict-gated against explicit formatter
+  modes so formatting and lint fixes never oscillate. Dynamic
+  budget-aware formatter switching is rejected.
+- **Quick fixes/editor/auto-fix decisions:** safe deterministic lint quick
+  fixes plus document-scoped `source.fixAll.picolsp` using the same verified
+  planners; auto-fix on save composes source fix-all then formatting (formatter
+  stays pure; no semantic rewrites inside `textDocument/formatting`), with
+  Neovim default-on `fix_on_save` in the existing abortable save hook and VS
+  Code built-in `editor.codeActionsOnSave` (`source.fixAll.picolsp`) +
+  `editor.formatOnSave` documented/tested; no CLI auto-fix, suppression via
+  `---@diagnostic`; no editor-side lint rules or new keymaps.
+
+### Remaining open items
+None; all decisions are resolved in [PHASE_10.md](specs/PHASE_10.md).
+Implementation has not started. Probe-gated rules (fixed-point literals,
+floor-division/memory-operator/all-loop idioms), token-hotspot analytics,
+compressed-size feedback, and CLI/cross-document fixes are deferred to
+[PHASE_10.md](specs/PHASE_10.md) §13 and [BACKLOG.md](BACKLOG.md).
 
 ---
 
@@ -1528,6 +1644,7 @@ the phases that depend on them:
 | Workspace indexing, references, rename semantics | Phase 5 |
 | Formatting style, semantic tokens, inlay hints, code actions | Phase 6 |
 | Opinionated formatting style, options, and verification | Phase 9 |
+| Lint rule catalog, presets, quick fixes, token/formatter conflict policy | Phase 10 |
 | Custom budget protocol, plugin setup/update UX | Phase 7 |
 | Release/versioning/maintenance policy | Phase 8 |
 
@@ -1550,9 +1667,10 @@ are **not** part of the phases above unless re-prioritized later:
 - Reading or writing `.p8.png` and `.p8.rom` binary cartridge formats.
 - Semantic validation or editing of non-code cart sections (gfx, label, gff,
   map, sfx, music).
-- Per-function token hotspots and token-saving/optimization suggestions.
-- A stricter type-checking preset and speculative lint checks (style, unused
-  variables, etc.).
+- Per-function token-hotspot analytics and broad token-optimization reports
+  (Phase 10 adds targeted token-saving lint rules and quick fixes).
+- Lint rule extensions beyond Phase 10, including probe-gated fixed-point and
+  PICO-8 idiom rules, batch/CLI fixes, and selene config/stdlib import.
 - Multiple/historical Pico-8 version profiles (server targets latest stable
   only).
 - Plugin features beyond thin setup/status integration (run/export/asset
