@@ -218,16 +218,16 @@ goldens live under `testdata/semantic-tokens/`, `testdata/inlay-hints/`, and
   `syntax-refusal`, `cart-code-region` action titles/edits/preferred flags.
 - `testdata/byte-invariants/` — `cart-crlf` byte checks after formatting and
   suppression.
-- Tests: `internal/format/format_test.go`,
-  `internal/format/phase6_fixtures_test.go`,
-  `internal/analysis/phase6_test.go`,
-  `internal/analysis/phase6_extended_test.go`,
-  `internal/analysis/phase6_fixtures_test.go`,
-  `internal/workspace/phase6_test.go`,
-  `internal/lsp/phase6_*_test.go`, and `internal/config/config_test.go`.
-- Benchmarks: `BenchmarkPhase6Formatting`, `BenchmarkPhase6SemanticTokens`,
-  `BenchmarkPhase6InlayHints`, `BenchmarkPhase6FoldingRanges`,
-  `BenchmarkPhase6CodeActions`; baselines are recorded in
+- Tests: `internal/format/whitespace_format_test.go`,
+  `internal/format/whitespace_format_fixtures_test.go`,
+  `internal/analysis/editor_features_test.go`,
+  `internal/analysis/editor_features_extended_test.go`,
+  `internal/analysis/editor_feature_fixtures_test.go`,
+  `internal/workspace/budget_projection_test.go`,
+  `internal/lsp/editor_features*_test.go`, `internal/lsp/editor_feature_fixtures_test.go`, and `internal/config/config_test.go`.
+- Benchmarks: `BenchmarkFormattingMaxCart`, `BenchmarkSemanticTokensMaxCart`,
+  `BenchmarkInlayHintsMaxCart`, `BenchmarkFoldingRanges`,
+  `BenchmarkCodeActions`; baselines are recorded in
   [PHASE_6.md](PHASE_6.md) §10. Real-editor smoke: Neovim 0.13.0 headless
   built-in LSP verified capabilities, diagnostics, formatting/range
   formatting, semantic full/range, inlay hints, folding, quick fixes, and cart

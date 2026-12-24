@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "pico8-surface",
+  "code": "print-shorthand",
+  "description": "PICO-8 shorthand, compound, memory, floor-division, long-string, and call-sugar surface",
+  "tags": [
+    "lint",
+    "pico8",
+    "surface"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "PICO-8 shorthand, compound, memory, floor-division, long-string, and call-sugar surface"
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "duplicate-keys",
+  "code": "duplicate-keys",
+  "description": "duplicate-keys lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "recommended",
+    "diagnostic"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for duplicate-keys; golden diagnostics include code, severity, message, span, and fix availability."
+}

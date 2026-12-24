@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "cart-include-origin",
+  "code": "list-append-idiom",
+  "description": "Cart include lint diagnostics map back to included-file origin spans",
+  "tags": [
+    "lint",
+    "cart",
+    "include",
+    "origin"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.p8",
+    "negative": "negative.lua"
+  },
+  "notes": "Cart include lint diagnostics map back to included-file origin spans"
+}

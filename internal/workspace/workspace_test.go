@@ -1,9 +1,12 @@
 package workspace
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/asimmons91/picolsp/internal/analysis"
@@ -275,7 +278,7 @@ func TestStandaloneIncludeKeepsBothOpenStandaloneRoots(t *testing.T) {
 	m.DidOpen(childURI, []byte("y=2\n"), 1, "pico8-lua")
 	m.DidOpen(parentURI, []byte("#include a.lua\nx=1\n"), 1, "pico8-lua")
 	snap := m.Snapshot()
-	// Per Phase 2 spec, only cart inclusion suppresses a standalone unit;
+	// Per the assembly specification, only cart inclusion suppresses a standalone unit;
 	// standalone-to-standalone includes keep both open documents as roots and
 	// also record the parent context.
 	if snap.RootUnits[parentURI] == nil || snap.RootUnits[childURI] == nil {
@@ -515,5 +518,96 @@ func TestWorkspaceResolverCachesReadsPerSnapshotAndSymlinkRootDiscovery(t *testi
 	snap := m.Snapshot()
 	if snap.RootUnits[source.FileURI(filepath.Join(linkRoot, "game.p8"))] == nil {
 		t.Fatalf("symlinked workspace root discovered no carts: %+v", snap.RootUnits)
+	}
+}
+
+func TestSnapshotPublishTargetsCached(t *testing.T) {
+	root := t.TempDir()
+	cart := filepath.Join(root, "main.p8")
+	writeFile(t, cart, cartContent("local x = 1\nprint(missing)\n"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+	snap := m.Snapshot()
+	first := snap.PublishTargets()
+	second := snap.PublishTargets()
+	if len(first) == 0 || len(first) != len(second) {
+		t.Fatalf("targets = %+v / %+v", first, second)
+	}
+	firstDiag := -1
+	secondDiag := -1
+	for i := range first {
+		if first[i].URI == source.FileURI(cart) {
+			firstDiag = i
+		}
+	}
+	for i := range second {
+		if second[i].URI == source.FileURI(cart) {
+			secondDiag = i
+		}
+	}
+	if firstDiag < 0 || secondDiag < 0 || len(first[firstDiag].Diagnostics) == 0 {
+		t.Fatalf("missing cart target diagnostics: %+v / %+v", first, second)
+	}
+	if &first[firstDiag].Diagnostics[0] != &second[secondDiag].Diagnostics[0] {
+		t.Fatal("PublishTargets rebuilt diagnostics instead of reusing snapshot cache")
+	}
+	// Mutating the returned outer slice must not corrupt the cache.
+	first[firstDiag].URI = "mutated"
+	third := snap.PublishTargets()
+	for _, tg := range third {
+		if tg.URI == "mutated" {
+			t.Fatal("cached publish targets leaked caller mutation")
+		}
+	}
+}
+
+type cancelAfterDoneCalls struct {
+	context.Context
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	calls  int
+	limit  int
+}
+
+func newCancelAfterDoneCalls(parent context.Context, limit int) *cancelAfterDoneCalls {
+	ctx, cancel := context.WithCancel(parent)
+	return &cancelAfterDoneCalls{Context: ctx, cancel: cancel, limit: limit}
+}
+
+func (c *cancelAfterDoneCalls) Done() <-chan struct{} {
+	c.mu.Lock()
+	c.calls++
+	if c.calls >= c.limit {
+		c.cancel()
+	}
+	c.mu.Unlock()
+	return c.Context.Done()
+}
+
+func TestSnapshotWithProgressChecksContextDuringDiscoveryAndMeta(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua"]}`)
+	writeFile(t, filepath.Join(root, "defs.meta.lua"), "---@meta\n---@class Foo\n")
+	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1"))
+	m := NewManager()
+	m.SetFolders([]Folder{{Path: root}})
+
+	ctx := newCancelAfterDoneCalls(context.Background(), 4)
+	snap, err := m.SnapshotWithProgress(ctx, nil)
+	if err == nil || !errors.Is(err, context.Canceled) || snap != nil {
+		t.Fatalf("cancelled discovery snapshot = %v, %v; want nil, context.Canceled", snap, err)
+	}
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	folder := FolderState{Path: root, Config: config.Default()}
+	if _, err := discoverMetaPaths(cancelled, folder, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("discoverMetaPaths error = %v, want context.Canceled", err)
+	}
+	if err := discoverCarts(cancelled, folder, map[string]bool{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("discoverCarts error = %v, want context.Canceled", err)
+	}
+	if _, err := discoverStandaloneLuaPaths(cancelled, folder, nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("discoverStandaloneLuaPaths error = %v, want context.Canceled", err)
 	}
 }

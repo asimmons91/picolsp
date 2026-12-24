@@ -1,0 +1,12 @@
+[
+  {
+    "file": "main.lua",
+    "code": "empty-loop",
+    "severity": "warning",
+    "message": "empty loop body",
+    "start": 0,
+    "end": 5,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

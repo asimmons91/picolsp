@@ -1,8 +1,8 @@
 # CLI Reference
 
 `picolsp` is the server binary and CLI. Running it with no arguments (or
-`--stdio`) starts the LSP server; subcommands provide version, counting, and
-diagnostic tools.
+`--stdio`) starts the LSP server; subcommands provide version, counting,
+diagnostic, and formatting tools.
 
 ```text
 usage: picolsp [command]
@@ -11,6 +11,7 @@ Commands:
   version    print the server and supported PICO-8 versions (--json)
   tokens     count PICO-8 tokens and characters
   check      report diagnostics
+  format     format PICO-8 carts and Lua files
 
 Server options:
   --stdio
@@ -245,6 +246,62 @@ Diagnostics use stable lowercase kebab-case codes and the default severities
 documented in [CONFIGURATION.md](CONFIGURATION.md); each diagnostic's
 `severity` is the effective post-config severity (`error`, `warning`,
 `information`, or `hint`; suppressed/off diagnostics are omitted).
+
+## `picolsp format`
+
+```sh
+picolsp format [OPTIONS] [PATH]...
+```
+
+Formats explicit files/directories or `-` for stdin. Supported inputs are
+text `.p8` cartridges and `.lua` files; binary `.p8.png`/`.p8.rom` carts are
+rejected (exit 2). With no paths, exits 2 with `no files provided`.
+
+Formatting options (CLI flags override `.picolsp.json`/EditorConfig):
+
+```text
+--column-width <n>                 --indent-type <spaces|tabs>
+--indent-width <n>                 --line-endings <preserve|unix|windows>
+--quote-style <autoPreferDouble|autoPreferSingle|forceDouble|forceSingle>
+--call-parentheses <always|noSingleString|noSingleTable|none|input>
+--space-after-function-names <never|definitions|calls|always>
+--block-newline-gaps <never|preserve>
+--collapse-simple-statement <never|input|functionOnly|conditionalOnly|always>
+--sort-requires                    --range-start <byte> --range-end <byte>
+```
+
+Other options:
+
+| Option | Behavior |
+|---|---|
+| `--check`, `-c` | Do not write; exit 1 if any file differs |
+| `--output-format standard\|unified\|json\|summary` | Non-standard formats require `--check`; JSON is JSON Lines |
+| `--config-path`, `-f <file>` | Explicit `.picolsp.json` (parse errors exit 2) |
+| `--search-parent-directories` | Also search above the VCS/cwd root and user config directories |
+| `--no-editorconfig` | Disable `.editorconfig` fallback when no `.picolsp.json` exists |
+| `--respect-ignores` | Apply ignore/glob rules to explicit file paths |
+| `--allow-hidden` | Traverse hidden files/directories |
+| `--no-ignore-vcs` | Disable `.gitignore`/`.git/info/exclude` filtering |
+| `--glob <pattern>` | Repeatable; replaces default `**/*.p8` and `**/*.lua`; `!` excludes |
+| `--range-start`/`--range-end <byte>` | Inclusive origin byte range; only complete statements format |
+| `--num-threads <n>` | Parallel worker count (default logical CPUs) |
+| `--stdin-filepath <path>` | Config/ignore/extension context for stdin |
+| `--verify` | Accepted parity flag (verification is always enabled) |
+| `--verbose`, `-v` | Log per-file formatting diagnostics to stderr |
+| `--color <always\|auto\|never>` | Colored standard diffs |
+
+Directory traversal skips hidden paths and `.git`, respects `.picolspignore`
+and VCS ignore files, and emits results sorted by path. Config resolution uses
+the existing outermost `.picolsp.json` discovery convention; EditorConfig is
+applied to built-in defaults only when no `.picolsp.json` is found. Stdin `-`
+writes formatted bytes to stdout in normal mode; `--check` writes the selected
+diff format and exits 1 when input differs.
+
+Budget refusal uses the same token/character limits and exact messages as LSP
+formatting; a refused or failed file is never written. Exit status: `0`
+success (or all files already formatted under `--check`), `1` differences in
+`--check` mode, `2` usage/config/I/O/verification/budget/unsupported-file
+errors.
 
 ## Server mode
 

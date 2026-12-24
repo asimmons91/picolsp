@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "unbalanced-assignments",
+  "code": "unbalanced-assignments",
+  "description": "unbalanced-assignments lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "recommended",
+    "diagnostic"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for unbalanced-assignments; golden diagnostics include code, severity, message, span, and fix availability."
+}

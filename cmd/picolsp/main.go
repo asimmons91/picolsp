@@ -1,5 +1,5 @@
 // Command picolsp is the PicoLSP entry point: a PICO-8 LSP server over stdio
-// (or the TCP debug listener), plus version, tokens, and check commands.
+// (or the TCP debug listener), plus version, tokens, check, and format commands.
 package main
 
 import (
@@ -19,6 +19,7 @@ Commands:
   version    print the server and supported PICO-8 versions (--json for machine-readable output)
   tokens     count PICO-8 tokens and characters
   check      report diagnostics
+  format     format PICO-8 carts and Lua files
 
 Server options:
   --stdio                         serve LSP over stdio (default)
@@ -75,6 +76,8 @@ func runIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runTokens(args[1:], stdin, stdout, stderr)
 	case "check":
 		return runCheck(args[1:], stdin, stdout, stderr)
+	case "format":
+		return runFormat(args[1:], stdin, stdout, stderr)
 	default:
 		if cmd == "--stdio" || cmd == "--log-level" || cmd == "--log-file" || cmd == "--tcp" ||
 			len(cmd) > 0 && cmd[0] == '-' {

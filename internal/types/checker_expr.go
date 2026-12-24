@@ -17,7 +17,7 @@ func (c *checker) evalExprExpected(expr *parser.Node, lexScope *scopeNode, expec
 	return c.inferExpr(expr, lexScope, expected)
 }
 
-func (c *checker) evalList(nodes []*parser.Node, lexScope *scopeNode, expected []*Type, want int) []valueSlot {
+func (c *checker) evalList(nodes []*parser.Node, lexScope *scopeNode, expected []*Type, want int, doc *DocInfo) []valueSlot {
 	var out []valueSlot
 	for i, n := range nodes {
 		var exp *Type
@@ -38,7 +38,7 @@ func (c *checker) evalList(nodes []*parser.Node, lexScope *scopeNode, expected [
 				continue
 			}
 		}
-		typ := c.inferExpr(n, lexScope, exp)
+		typ := c.inferExprDoc(n, lexScope, exp, doc)
 		out = append(out, valueSlot{typ: typ, node: n, span: nodeSpan(n)})
 	}
 	if len(out) < want {
@@ -106,6 +106,13 @@ func (c *checker) exprDocForNode(n *parser.Node) *DocInfo {
 }
 
 func (c *checker) inferExpr(expr *parser.Node, lexScope *scopeNode, expected *Type) *Type {
+	return c.inferExprDoc(expr, lexScope, expected, nil)
+}
+
+// inferExprDoc infers an expression type. doc applies only when expr is a
+// directly declared function expression (or a parenthesized one); nested
+// subexpressions are evaluated without inheriting it.
+func (c *checker) inferExprDoc(expr *parser.Node, lexScope *scopeNode, expected *Type, doc *DocInfo) *Type {
 	if expr == nil {
 		return Any()
 	}
@@ -131,7 +138,7 @@ func (c *checker) inferExpr(expr *parser.Node, lexScope *scopeNode, expected *Ty
 	case parser.NodeParenExpr:
 		ch := expr.Children()
 		if len(ch) > 0 {
-			typ = c.inferExpr(ch[0], lexScope, expected)
+			typ = c.inferExprDoc(ch[0], lexScope, expected, doc)
 		} else {
 			typ = Any()
 		}
@@ -142,7 +149,7 @@ func (c *checker) inferExpr(expr *parser.Node, lexScope *scopeNode, expected *Ty
 	case parser.NodeTableExpr:
 		typ = c.evalTableExpr(expr, lexScope, expected)
 	case parser.NodeFunctionExpr:
-		typ = c.evalFunctionExpr(expr, lexScope)
+		typ = c.evalFunctionExpr(expr, lexScope, doc)
 	case parser.NodeFieldExpr:
 		typ = c.evalFieldExpr(expr, lexScope)
 	case parser.NodeIndexExpr:
@@ -386,6 +393,7 @@ func expectedArrayElem(expected *Type) *Type {
 
 func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected *Type) *Type {
 	shape := &Shape{Fields: map[string]*Field{}, Open: true}
+	c.ownShape(shape)
 	var arrayTypes []*Type
 	onlyArray := true
 	dynamic := false
@@ -479,15 +487,13 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 		}
 		if fieldDoc != nil && fieldDoc.HasType {
 			ft, unresolved := resolveTypeExprDiag(fieldDoc.TypeExpr, c.env, c.activeTypeParams())
+			c.ownTypeShapes(ft)
 			for _, u := range unresolved {
 				c.addDiag("malformed-annotation", "Unresolved type name '"+u+"' in @type annotation", fieldDoc.Span)
 			}
 			fieldExpected = ft
 		}
-		prevDoc := c.curExprDoc
-		c.curExprDoc = fieldDoc
-		valType := c.inferExpr(valueNode, lexScope, fieldExpected)
-		c.curExprDoc = prevDoc
+		valType := c.inferExprDoc(valueNode, lexScope, fieldExpected, fieldDoc)
 		fieldMismatch := fieldExpected != nil && !fieldExpected.ContainsAnyLike() && DefiniteMismatch(valType, fieldExpected)
 		if fieldMismatch {
 			label := "field"
@@ -554,8 +560,7 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 	return NewShapeType(shape)
 }
 
-func (c *checker) evalFunctionExpr(expr *parser.Node, lexScope *scopeNode) *Type {
-	doc := c.curExprDoc
+func (c *checker) evalFunctionExpr(expr *parser.Node, lexScope *scopeNode, doc *DocInfo) *Type {
 	if doc == nil {
 		doc = c.exprDocForNode(expr)
 	}
@@ -573,6 +578,7 @@ func (c *checker) evalFunctionExpr(expr *parser.Node, lexScope *scopeNode) *Type
 	sig := BuildSignature(doc, fnParamsFromNode(c.tree, paramsNode), c.env, expr.Span, "", func(code, msg string, span source.Span) {
 		c.addDiag(code, msg, span)
 	})
+	c.ownSignatureTypes(sig)
 	if doc != nil && doc.Deprecated {
 		sig.Deprecated = true
 		sig.DeprecatedText = doc.DeprecatedText
@@ -650,6 +656,9 @@ func (c *checker) evalFieldExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 }
 
 func (c *checker) reportUnknownField(baseType *Type, name string, span source.Span) {
+	if c.suppressUnknownFieldRead {
+		return
+	}
 	kind := "table"
 	owner := baseType.String()
 	if baseType != nil {
@@ -768,8 +777,12 @@ func (c *checker) evalUnaryExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 				if isMetatableUnknown(ot) {
 					return Any()
 				}
-				if mem, st := c.metaField(ot, "__len"); st == LookupFound && isFunctionMemberType(mem.Type) {
-					return firstSigReturn(mem.Type)
+				if mem, st := c.metaField(ot, "__len"); st == LookupFound {
+					if isCallableMetamethodType(mem.Type) {
+						return firstSigReturn(mem.Type)
+					}
+					c.addDiag("operator-type-mismatch", "Operator '#' cannot be applied to "+ot.String(), expr.Span)
+					return Error()
 				}
 				return Number()
 			}
@@ -780,8 +793,12 @@ func (c *checker) evalUnaryExpr(expr *parser.Node, lexScope *scopeNode) *Type {
 			if isMetatableUnknown(ot) {
 				return Any()
 			}
-			if mem, st := c.metaField(ot, "__len"); st == LookupFound && isFunctionMemberType(mem.Type) {
-				return firstSigReturn(mem.Type)
+			if mem, st := c.metaField(ot, "__len"); st == LookupFound {
+				if isCallableMetamethodType(mem.Type) {
+					return firstSigReturn(mem.Type)
+				}
+				c.addDiag("operator-type-mismatch", "Operator '#' cannot be applied to "+ot.String(), expr.Span)
+				return Error()
 			} else if st == LookupUnknown {
 				return Any()
 			}
@@ -1091,9 +1108,31 @@ func (c *checker) metaField(t *Type, name string) (Member, LookupStatus) {
 	return LookupMember(exp.Meta, name)
 }
 
+// isCallableMetamethodType reports whether a metamethod field can be called.
+// Concrete non-callable values (for example __add = 5) must not suppress
+// operator diagnostics; any/unknown stay permissive to avoid false positives.
+func isCallableMetamethodType(t *Type) bool {
+	if t == nil {
+		return false
+	}
+	exp := expandForOp(t)
+	if exp.IsAnyLike() || exp.Dynamic {
+		return true
+	}
+	if exp.Kind == KindUnion {
+		for _, m := range exp.Members {
+			if isCallableMetamethodType(m) {
+				return true
+			}
+		}
+		return false
+	}
+	return exp.Kind == KindFunction
+}
+
 func (c *checker) hasMetaField(t *Type, name string) bool {
 	mem, st := c.metaField(t, name)
-	return st == LookupFound && mem.Type != nil
+	return st == LookupFound && isCallableMetamethodType(mem.Type)
 }
 
 func (c *checker) isOperatorMetamethodApplicable(t *Type, metaName, op string, span source.Span) bool {
@@ -1140,7 +1179,7 @@ func (c *checker) metamethodReturn(t *Type, metaName string) *Type {
 		return Any()
 	}
 	mem, st := c.metaField(exp, metaName)
-	if st == LookupFound && isFunctionMemberType(mem.Type) {
+	if st == LookupFound && isCallableMetamethodType(mem.Type) {
 		return firstSigReturn(mem.Type)
 	}
 	return Any()
@@ -1422,8 +1461,10 @@ func (c *checker) expectedArgTypes(calleeType *Type, baseOffset, count int) []*T
 		}
 	case KindTable, KindClass:
 		if t.Meta != nil && !t.Meta.IsAnyLike() && !t.Meta.Dynamic {
-			if mem, st := LookupMember(t.Meta, "__call"); st == LookupFound && isFunctionMemberType(mem.Type) {
-				sigs = expandedFunctionMember(mem.Type).Sigs
+			if mem, st := LookupMember(t.Meta, "__call"); st == LookupFound && isCallableMetamethodType(mem.Type) {
+				if ft := expandedFunctionMember(mem.Type); ft != nil {
+					sigs = ft.Sigs
+				}
 				offset++
 			}
 		}
@@ -1471,8 +1512,10 @@ func (c *checker) resolveAndCheckCall(calleeType *Type, args []valueSlot, colon 
 			return callOutcome{types: []*Type{Any()}}
 		}
 		mem, st := LookupMember(calleeType.Meta, "__call")
-		if st == LookupFound && isFunctionMemberType(mem.Type) {
-			sigs = expandedFunctionMember(mem.Type).Sigs
+		if st == LookupFound && isCallableMetamethodType(mem.Type) {
+			if ft := expandedFunctionMember(mem.Type); ft != nil {
+				sigs = ft.Sigs
+			}
 			// __call receives the table as its first argument.
 			args = append([]valueSlot{{typ: calleeType, node: nil, span: calleeSpan, isReceiver: true}}, args...)
 			colon = true
@@ -2074,14 +2117,7 @@ func (c *checker) isCallableType(t *Type) bool {
 			return true
 		}
 		mem, st := LookupMember(t.Meta, "__call")
-		if st != LookupFound || mem.Type == nil {
-			return false
-		}
-		if mem.Type.IsAnyLike() {
-			return true
-		}
-		exp := expandForOp(mem.Type)
-		return exp.Kind == KindFunction
+		return st == LookupFound && isCallableMetamethodType(mem.Type)
 	}
 	return false
 }
@@ -2173,6 +2209,7 @@ func (c *checker) applySetmetatable(base *parser.Node, args []valueSlot, out cal
 		targetType = Table()
 	}
 	resultType := targetType.CloneValueType()
+	c.ownTypeShape(resultType)
 	if len(args) > 1 {
 		mt := args[1].typ
 		if mt == nil {
@@ -2229,6 +2266,7 @@ func (c *checker) applyRawset(base *parser.Node, args []valueSlot, out callOutco
 		target = Table()
 	}
 	resultType := target.CloneValueType()
+	c.ownTypeShape(resultType)
 	if len(args) > 0 && args[0].node != nil && args[0].node.Kind == parser.NodeNameExpr {
 		if idx := FirstTokenIdx(c.tree, args[0].node); idx >= 0 {
 			tok := c.tree.Tokens[idx]

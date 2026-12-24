@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "unfolded-sign-literal",
+  "code": "unfolded-sign-literal",
+  "description": "unfolded-sign-literal lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "recommended",
+    "quick-fix"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for unfolded-sign-literal; golden diagnostics include code, severity, message, span, and fix availability."
+}

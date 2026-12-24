@@ -1,5 +1,5 @@
-// Package format implements the Phase 6 whitespace/indentation-only PICO-8 Lua
-// formatter and document layout helpers shared with editor features.
+// Package format implements the PICO-8 Lua formatter, whitespace/indentation
+// compatibility helpers, and document layout utilities shared with editor features.
 package format
 
 import (

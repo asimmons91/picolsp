@@ -265,7 +265,7 @@ func ParseReturnTag(tag DocTag) (ReturnAnnotation, error) {
 // `[Key] type [description]`.
 func ParseFieldTag(tag DocTag) (FieldAnnotation, error) {
 	args := strings.TrimSpace(tag.Args)
-	// Visibility tags are deferred in Phase 3/4, but tolerate the common
+	// Visibility tags are accepted for compatibility but tolerate the common
 	// LuaLS prefixes when present.
 	if sp := strings.IndexAny(args, " \t"); sp > 0 {
 		first := args[:sp]

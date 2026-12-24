@@ -72,6 +72,9 @@ type Snapshot struct {
 	Index           *index.Index
 	global          config.Config
 	folderByPath    []FolderState // sorted deepest path first
+
+	publishOnce  sync.Once
+	publishCache []PublishTarget
 }
 
 // Manager holds mutable workspace state and builds immutable snapshots.
@@ -458,6 +461,17 @@ func (r *workspaceResolver) URI(path string) string {
 }
 
 func buildSnapshot(ctx context.Context, st managerState, progress func(processed, total int)) (*Snapshot, error) {
+	checkCtx := func() error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+			return nil
+		}
+	}
+	if err := checkCtx(); err != nil {
+		return nil, err
+	}
 	snap := &Snapshot{
 		Documents:       make(map[string]Document, len(st.docs)),
 		RootUnits:       make(map[string]*analysis.Unit),
@@ -469,6 +483,9 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 
 	// Folder configs: defaults < .picolsp.json < folder LSP settings.
 	for _, f := range st.folders {
+		if err := checkCtx(); err != nil {
+			return nil, err
+		}
 		var layers []config.Layer
 		cfgPath := filepath.Join(f.Path, config.DefaultPath)
 		if fi, err := os.Stat(cfgPath); err == nil {
@@ -536,24 +553,24 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 			progress(processed, total)
 		}
 	}
-	checkCtx := func() error {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-			return nil
-		}
-	}
-
 	// Load per-folder meta files and build their ambient type environments.
 	for i := range snap.Folders {
+		if err := checkCtx(); err != nil {
+			return nil, err
+		}
 		folder := &snap.Folders[i]
 		if len(folder.Config.MetaFiles) == 0 {
 			continue
 		}
-		candidates := discoverMetaPaths(*folder, overlaysByPath)
+		candidates, err := discoverMetaPaths(ctx, *folder, overlaysByPath)
+		if err != nil {
+			return nil, err
+		}
 		var owned []string
 		for _, p := range candidates {
+			if err := checkCtx(); err != nil {
+				return nil, err
+			}
 			if owner, ok := snap.folderForPath(p); ok && owner.URI != folder.URI {
 				continue
 			}
@@ -564,6 +581,9 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 		var uris []string
 		seen := map[string]bool{}
 		for _, p := range owned {
+			if err := checkCtx(); err != nil {
+				return nil, err
+			}
 			uri := source.FileURI(p)
 			if seen[uri] {
 				continue
@@ -579,7 +599,13 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 		if len(uris) == 0 {
 			continue
 		}
+		if err := checkCtx(); err != nil {
+			return nil, err
+		}
 		env, rawDiags := types.BuildEnvironment(catalog.Default(), sources)
+		if err := checkCtx(); err != nil {
+			return nil, err
+		}
 		folder.MetaFiles = uris
 		folder.TypeEnv = env
 		for i, u := range uris {
@@ -617,9 +643,17 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 	// nested roots, so a parent folder's excludes do not affect child-owned files.
 	cartPaths := make(map[string]bool)
 	for _, folder := range snap.Folders {
+		if err := checkCtx(); err != nil {
+			return nil, err
+		}
 		candidates := make(map[string]bool)
-		discoverCarts(folder, candidates)
+		if err := discoverCarts(ctx, folder, candidates); err != nil {
+			return nil, err
+		}
 		for p := range candidates {
+			if err := checkCtx(); err != nil {
+				return nil, err
+			}
 			if owner, ok := snap.folderForPath(p); !ok || owner.URI == folder.URI {
 				cartPaths[p] = true
 			}
@@ -692,7 +726,17 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 		}
 	}
 	for _, folder := range snap.Folders {
-		for _, p := range discoverStandaloneLuaPaths(folder, overlaysByPath, metaPaths) {
+		if err := checkCtx(); err != nil {
+			return nil, err
+		}
+		discovered, err := discoverStandaloneLuaPaths(ctx, folder, overlaysByPath, metaPaths)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range discovered {
+			if err := checkCtx(); err != nil {
+				return nil, err
+			}
 			if owner, ok := snap.folderForPath(p); !ok || owner.URI == folder.URI {
 				standaloneCandidates[p] = true
 			}
@@ -775,8 +819,10 @@ func buildSnapshot(ctx context.Context, st managerState, progress func(processed
 					rel = filepath.ToSlash(r)
 				}
 			}
-			enabled := doc.LanguageID == "pico8-lua" ||
-				(rel != "" && config.MatchAny(cfg.Files.StandaloneLuaGlobs, rel))
+			enabled := doc.LanguageID == "pico8-lua"
+			if !enabled && ok && rel != "" {
+				enabled = openStandaloneLuaGlobEligible(cfg, rel, uri, snap.MetaFiles)
+			}
 			if !enabled {
 				continue
 			}
@@ -894,7 +940,34 @@ func (s *Snapshot) FolderForURI(uri string) (FolderState, bool) {
 	return FolderState{}, false
 }
 
-func discoverStandaloneLuaPaths(folder FolderState, overlays map[string]Document, metaPaths map[string]bool) []string {
+func openStandaloneLuaGlobEligible(cfg config.Config, rel string, uri string, metaFiles map[string]bool) bool {
+	if metaFiles[uri] {
+		return false
+	}
+	relSlash := filepath.ToSlash(rel)
+	if relSlash == "" || relSlash == "." || relSlash == ".." || strings.HasPrefix(relSlash, "../") {
+		return false
+	}
+	parts := strings.Split(relSlash, "/")
+	for i := 0; i < len(parts)-1; i++ {
+		if strings.HasPrefix(parts[i], ".") {
+			return false
+		}
+		dirRel := strings.Join(parts[:i+1], "/")
+		if config.MatchAny(cfg.Workspace.Exclude, dirRel) {
+			return false
+		}
+	}
+	if config.MatchAny(cfg.Workspace.Exclude, relSlash) {
+		return false
+	}
+	if config.MatchAny(cfg.MetaFiles, relSlash) {
+		return false
+	}
+	return config.MatchAny(cfg.Files.StandaloneLuaGlobs, relSlash)
+}
+
+func discoverStandaloneLuaPaths(ctx context.Context, folder FolderState, overlays map[string]Document, metaPaths map[string]bool) ([]string, error) {
 	root := canonicalFolderPath(folder.Path)
 	walkRoot := root
 	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -927,7 +1000,12 @@ func discoverStandaloneLuaPaths(folder FolderState, overlays map[string]Document
 			paths = append(paths, cp)
 		}
 	}
-	filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+	var walkErr error
+	walkErr = filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			walkErr = cerr
+			return cerr
+		}
 		if err != nil {
 			return nil
 		}
@@ -958,12 +1036,21 @@ func discoverStandaloneLuaPaths(folder FolderState, overlays map[string]Document
 		addIfMatch(filepath.Join(root, rel), relSlash)
 		return nil
 	})
+	if walkErr != nil {
+		return nil, walkErr
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	overlayPaths := make([]string, 0, len(overlays))
 	for p := range overlays {
 		overlayPaths = append(overlayPaths, p)
 	}
 	sort.Strings(overlayPaths)
 	for _, p := range overlayPaths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
@@ -988,10 +1075,10 @@ func discoverStandaloneLuaPaths(folder FolderState, overlays map[string]Document
 		addIfMatch(p, relSlash)
 	}
 	sort.Strings(paths)
-	return paths
+	return paths, nil
 }
 
-func discoverCarts(folder FolderState, out map[string]bool) {
+func discoverCarts(ctx context.Context, folder FolderState, out map[string]bool) error {
 	root := canonicalFolderPath(folder.Path)
 	walkRoot := root
 	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -999,7 +1086,12 @@ func discoverCarts(folder FolderState, out map[string]bool) {
 			walkRoot = eval
 		}
 	}
-	filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+	var walkErr error
+	walkErr = filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			walkErr = cerr
+			return cerr
+		}
 		if err != nil {
 			return nil
 		}
@@ -1040,9 +1132,13 @@ func discoverCarts(folder FolderState, out map[string]bool) {
 		out[canonicalFolderPath(filepath.Join(root, rel))] = true
 		return nil
 	})
+	if walkErr != nil {
+		return walkErr
+	}
+	return ctx.Err()
 }
 
-func discoverMetaPaths(folder FolderState, overlays map[string]Document) []string {
+func discoverMetaPaths(ctx context.Context, folder FolderState, overlays map[string]Document) ([]string, error) {
 	root := canonicalFolderPath(folder.Path)
 	walkRoot := root
 	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -1068,7 +1164,12 @@ func discoverMetaPaths(folder FolderState, overlays map[string]Document) []strin
 			paths = append(paths, cp)
 		}
 	}
-	filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+	var walkErr error
+	walkErr = filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			walkErr = cerr
+			return cerr
+		}
 		if err != nil {
 			return nil
 		}
@@ -1099,6 +1200,9 @@ func discoverMetaPaths(folder FolderState, overlays map[string]Document) []strin
 		addIfMatch(filepath.Join(root, rel), relSlash)
 		return nil
 	})
+	if walkErr != nil {
+		return nil, walkErr
+	}
 	// Open-buffer overlays can provide configured meta files that are new or
 	// no longer present on disk.
 	overlayPaths := make([]string, 0, len(overlays))
@@ -1107,6 +1211,9 @@ func discoverMetaPaths(folder FolderState, overlays map[string]Document) []strin
 	}
 	sort.Strings(overlayPaths)
 	for _, p := range overlayPaths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
@@ -1133,7 +1240,7 @@ func discoverMetaPaths(folder FolderState, overlays map[string]Document) []strin
 		addIfMatch(p, relSlash)
 	}
 	sort.Strings(paths)
-	return paths
+	return paths, nil
 }
 
 func isBinaryCartPath(p string) bool {
@@ -1144,7 +1251,7 @@ func isBinaryCartPath(p string) bool {
 // discoverMetaFiles retains the previous helper shape for tests/callers that
 // need sources and URIs directly.
 func discoverMetaFiles(folder FolderState, res *workspaceResolver) ([]types.MetaSource, []string) {
-	paths := discoverMetaPaths(folder, res.overlays)
+	paths, _ := discoverMetaPaths(context.Background(), folder, res.overlays)
 	var sources []types.MetaSource
 	var uris []string
 	for _, p := range paths {
@@ -1246,11 +1353,21 @@ func (s *Snapshot) UnitsForDocument(uri string) (root *analysis.Unit, parents []
 }
 
 // PublishTargets computes diagnostics publication targets for all carts and
-// open documents, merging diagnostics for included files.
+// open documents, merging diagnostics for included files. Results are cached
+// per immutable snapshot.
 func (s *Snapshot) PublishTargets() []PublishTarget {
 	if s == nil {
 		return nil
 	}
+	s.publishOnce.Do(func() {
+		s.publishCache = s.computePublishTargets()
+	})
+	out := make([]PublishTarget, len(s.publishCache))
+	copy(out, s.publishCache)
+	return out
+}
+
+func (s *Snapshot) computePublishTargets() []PublishTarget {
 	targets := make(map[string]*PublishTarget)
 	rootUnitURIs := make([]string, 0, len(s.RootUnits))
 	for uri := range s.RootUnits {

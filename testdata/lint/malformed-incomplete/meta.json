@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "malformed-incomplete",
+  "code": "unused-local",
+  "description": "Malformed/incomplete cart code still yields safe lint diagnostics without crashes",
+  "tags": [
+    "lint",
+    "malformed",
+    "incomplete"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Malformed/incomplete cart code still yields safe lint diagnostics without crashes"
+}

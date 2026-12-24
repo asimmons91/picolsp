@@ -1,5 +1,8 @@
 -- Snapshot storage, active-context selection, and shared budget formatting.
+local uri_util = require("picolsp.uri")
 local M = {}
+
+M.canonical_uri = uri_util.canonical
 
 M.snapshots = {}
 M.last_active_key = nil
@@ -34,9 +37,9 @@ function M.buffer_uri(bufnr)
   end
   local ok, u = pcall(vim.uri_from_bufnr, bufnr)
   if ok and u and u ~= "" then
-    return u
+    return uri_util.canonical(u)
   end
-  return vim.uri_from_fname(name)
+  return uri_util.canonical(vim.uri_from_fname(name))
 end
 
 --- Store a pushed snapshot; returns true when state changed.
@@ -44,7 +47,7 @@ function M.store_snapshot(snapshot)
   if type(snapshot) ~= "table" or type(snapshot.unit) ~= "table" or type(snapshot.unit.uri) ~= "string" then
     return false
   end
-  local uri = snapshot.unit.uri
+  local uri = uri_util.canonical(snapshot.unit.uri)
   if snapshot.state == "removed" then
     local existed = M.snapshots[uri] ~= nil
     M.snapshots[uri] = nil
@@ -56,7 +59,16 @@ function M.store_snapshot(snapshot)
   if snapshot.state ~= "updated" then
     return false
   end
-  M.snapshots[uri] = vim.deepcopy(snapshot)
+  local copy = vim.deepcopy(snapshot)
+  copy.unit.uri = uri
+  if type(copy.contributors) == "table" then
+    for _, contrib in ipairs(copy.contributors) do
+      if type(contrib) == "table" and type(contrib.uri) == "string" then
+        contrib.uri = uri_util.canonical(contrib.uri)
+      end
+    end
+  end
+  M.snapshots[uri] = copy
   M.fire_event(uri)
   return true
 end
@@ -243,6 +255,7 @@ function M.breakdown_markdown(snapshots, active_uri)
     return ""
   end
   local sections = {}
+  local active_key = active_uri and uri_util.canonical(active_uri) or nil
   for _, snapshot in ipairs(snapshots) do
     local unit = snapshot.unit or {}
     local tokens = snapshot.tokens or {}
@@ -267,10 +280,12 @@ function M.breakdown_markdown(snapshots, active_uri)
       metric_suffix(chars)
     )
     lines[#lines + 1] = string.format("**Warning threshold:** %d%%", snapshot.warningThreshold or 90)
-    if active_uri and active_uri ~= unit.uri then
+    local unit_key = type(unit.uri) == "string" and uri_util.canonical(unit.uri) or unit.uri
+    if active_key and active_key ~= unit_key then
       local total_tokens, total_chars, total_occ, found = 0, 0, 0, false
       for _, contrib in ipairs(snapshot.contributors or {}) do
-        if contrib.uri == active_uri then
+        local contrib_key = type(contrib.uri) == "string" and uri_util.canonical(contrib.uri) or contrib.uri
+        if contrib_key == active_key then
           found = true
           total_tokens = total_tokens + (contrib.tokens or 0)
           total_chars = total_chars + (contrib.chars or 0)

@@ -223,27 +223,28 @@ type funcCtx struct {
 }
 
 type checker struct {
-	opts           CheckOptions
-	tree           *parser.Tree
-	flat           []byte
-	env            *Env
-	res            *Result
-	attached       map[int]*luacats.DocBlock
-	docInfos       map[int]*DocInfo
-	allInfos       []*DocInfo
-	globals        map[string]*VarSymbol
-	scopes         []*scopeNode
-	rootScope      *scopeNode
-	casts          []CastSpec
-	castIdx        int
-	emit           bool
-	diags          []Diagnostic
-	curFunc        *funcCtx
-	stmtSignatures map[*parser.Node]*Signature
-	order          int
-	suppression    *SuppressionIndex
-	curExprDoc     *DocInfo
-	metaCasts      map[string]*Type
+	opts                     CheckOptions
+	tree                     *parser.Tree
+	flat                     []byte
+	env                      *Env
+	res                      *Result
+	attached                 map[int]*luacats.DocBlock
+	docInfos                 map[int]*DocInfo
+	allInfos                 []*DocInfo
+	globals                  map[string]*VarSymbol
+	scopes                   []*scopeNode
+	rootScope                *scopeNode
+	casts                    []CastSpec
+	castIdx                  int
+	emit                     bool
+	diags                    []Diagnostic
+	curFunc                  *funcCtx
+	stmtSignatures           map[*parser.Node]*Signature
+	order                    int
+	suppression              *SuppressionIndex
+	metaCasts                map[string]*Type
+	branch                   *branchGuard
+	suppressUnknownFieldRead bool
 }
 
 // Check runs type checking over a single flat unit tree.
@@ -341,7 +342,6 @@ func (c *checker) resetPassState() {
 	c.scopes = nil
 	c.castIdx = 0
 	c.curFunc = nil
-	c.curExprDoc = nil
 	c.rootScope = nil
 	c.res.ExprTypes = map[*parser.Node]*Type{}
 	c.res.TokenInfos = map[int]*TokenInfo{}
@@ -350,6 +350,7 @@ func (c *checker) resetPassState() {
 	c.res.ReceiverTypes = map[int]*Type{}
 	c.res.CallResolutions = map[int]*Signature{}
 	c.metaCasts = map[string]*Type{}
+	c.branch = nil
 }
 
 func (c *checker) resetTransient() {
@@ -1152,6 +1153,7 @@ func (c *checker) declTypeForDoc(sym *VarSymbol, doc *DocInfo, rhs []*parser.Nod
 	}
 	if doc.HasType {
 		t, unresolved := resolveTypeExprDiag(doc.TypeExpr, c.env, c.activeTypeParams())
+		c.ownTypeShapes(t)
 		span := doc.Span
 		if doc.TypeSpan.Start != 0 || doc.TypeSpan.End != 0 {
 			span = doc.TypeSpan
@@ -1179,6 +1181,7 @@ func (c *checker) declTypeForDoc(sym *VarSymbol, doc *DocInfo, rhs []*parser.Nod
 }
 
 func (c *checker) enumTableType(ed *EnumDef, rhs []*parser.Node, rhsIndex int, span source.Span) *Type {
+	c.guardEnum(ed)
 	if rhsIndex < len(rhs) && rhs[rhsIndex] != nil && rhs[rhsIndex].Kind == parser.NodeTableExpr {
 		values, order, origins := extractTableConstants(c.tree, rhs[rhsIndex])
 		if len(order) > 0 {
@@ -1213,7 +1216,9 @@ func (c *checker) enumTableType(ed *EnumDef, rhs []*parser.Node, rhsIndex int, s
 			}
 		}
 	}
-	return enumTableShape(ed)
+	result := enumTableShape(ed)
+	c.ownTypeShapes(result)
+	return result
 }
 
 func (c *checker) activeTypeParams() map[string]*TypeParam {

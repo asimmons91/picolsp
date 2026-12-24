@@ -81,6 +81,24 @@ t.test("download rejects unsafe server version paths", function()
   deps.is_windows = function()
     return false
   end
+  for _, bad_version in ipairs({
+    ".",
+    "..",
+    "../escape",
+    "0.4.0/other",
+    "0.4.0\\other",
+    "CON",
+    "0.4.0..1",
+    "0.4.0-.",
+    "0.4.0-rc..1",
+    "0.4",
+  }) do
+    local verr = download.validate_version(bad_version)
+    t.ok(verr ~= nil, "expected invalid version: " .. bad_version)
+    t.match(verr, "invalid server version", "version validation message: " .. bad_version)
+  end
+  t.eq(download.validate_version("0.4.0"), nil)
+  t.eq(download.validate_version("1.2.3-rc.1+build.5"), nil)
   local bad = config.resolve({ server_version = "../escape" })
   local path, err = download.ensure(bad, deps)
   t.eq(path, nil)
@@ -89,6 +107,10 @@ t.test("download rejects unsafe server version paths", function()
   t.eq(bpath, nil)
   t.match(berr, "invalid server version", "unsafe resolve version")
   t.eq(bsource, "cache")
+  local dot = config.resolve({ server_version = "." })
+  local dpath, derr = download.ensure(dot, deps)
+  t.eq(dpath, nil)
+  t.match(derr, "invalid server version", "dot version rejected")
 end)
 
 t.test("binary resolution order and version info", function()
@@ -275,23 +297,35 @@ t.test("download install success, checksums, swap, and cleanup", function()
     write_file(dest, assert(read_file(src)))
     return true
   end
-  -- Old version should be cleaned after successful install.
+  -- Other cached versions and foreign .tmp-* dirs must not be deleted.
   local old_dir = data_dir .. "/picolsp/0.3.0"
   vim.fn.mkdir(old_dir, "p")
   write_file(old_dir .. "/picolsp", "old-version")
+  local foreign_tmp = data_dir .. "/picolsp/.tmp-other-process-1"
+  vim.fn.mkdir(foreign_tmp, "p")
+  write_file(foreign_tmp .. "/foreign", "keep")
   local target, err = download.ensure(config.resolve({ server_version = "0.4.0" }), deps)
   t.eq(err, nil, tostring(err))
   t.eq(target, data_dir .. "/picolsp/0.4.0/picolsp")
   t.eq(read_file(target), binary_data)
-  t.eq(vim.fn.filereadable(old_dir .. "/picolsp"), 0, "old version cleaned")
-  t.eq(vim.uv.fs_stat(old_dir), nil, "old version directory removed")
+  t.eq(read_file(old_dir .. "/picolsp"), "old-version", "other cached version preserved")
+  t.eq(read_file(foreign_tmp .. "/foreign"), "keep", "foreign temp dir preserved")
   t.eq(urls[1], "https://github.com/asimmons91/picolsp/releases/download/v0.4.0/checksums.txt")
   t.eq(urls[2], "https://github.com/asimmons91/picolsp/releases/download/v0.4.0/picolsp_0.4.0_linux_amd64.tar.gz")
   t.ok(vim.fn.executable(target) == 1, "installed binary executable")
-  -- Temp dirs cleaned.
+  -- Own temp dirs and lock dir are cleaned.
   local names = download.default_deps().list_dir(data_dir .. "/picolsp")
-  t.eq(#names, 1, vim.inspect(names))
-  t.eq(names[1], "0.4.0")
+  local listed = {}
+  for _, name in ipairs(names) do
+    listed[name] = true
+  end
+  t.ok(listed["0.4.0"], "installed version present")
+  t.ok(listed["0.3.0"], "other cached version preserved")
+  t.ok(listed[".tmp-other-process-1"], "foreign temp dir preserved")
+  t.eq(listed[".picolsp-install.lock"], nil, "lock dir released")
+  for _, name in ipairs(names) do
+    t.eq(name:match("^%.tmp%-0%.4%.0%-"), nil, "own temp dir cleaned: " .. name)
+  end
 
   -- Update swaps to v2 on success.
   local binary_v2 = "fake-picolsp-binary-v2"
@@ -324,7 +358,12 @@ t.test("download install success, checksums, swap, and cleanup", function()
   t.match(ferr, "network down", "update failure")
   t.eq(read_file(target), binary_v2, "old binary preserved after failed update")
   local after_names = download.default_deps().list_dir(data_dir .. "/picolsp")
-  t.eq(#after_names, 1, "temp cleaned after failure: " .. vim.inspect(after_names))
+  for _, name in ipairs(after_names) do
+    t.eq(name:match("^%.tmp%-0%.4%.0%-"), nil, "own temp cleaned after failure: " .. name)
+    t.eq(name:match("^%.picolsp"), nil, "lock/staging cleaned after failure: " .. name)
+  end
+  t.eq(read_file(old_dir .. "/picolsp"), "old-version", "other cached version kept after failure")
+  t.eq(read_file(foreign_tmp .. "/foreign"), "keep", "foreign temp kept after failure")
 
   -- Checksum mismatch fails closed and preserves previous binary.
   local wrong_checksums = string.rep("0", 64) .. "  picolsp_0.4.0_linux_amd64.tar.gz\n"
@@ -447,6 +486,49 @@ t.test("download requires curl and extractor", function()
   end
   local _, err2 = download.install(config.resolve({ server_version = "0.4.0" }), deps)
   t.match(err2, "requires tar", "missing tar error")
+end)
+
+t.test("default process helpers use timeouts and report curl timeout", function()
+  local old_system = vim.system
+  local seen = {}
+  local next_result = { code = 0, stdout = "", stderr = "" }
+  vim.system = function(cmd, opts)
+    seen[#seen + 1] = { cmd = cmd, opts = opts }
+    return {
+      wait = function(_self, timeout)
+        seen[#seen].wait_timeout = timeout
+        return next_result
+      end,
+    }
+  end
+  local ok, err = pcall(function()
+    local deps = download.default_deps()
+    deps.system({ "picolsp", "version", "--json" })
+    deps.http_get("https://example.test/checksums.txt", "/tmp/checksums.txt")
+    deps.extract("/tmp/archive.tar.gz", "/tmp/extract", "linux", ".tar.gz")
+  end)
+  vim.system = old_system
+  if not ok then
+    error(err)
+  end
+  t.eq(#seen, 3)
+  for _, call in ipairs(seen) do
+    t.ok(call.opts and call.opts.timeout and call.opts.timeout > 0, "system timeout option")
+    t.ok(call.wait_timeout and call.wait_timeout > 0, "wait timeout argument")
+  end
+  -- Curl timeout code 124 reports a clean error instead of hanging.
+  vim.system = function()
+    return {
+      wait = function()
+        return { code = 124, stderr = "" }
+      end,
+    }
+  end
+  local deps = download.default_deps()
+  local hok, herr = deps.http_get("https://example.test/a", "/tmp/a")
+  vim.system = old_system
+  t.eq(hok, nil)
+  t.match(herr, "timed out")
 end)
 
 t.test("explicit update path failure, success, and cmd override refusal", function()

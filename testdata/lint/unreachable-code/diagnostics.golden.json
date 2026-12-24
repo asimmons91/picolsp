@@ -1,0 +1,22 @@
+[
+  {
+    "file": "main.lua",
+    "code": "print-shorthand",
+    "severity": "hint",
+    "message": "use ? print shorthand instead of print()",
+    "start": 28,
+    "end": 36,
+    "fixAvailable": false,
+    "autoFixable": true
+  },
+  {
+    "file": "main.lua",
+    "code": "unreachable-code",
+    "severity": "warning",
+    "message": "unreachable code after return",
+    "start": 28,
+    "end": 36,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

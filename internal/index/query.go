@@ -300,6 +300,12 @@ func (idx *Index) ResolveAt(uri string, offset int) *Resolved {
 		uc := UnitContext{Unit: u, FolderURI: idx.folderForUnit(u)}
 		occ, ok := idx.unitOccurrenceAt(uc, uri, offset)
 		if !ok {
+			if !unitMapsOffset(u, uri, offset) {
+				// This unit includes a different tab/region of the document
+				// and has no mapped code at the queried offset; it is not a
+				// conflicting context for this symbol.
+				continue
+			}
 			contexts = append(contexts, ContextResolution{
 				Unit: u, UnitRoot: u.RootURI, FolderURI: uc.FolderURI,
 				Container: containerName(u.RootURI), Key: "missing", Missing: true,

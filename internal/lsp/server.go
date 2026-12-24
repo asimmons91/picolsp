@@ -1,4 +1,4 @@
-// Package lsp implements the Phase 2 stdio LSP server on top of
+// Package lsp implements the stdio LSP server on top of
 // go.lsp.dev/protocol and go.lsp.dev/jsonrpc2.
 package lsp
 
@@ -52,7 +52,7 @@ func ParseLogLevel(raw string) (LogLevel, error) {
 	}
 }
 
-// Server is the Phase 2 LSP server.
+// Server is the LSP server.
 type Server struct {
 	protocol.UnimplementedServer
 
@@ -96,7 +96,7 @@ type Server struct {
 	budgetSent          map[string]sentBudget
 }
 
-// NewServer creates a Phase 2 server with a fresh workspace manager.
+// NewServer creates an LSP server with a fresh workspace manager.
 func NewServer(logger *log.Logger) *Server {
 	if logger == nil {
 		logger = log.New(ioDiscard{}, "", 0)

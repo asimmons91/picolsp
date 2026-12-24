@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "print-shorthand",
+  "code": "print-shorthand",
+  "description": "print-shorthand lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "recommended",
+    "quick-fix"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for print-shorthand; golden diagnostics include code, severity, message, span, and fix availability."
+}

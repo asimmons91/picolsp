@@ -1,0 +1,22 @@
+[
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 10,
+    "end": 35,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "self-comparison",
+    "severity": "hint",
+    "message": "comparison of 'x' with itself is always true except NaN",
+    "start": 14,
+    "end": 16,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

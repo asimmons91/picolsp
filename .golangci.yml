@@ -64,13 +64,13 @@ linters:
         linters:
           - ineffassign
         text: "ineffectual assignment to label"
-      - path: internal/lsp/(phase5_test|symbols_extra_test)\.go
+      - path: internal/lsp/(workspace_handlers_test|symbols_extra_test)\.go
         linters:
           - ineffassign
         text: "ineffectual assignment"
       # Pre-existing unused helpers/fields retained in the Phase 8 baseline;
       # new files and changed code remain checked by the unused linter.
-      - path: (cmd/picolsp/tokens\.go|internal/analysis/(analyze|semantic|symbol_build|type_tooling)\.go|internal/catalog/catalog_test\.go|internal/format/format\.go|internal/index/index\.go|internal/lsp/connection_test\.go|internal/luacats/(defs|doc)\.go|internal/parser/parser\.go|internal/refactor/phase5_test\.go|internal/types/(assign|checker|checker_expr|checker_stmt|env|lookup)\.go|internal/workspace/workspace\.go)$
+      - path: (cmd/picolsp/tokens\.go|internal/analysis/(analyze|semantic|symbol_build|type_tooling)\.go|internal/catalog/catalog_test\.go|internal/format/format\.go|internal/index/index\.go|internal/lsp/connection_test\.go|internal/luacats/(defs|doc)\.go|internal/parser/parser\.go|internal/refactor/workspace_rename_test\.go|internal/types/(assign|checker|checker_expr|checker_stmt|env|lookup)\.go|internal/workspace/workspace\.go)$
         linters:
           - unused
 

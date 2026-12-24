@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -155,5 +156,87 @@ func TestWorkspaceSnapshotProgressAndCancellation(t *testing.T) {
 	cancel()
 	if snap, err := m.SnapshotWithProgress(ctx, nil); err == nil || snap != nil {
 		t.Fatalf("cancelled snapshot = %v, %v; want nil, context.Canceled", snap, err)
+	}
+}
+
+func TestWorkDoneProgressCancelMarksSnapshotStale(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "a.p8"), testCart("a=1"))
+	srv := NewServer(nil)
+	srv.wm.SetFolders([]workspace.Folder{{URI: source.FileURI(root), Path: root}})
+	oldSnap := srv.wm.Snapshot()
+	if oldSnap == nil {
+		t.Fatal("missing initial snapshot")
+	}
+	bPath := filepath.Join(root, "b.p8")
+	writeTestFile(t, bPath, testCart("b=2"))
+	srv.mu.Lock()
+	srv.snap = oldSnap
+	srv.indexPending = true
+	srv.mu.Unlock()
+	if err := srv.WorkDoneProgressCancel(context.Background(), &protocol.WorkDoneProgressCancelParams{
+		Token: protocol.String(IndexProgressToken),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snap := srv.currentSnapshot(context.Background())
+	if snap == nil || snap == oldSnap {
+		t.Fatalf("cancelled snapshot stayed stale: %p (old %p)", snap, oldSnap)
+	}
+	if snap.RootUnits[source.FileURI(bPath)] == nil {
+		t.Fatalf("rebuilt snapshot missing new cart: %+v", snap.RootUnits)
+	}
+	if srv.snapshotNoWait() != snap {
+		t.Fatal("synchronous rebuild was not published")
+	}
+}
+
+func TestIndexProgressGenerationDropsStaleEnd(t *testing.T) {
+	srv := NewServer(nil)
+	client := newTestClient()
+	ctx := protocol.WithClient(context.Background(), client)
+	srv.setSessionContext(ctx)
+	srv.indexMu.Lock()
+	srv.indexGen = 1
+	srv.indexMu.Unlock()
+	srv.sendIndexProgress(ctx, 1, protocol.WorkDoneProgressBegin{
+		Kind: "begin", Message: stringPtr("old begin"),
+	})
+	srv.indexMu.Lock()
+	srv.indexGen = 2
+	srv.indexMu.Unlock()
+	srv.sendIndexProgress(ctx, 2, protocol.WorkDoneProgressBegin{
+		Kind: "begin", Message: stringPtr("new begin"),
+	})
+	srv.sendIndexProgress(ctx, 1, protocol.WorkDoneProgressEnd{
+		Kind: "end", Message: stringPtr("old end"),
+	})
+	srv.sendIndexProgress(ctx, 2, protocol.WorkDoneProgressEnd{
+		Kind: "end", Message: stringPtr("new end"),
+	})
+	var got []string
+	for {
+		select {
+		case p := <-client.progressCh:
+			var head struct {
+				Kind    string `json:"kind"`
+				Message string `json:"message"`
+			}
+			if err := protocol.Unmarshal(p.Value, &head); err != nil {
+				t.Fatalf("decode progress %s: %v", p.Value, err)
+			}
+			got = append(got, head.Kind+":"+head.Message)
+		default:
+			if len(got) == 0 {
+				// progress calls are synchronous through the test client
+				t.Fatal("no progress messages sent")
+			}
+			goto done
+		}
+	}
+done:
+	want := []string{"begin:old begin", "begin:new begin", "end:new end"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("progress sequence = %v, want %v", got, want)
 	}
 }

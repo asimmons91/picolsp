@@ -682,7 +682,7 @@ func stabilizeFormatOutputs(layout *Layout, cv *CodeView, origView *loaderLineVi
 	}
 }
 
-func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
+func whitespaceLineOutputs(layout *Layout, opts Options) (map[int]string, error) {
 	cv := layout.Code
 	if cv == nil || len(cv.Lines) == 0 {
 		return map[int]string{}, nil
@@ -889,7 +889,7 @@ func formatCodeLines(layout *Layout, opts Options) (map[int]string, error) {
 	return outputs, nil
 }
 
-func applyLineEdits(layout *Layout, outputs map[int]string, startLine, endLine int) ([]Edit, []byte, error) {
+func applyWhitespaceLineEdits(layout *Layout, outputs map[int]string, startLine, endLine int) ([]Edit, []byte, error) {
 	var edits []Edit
 	for originLine, newContent := range outputs {
 		if startLine >= 0 && (originLine < startLine || originLine > endLine) {
@@ -991,21 +991,21 @@ func verifyTokenInvariant(original, formatted []byte, isCart bool) error {
 	return nil
 }
 
-func FormatDocument(text []byte, isCart bool, opts Options) (*Result, error) {
+func FormatWhitespaceDocument(text []byte, isCart bool, opts Options) (*Result, error) {
 	layout := NewLayout(text, isCart)
-	outputs, err := formatCodeLines(layout, opts)
+	outputs, err := whitespaceLineOutputs(layout, opts)
 	if err != nil {
 		return nil, err
 	}
 	stabilizeFormatOutputs(layout, layout.Code, buildLoaderLineView(layout.Code), outputs)
-	edits, newText, err := applyLineEdits(layout, outputs, -1, -1)
+	edits, newText, err := applyWhitespaceLineEdits(layout, outputs, -1, -1)
 	if err != nil {
 		return nil, err
 	}
 	return &Result{Edits: edits, NewText: newText}, nil
 }
 
-func FormatRange(text []byte, isCart bool, opts Options, startLine, endLine int) (*Result, error) {
+func FormatWhitespaceRange(text []byte, isCart bool, opts Options, startLine, endLine int) (*Result, error) {
 	layout := NewLayout(text, isCart)
 	if startLine > endLine {
 		startLine, endLine = endLine, startLine
@@ -1016,7 +1016,7 @@ func FormatRange(text []byte, isCart bool, opts Options, startLine, endLine int)
 	if endLine >= len(layout.Lines) {
 		endLine = len(layout.Lines) - 1
 	}
-	outputs, err := formatCodeLines(layout, opts)
+	outputs, err := whitespaceLineOutputs(layout, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1027,7 +1027,7 @@ func FormatRange(text []byte, isCart bool, opts Options, startLine, endLine int)
 		}
 	}
 	stabilizeFormatOutputs(layout, layout.Code, buildLoaderLineView(layout.Code), filtered)
-	edits, newText, err := applyLineEdits(layout, filtered, startLine, endLine)
+	edits, newText, err := applyWhitespaceLineEdits(layout, filtered, startLine, endLine)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "parenthese-conditions",
+  "code": "parenthese-conditions",
+  "description": "parenthese-conditions lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "strict",
+    "diagnostic"
+  ],
+  "preset": "strict",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for parenthese-conditions; golden diagnostics include code, severity, message, span, and fix availability."
+}

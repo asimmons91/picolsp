@@ -1,0 +1,22 @@
+[
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 10,
+    "end": 34,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "parenthese-conditions",
+    "severity": "hint",
+    "message": "redundant parentheses around condition",
+    "start": 13,
+    "end": 16,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

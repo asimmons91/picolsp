@@ -77,6 +77,8 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	hadIOError := false
 	hadDiagError := false
 	warnedConfig := map[string]bool{}
+	contexts := map[string]*cliConfigContext{}
+	lineCache := map[string]source.LineIndex{}
 
 	for _, path := range paths {
 		var data []byte
@@ -123,7 +125,7 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			unit, rootURI = analyzeCLIFile(path, data, assembly.RootStandalone, nil)
 		default:
 			abs := canonicalCLIPath(path)
-			ctx := newCLIConfigContext(abs)
+			ctx := cachedCLIConfigContext(contexts, abs)
 			warnCLIConfig(stderr, ctx.warnings, warnedConfig)
 			if ctx.isMetaPath(abs) {
 				unit = analyzeCLIMetaFile(ctx, abs, data)
@@ -159,7 +161,7 @@ func runCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if !asJSON {
 			for _, d := range unit.Diagnostics {
 				src, _ := unit.OriginSources[d.URI]
-				line, col := lineColFor(src, d.Span.Start)
+				line, col := cachedLineCol(lineCache, d.URI, src, d.Span.Start)
 				display := originDisplayPath(d.URI, path, rootURI)
 				if path == "-" && d.URI == rootURI {
 					display = "-"

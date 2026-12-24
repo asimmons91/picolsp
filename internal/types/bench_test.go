@@ -57,3 +57,24 @@ func BenchmarkTypeCheckMetaHeavy(b *testing.B) {
 		Check(CheckOptions{Tree: tree, Env: env, Catalog: catalog.Default(), EmitDiagnostics: true})
 	}
 }
+
+func branchHeavyMetaCode() []byte {
+	var b strings.Builder
+	b.WriteString("---@type C1_1\nlocal v = { value = 1 }\nlocal function run(flag)\n")
+	for i := 0; i < 20; i++ {
+		fmt.Fprintf(&b, "  if flag then\n    local a%d = f1_1(v) + %d\n    v.value = a%d\n  else\n    v.value = v.value + 1\n  end\n", i, i, i)
+	}
+	b.WriteString("  while flag do\n    if v.value > 10 then v.value = 0 end\n  end\n")
+	b.WriteString("  for i = 1, 4 do\n    v.value = v.value + i\n  end\n")
+	b.WriteString("  return v.value\nend\nrun(true)\n")
+	return []byte(b.String())
+}
+
+func BenchmarkTypeCheckBranchHeavyMeta(b *testing.B) {
+	env := metaHeavyEnv(b)
+	tree := parser.Parse(branchHeavyMetaCode())
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		Check(CheckOptions{Tree: tree, Env: env, Catalog: catalog.Default(), EmitDiagnostics: true})
+	}
+}

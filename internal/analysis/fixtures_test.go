@@ -16,7 +16,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/source"
 )
 
-var phase2FixtureSlugRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+var fixtureSlugRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 type fixtureMeta struct {
 	SchemaVersion int      `json:"schemaVersion"`
@@ -51,7 +51,7 @@ type goldenDiagnostic struct {
 	End      int    `json:"end"`
 }
 
-func TestPhase2Fixtures(t *testing.T) {
+func TestCartIncludeFixtures(t *testing.T) {
 	categories := []string{"carts", "includes"}
 	total := 0
 	for _, category := range categories {
@@ -71,7 +71,7 @@ func TestPhase2Fixtures(t *testing.T) {
 			}
 			total++
 			slug := entry.Name()
-			if !phase2FixtureSlugRE.MatchString(slug) {
+			if !fixtureSlugRE.MatchString(slug) {
 				t.Errorf("%s: fixture slug is not lowercase kebab-case", dir)
 			}
 			var meta fixtureMeta
@@ -95,7 +95,7 @@ func TestPhase2Fixtures(t *testing.T) {
 				t.Errorf("%s: incomplete PICO-8 provenance: %+v", metaPath, meta.Pico8)
 			}
 			for _, tag := range meta.Tags {
-				if !phase2FixtureSlugRE.MatchString(tag) {
+				if !fixtureSlugRE.MatchString(tag) {
 					t.Errorf("%s: tag %q is not lowercase kebab-case", metaPath, tag)
 				}
 			}
@@ -244,7 +244,7 @@ func TestPhase2Fixtures(t *testing.T) {
 		}
 	}
 	if total == 0 {
-		t.Fatal("no Phase 2 fixtures found")
+		t.Fatal("no cart/include fixtures found")
 	}
 }
 

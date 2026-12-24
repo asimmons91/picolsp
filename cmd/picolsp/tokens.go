@@ -87,6 +87,7 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	hadError := false
 	hadDiagError := false
 	warnedConfig := map[string]bool{}
+	contexts := map[string]*cliConfigContext{}
 
 	for _, path := range paths {
 		var data []byte
@@ -113,7 +114,7 @@ func runTokens(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			continue
 		}
 		if path != "-" && isTextCartPath(path) {
-			ctx := newCLIConfigContext(canonicalCLIPath(path))
+			ctx := cachedCLIConfigContext(contexts, canonicalCLIPath(path))
 			warnCLIConfig(stderr, ctx.warnings, warnedConfig)
 			unit, rootURI := analyzeCLIFile(path, data, assembly.RootCart, ctx)
 			tokens := unit.Tokens.Total
@@ -227,12 +228,13 @@ func writeTokenDiagnosticsHuman(stderr io.Writer, unit *analysis.Unit, rootPath,
 	if unit == nil {
 		return
 	}
+	lineCache := map[string]source.LineIndex{}
 	for _, d := range unit.Diagnostics {
 		if !reportableTokenDiagnostic(d) {
 			continue
 		}
 		src, _ := unit.OriginSources[d.URI]
-		line, col := lineColFor(src, d.Span.Start)
+		line, col := cachedLineCol(lineCache, d.URI, src, d.Span.Start)
 		display := originDisplayPath(d.URI, rootPath, rootURI)
 		fmt.Fprintf(stderr, "%s:%d:%d: %s %s: %s\n", display, line, col, d.Severity, d.Code, d.Message)
 	}

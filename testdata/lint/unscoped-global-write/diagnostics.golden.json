@@ -1,0 +1,25 @@
+[
+  {
+    "file": "main.lua",
+    "code": "unscoped-global-write",
+    "severity": "warning",
+    "message": "global 'x' is assigned without a local declaration",
+    "start": 0,
+    "end": 1,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "print-shorthand",
+    "severity": "hint",
+    "message": "use ? print shorthand instead of print() (saves 1 token)",
+    "start": 4,
+    "end": 12,
+    "fixAvailable": true,
+    "autoFixable": true,
+    "tokenDelta": -1,
+    "fixEditCount": 1,
+    "fixTitle": "Use ? print shorthand (saves 1 token)"
+  }
+]

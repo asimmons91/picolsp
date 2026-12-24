@@ -269,6 +269,7 @@ type Ref struct {
 	Binding  *Binding
 	Builtin  *catalog.Entry
 	InDoc    bool
+	Read     bool
 	Write    bool
 	Decls    []SourceLocation // meta/type declaration targets when no Binding
 }
@@ -385,6 +386,7 @@ type pendingRef struct {
 	binding  *Binding
 	builtin  *catalog.Entry
 	inDoc    bool
+	read     bool
 	write    bool
 }
 
@@ -401,6 +403,7 @@ type builder struct {
 	nextOrder   int
 	funcDepth   int
 	userGlobals map[string]bool
+	sigTokens   []int
 }
 
 func (b *builder) addScope(parent *Scope, span source.Span) *Scope {

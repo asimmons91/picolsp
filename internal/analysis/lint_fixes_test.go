@@ -1,9 +1,12 @@
 package analysis
 
 import (
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/asimmons91/picolsp/internal/config"
+	"github.com/asimmons91/picolsp/internal/lint"
 )
 
 func TestLintTypeCheckFixSkipsUnsafeParents(t *testing.T) {
@@ -108,6 +111,105 @@ func TestLintAnnotationParamsScopesAndAssignments(t *testing.T) {
 	})
 	if d := hasLintDiag(u, "constant-condition"); d == nil {
 		t.Fatalf("while nil constant-condition missing: %v", diagCodes(u))
+	}
+}
+
+func applyLintFixToString(t *testing.T, src string, fix *lint.Fix) string {
+	t.Helper()
+	if fix == nil {
+		return src
+	}
+	edits := append([]lint.Edit(nil), fix.Edits...)
+	sort.SliceStable(edits, func(i, j int) bool {
+		if edits[i].Span.Start != edits[j].Span.Start {
+			return edits[i].Span.Start > edits[j].Span.Start
+		}
+		return edits[i].Span.End > edits[j].Span.End
+	})
+	buf := []byte(src)
+	for _, ed := range edits {
+		if ed.Span.Start < 0 || ed.Span.End < ed.Span.Start || ed.Span.End > len(buf) {
+			t.Fatalf("invalid fix edit span %+v for source %q", ed, src)
+		}
+		buf = append(buf[:ed.Span.Start], append([]byte(ed.NewText), buf[ed.Span.End:]...)...)
+	}
+	return string(buf)
+}
+
+func TestLintCompoundFixDoesNotReportUnusedLocal(t *testing.T) {
+	src := "local x=1\nx=x+1\nprint(x)\n"
+	u := lintTestUnit(src, nil)
+	d := hasLintDiag(u, "compound-assignment")
+	if d == nil || d.Fix == nil {
+		t.Fatalf("compound fix missing: %+v", d)
+	}
+	fixed := applyLintFixToString(t, src, d.Fix)
+	if !strings.Contains(fixed, "x += 1") {
+		t.Fatalf("compound fix result = %q", fixed)
+	}
+	u2 := lintTestUnit(fixed, nil)
+	if d := hasLintDiag(u2, "unused-local"); d != nil {
+		t.Fatalf("compound fix introduced unused-local: %+v", *d)
+	}
+}
+
+func TestLintCRLFFixesNeverCorruptOriginBytes(t *testing.T) {
+	// The unfolded-sign case crosses a CRLF normalization gap where the raw
+	// CR is not represented in the flat text.
+	critical := "local x = -\r\n1\r\nprint(x)\r\n"
+	u := lintTestUnit(critical, nil)
+	d := hasLintDiag(u, "unfolded-sign-literal")
+	if d == nil {
+		t.Fatalf("critical CRLF unfolded-sign diagnostic missing: %v", diagCodes(u))
+	}
+	if d.Fix == nil {
+		t.Fatalf("critical CRLF unfolded-sign fix missing: %+v", u.Diagnostics)
+	}
+	if got := applyLintFixToString(t, critical, d.Fix); got != "local x = -1\r\nprint(x)\r\n" {
+		t.Fatalf("critical CRLF unfolded-sign fix = %q", got)
+	}
+	// A gap that spans a whitespace line-content byte and a CRLF segment is
+	// rejected rather than mapped corruptly.
+	if u2 := lintTestUnit("local x = - \r\n1\r\nprint(x)\r\n", nil); u2 != nil {
+		if d2 := hasLintDiag(u2, "unfolded-sign-literal"); d2 != nil && d2.Fix != nil {
+			t.Fatalf("multi-segment CRLF sign fix should be rejected: %+v", *d2.Fix)
+		}
+	}
+
+	cases := []struct {
+		code string
+		src  string
+	}{
+		{"almost-swapped", "local a,b=1,2\r\na=b\r\nb=a\r\nprint(a,b)\r\n"},
+		{"type-check-inside-call", "local x=1\r\nlocal b = type(x == \"number\")\r\nprint(b)\r\n"},
+		{"suspicious-reverse-loop", "local t={1,2}\r\nfor i=#t,1 do\r\nprint(i)\r\nend\r\n"},
+		{"compound-assignment", "local x=1\r\nx=x+1\r\nprint(x)\r\n"},
+		{"list-append-idiom", "local t={}\r\nlocal v=1\r\nt[#t+1]=v\r\nprint(t,v)\r\n"},
+		{"print-shorthand", "print(1)\r\n"},
+		{"unfolded-sign-literal", "local x = -\r\n1\r\nprint(x)\r\n"},
+		{"call-sugar-parens", "local function f(s) end\r\nf(\"x\")\r\n"},
+		{"unused-local", "local x=1\r\nprint(1)\r\n"},
+		{"unused-parameter", "local function f(x) end\r\nf(1)\r\n"},
+	}
+	for _, tc := range cases {
+		u := lintTestUnit(tc.src, nil)
+		d := hasLintDiag(u, tc.code)
+		if d == nil {
+			t.Fatalf("%s CRLF diagnostic missing: %v", tc.code, diagCodes(u))
+		}
+		if d.Fix == nil {
+			continue
+		}
+		got := applyLintFixToString(t, tc.src, d.Fix)
+		for i := 0; i < len(got); i++ {
+			if got[i] == '\r' && (i+1 >= len(got) || got[i+1] != '\n') {
+				t.Fatalf("%s CRLF fix corrupted origin bytes: %q", tc.code, got)
+			}
+		}
+		u2 := lintTestUnit(got, nil)
+		if sd := hasLintDiag(u2, "syntax-error"); sd != nil {
+			t.Fatalf("%s CRLF fix produced syntax error %q: %+v", tc.code, got, *sd)
+		}
 	}
 }
 

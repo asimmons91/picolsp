@@ -96,6 +96,34 @@ test("--skip-sec-op ignores timing regressions but keeps allocation gates", () =
   assert.equal(pass.result, 0);
 });
 
+test("evaluates zero-baseline ? deltas instead of skipping regressions", () => {
+  const zeroBaselineCSV = `pkg: example/pkg
+,/tmp/base.txt,,/tmp/new.txt,,,
+,B/op,CI,B/op,CI,vs base,P
+BenchmarkZeroToTen-8,0,0%,10,0%,?,p=0.000 n=10
+BenchmarkZeroToZero-8,0,0%,0,0%,?,p=0.000 n=10
+`;
+  const rows = parseBenchstatCSV(zeroBaselineCSV);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].deltaText, "?");
+  assert.equal(rows[0].oldValue, 0);
+  assert.equal(rows[0].newValue, 10);
+  assert.equal(rows[0].deltaPercent, Number.POSITIVE_INFINITY);
+  assert.equal(rows[1].deltaPercent, 0);
+  const findings = evaluateGate(rows);
+  assert.equal(findings.filter((f) => f.severity === "failure").length, 1);
+  assert.equal(findings[0].name, "BenchmarkZeroToTen-8");
+  const result = quietly(() => runCli([zeroBaselineCSV]));
+  assert.equal(result.result, 1);
+  assert(result.errors.some((line) => line.includes("BenchmarkZeroToTen-8")));
+});
+
+test("rejects missing and flag-like CLI option values", () => {
+  assert.throws(() => runCli(["--baseline"]), /missing value for --baseline/);
+  assert.throws(() => runCli(["--baseline", "--skip-sec-op"]), /missing value for --baseline/);
+  assert.throws(() => runCli(["--input", "-x"]), /missing value for --input/);
+});
+
 test("CLI exits non-zero on failures and zero on warnings", () => {
   const fail = quietly(() => runCli([sampleCSV]));
   assert.equal(fail.result, 1);

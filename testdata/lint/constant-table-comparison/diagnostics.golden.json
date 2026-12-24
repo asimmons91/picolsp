@@ -1,0 +1,12 @@
+[
+  {
+    "file": "main.lua",
+    "code": "constant-table-comparison",
+    "severity": "warning",
+    "message": "comparison with a constant table constructor is always false",
+    "start": 16,
+    "end": 18,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

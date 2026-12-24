@@ -242,16 +242,21 @@ plugin.
   - extract with system `tar`/`unzip` into a temp dir under cache, locate
     binary, verify its sha256 against the release's matching binary checksum
     line if published (else archive hash covers it), `chmod +x`, atomically
-    rename into `<cache>/<version>/picolsp[.exe]`; clean temp files; require
-    `curl` (documented prerequisite) and extractor; errors are clear
-    notifications and keep any previous binary intact.
+    rename into `<cache>/<version>/picolsp[.exe]` under a cross-process
+    install lock; clean only the downloader's own temp/staging/backup files
+    without removing other cached versions or foreign temp dirs; apply a
+    timeout to network/archive/version probes; require `curl` (documented
+    prerequisite) and extractor; errors are clear notifications and keep any
+    previous binary intact.
 - **Auto-download** runs only at setup/start when `auto_download=true` and no
   binary exists (or pinned version missing in cache); never in background
   loops. `:PicoLSPUpdate` explicitly re-downloads the configured/pinned
   version with verification and swaps only on success; if `opts.cmd` is set,
   it refuses to overwrite and reports the override. Plugin upgrades change
-  `PINNED_SERVER_VERSION`; cache keeps only the active/needed version
-  (old versions cleaned after successful swap). No silent self-update.
+  `PINNED_SERVER_VERSION`; a successful update stops/waits matching clients
+  before swap and restarts loaded matching buffers; cache cleanup is limited
+  to downloader-owned stale temp/staging files so concurrent/other cached
+  versions remain intact. No silent self-update.
 - Server stderr is captured to `log_file` or
   `stdpath('cache')/picolsp/picolsp.log` (directory created; log starts with
   timestamp/version header, append per session).
@@ -518,12 +523,12 @@ from the snapshot `contributors` only (no extra server call beyond pull).
 
 ## 10. Implementation notes
 
-- **Server protocol:** `internal/lsp/phase7.go` implements capability
+- **Server protocol:** `internal/lsp/budget_protocol.go` implements capability
   negotiation, `picolsp/budget` notifications, `picolsp.getBudget` pull, and
   runtime config gating; `internal/analysis`/`internal/assembly` carry
   contributor occurrence counts; `internal/version` exports budget protocol
   version `1`; `cmd/picolsp` adds `version --json` / `--version --json`
-  (schema v1). `internal/lsp/phase7_test.go` covers the negotiation matrix,
+  (schema v1). `internal/lsp/budget_protocol_test.go` covers the negotiation matrix,
   payload fields/levels/remaining/over, unchanged-snapshot skipping, changed
   and removed notifications, occurrence counts, mixed-root config gating,
   runtime disabling with `RequestFailed`, pull responses for carts/included
@@ -547,8 +552,9 @@ from the snapshot `contributors` only (no extra server call beyond pull).
   - Neovim: Neovim 0.11+ built-in `vim.lsp.config()`/`vim.lsp.enable()`;
     snapshot storage/active-context selection/compact text/Markdown breakdown
     in `lua/picolsp/statusline.lua`; checksum-verified downloader uses
-    `curl` + `tar`/`unzip`, `vim.fn.sha256`, atomic cache swaps, and cleans
-    old versions after success; server logs append to the cache log with a
+    `curl` + `tar`/`unzip` with timeouts, `vim.fn.sha256`, atomic cache swaps
+    under an install lock, and ownership-scoped cleanup; server logs append to
+    the cache log with a
     timestamped header and POSIX stderr redirection; commands registered by
     `setup()`; expanded `:checkhealth picolsp` reports filetype/LSP config
     state. LazyVim/lazy.nvim support lives in `ftdetect/picolsp.lua`,

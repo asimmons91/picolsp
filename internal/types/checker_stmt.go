@@ -66,6 +66,7 @@ func (c *checker) applyCast(cs CastSpec, lexScope *scopeNode) {
 		return
 	}
 	typ, unresolved := resolveTypeExprDiag(cs.Ann.Type, c.env, c.activeTypeParams())
+	c.ownTypeShapes(typ)
 	for _, u := range unresolved {
 		c.addDiag("malformed-annotation", "Unresolved type name '"+u+"' in @cast annotation", cs.Span)
 	}
@@ -178,6 +179,7 @@ func (c *checker) walkLocalDecl(stmt *parser.Node, doc *DocInfo, lexScope *scope
 		if doc.HasType {
 			explicit = true
 			t, unresolved := resolveTypeExprDiag(doc.TypeExpr, c.env, c.activeTypeParams())
+			c.ownTypeShapes(t)
 			span := doc.Span
 			if doc.TypeSpan.Start != 0 || doc.TypeSpan.End != 0 {
 				span = doc.TypeSpan
@@ -197,6 +199,7 @@ func (c *checker) walkLocalDecl(stmt *parser.Node, doc *DocInfo, lexScope *scope
 			enumDef = c.env.Enums[doc.Enums[0].Name]
 			if enumDef != nil {
 				explicitType = c.enumTableType(enumDef, rhs, 0, doc.Span)
+				c.ownTypeShapes(explicitType)
 			}
 		}
 	}
@@ -206,10 +209,7 @@ func (c *checker) walkLocalDecl(stmt *parser.Node, doc *DocInfo, lexScope *scope
 			expected[i] = explicitType
 		}
 	}
-	prevDoc := c.curExprDoc
-	c.curExprDoc = doc
-	slots := c.evalList(rhs, lexScope, expected, len(names))
-	c.curExprDoc = prevDoc
+	slots := c.evalList(rhs, lexScope, expected, len(names), doc)
 	for i, ni := range names {
 		if ni.name == "" {
 			continue
@@ -280,6 +280,7 @@ func (c *checker) walkLocalFunction(stmt *parser.Node, doc *DocInfo, lexScope *s
 	sig := BuildSignature(doc, fnParamsFromNode(c.tree, paramsNode), c.env, stmt.Span, "", func(code, msg string, span source.Span) {
 		c.addDiag(code, msg, span)
 	})
+	c.ownSignatureTypes(sig)
 	if doc != nil && doc.Deprecated {
 		sig.Deprecated = true
 		sig.DeprecatedText = doc.DeprecatedText
@@ -356,6 +357,7 @@ func (c *checker) walkFunctionStmt(stmt *parser.Node, doc *DocInfo, lexScope *sc
 			sig = BuildSignature(doc, fnParamsFromNode(c.tree, paramsNode), c.env, stmt.Span, "", func(code, msg string, span source.Span) {
 				c.addDiag(code, msg, span)
 			})
+			c.ownSignatureTypes(sig)
 		}
 		if doc != nil {
 			sym.Doc = doc
@@ -403,6 +405,7 @@ func (c *checker) walkFunctionStmt(stmt *parser.Node, doc *DocInfo, lexScope *sc
 				c.setTokenInfo(tok.Span.Start, memberTokenInfo(mem, c.env))
 			} else {
 				ftype = NewShape(true)
+				c.ownTypeShape(ftype)
 				c.setFieldOnType(ownerType, tok.Text, ftype, FieldMeta{Origin: tok.Span, Method: false})
 				c.setTokenInfo(tok.Span.Start, &TokenInfo{Type: ftype, Kind: "field", Name: tok.Text, Env: c.env})
 			}
@@ -413,6 +416,7 @@ func (c *checker) walkFunctionStmt(stmt *parser.Node, doc *DocInfo, lexScope *sc
 		sig := BuildSignature(doc, fnParamsFromNode(c.tree, paramsNode), c.env, stmt.Span, "", func(code, msg string, span source.Span) {
 			c.addDiag(code, msg, span)
 		})
+		c.ownSignatureTypes(sig)
 		if isMethod {
 			prependImplicitSelf(sig, ownerType)
 		}
@@ -492,12 +496,14 @@ func (c *checker) setFieldOnType(ownerType *Type, name string, fieldType *Type, 
 	}
 	if ownerType.Kind == KindAlias || ownerType.Kind == KindTypeParam {
 		ownerType = expandType(ownerType, map[*Type]bool{}).CloneValueType()
+		c.ownTypeShape(ownerType)
 	}
 	switch ownerType.Kind {
 	case KindTable:
 		if ownerType.Shape == nil {
 			return
 		}
+		c.guardShape(ownerType.Shape)
 		if ownerType.Shape.Fields == nil {
 			ownerType.Shape.Fields = map[string]*Field{}
 		}
@@ -523,6 +529,7 @@ func (c *checker) setFieldOnType(ownerType *Type, name string, fieldType *Type, 
 			return
 		}
 		cd := ownerType.Class
+		c.guardClass(cd)
 		if cd.Fields == nil {
 			cd.Fields = map[string]*Field{}
 		}
@@ -638,13 +645,10 @@ func (c *checker) walkFunctionBody(body *parser.Node, parent *scopeNode, sym *Va
 	}
 	prev := c.curFunc
 	c.curFunc = ctx
-	savedCurDoc := c.curExprDoc
-	c.curExprDoc = nil
 	c.walkBlock(body, fscope)
 	if sym != nil && sym.FullSpan.End > 0 {
 		c.applyPendingCasts(sym.FullSpan.End, fscope)
 	}
-	c.curExprDoc = savedCurDoc
 	c.curFunc = prev
 	sig.ReturnsPending = false
 	if sig.ReturnAnnotated && len(ctx.returnLists) == 0 {
@@ -755,6 +759,7 @@ func (c *checker) walkAssign(stmt *parser.Node, doc *DocInfo, lexScope *scopeNod
 	var docType *Type
 	if doc != nil && doc.HasType {
 		t, unresolved := resolveTypeExprDiag(doc.TypeExpr, c.env, c.activeTypeParams())
+		c.ownTypeShapes(t)
 		span := doc.Span
 		if doc.TypeSpan.Start != 0 || doc.TypeSpan.End != 0 {
 			span = doc.TypeSpan
@@ -788,10 +793,7 @@ func (c *checker) walkAssign(stmt *parser.Node, doc *DocInfo, lexScope *scopeNod
 		}
 		expected[i] = c.expectedTargetType(t, lexScope)
 	}
-	prevDoc := c.curExprDoc
-	c.curExprDoc = doc
-	slots := c.evalList(rhs, lexScope, expected, len(targets))
-	c.curExprDoc = prevDoc
+	slots := c.evalList(rhs, lexScope, expected, len(targets), doc)
 	for i, target := range targets {
 		if target == nil {
 			continue
@@ -1113,6 +1115,7 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 		ownerType = baseSym.effectiveType()
 	} else {
 		ownerType = ownerType.CloneValueType()
+		c.ownTypeShape(ownerType)
 	}
 	for i, seg := range segs {
 		isLast := i == len(segs)-1
@@ -1136,6 +1139,7 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 		}
 		if ownerType.Kind == KindAlias || ownerType.Kind == KindTypeParam {
 			ownerType = expandType(ownerType, map[*Type]bool{}).CloneValueType()
+			c.ownTypeShape(ownerType)
 		}
 		if ownerType.Kind != KindTable && ownerType.Kind != KindClass {
 			if !ownerType.IsAnyLike() && !ownerType.Dynamic {
@@ -1151,6 +1155,7 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 				c.setTokenInfo(seg.span.Start, memberTokenInfo(mem, c.env))
 			} else if ownerType.Kind == KindTable && ownerType.Shape != nil && ownerType.Shape.Open {
 				ft := NewShape(true)
+				c.ownTypeShape(ft)
 				c.setFieldOnType(ownerType, seg.name, ft, FieldMeta{Origin: seg.span})
 				c.setTokenInfo(seg.span.Start, &TokenInfo{Type: ft, Kind: "field", Name: seg.name, Env: c.env})
 				ownerType = ft
@@ -1191,6 +1196,7 @@ func (c *checker) assignComplexTarget(target *parser.Node, valueType *Type, lexS
 			}
 			wasFunctionField := field.Type != nil && field.Type.Kind == KindFunction
 			if (!mismatch || wasFunctionField) && ownerType.Kind == KindTable && ownerType.Shape != nil && ownerType.Shape.Open && valueType != nil {
+				c.guardShape(ownerType.Shape)
 				field.Type = Widen(valueType)
 				field.Optional = false
 				if valueType.Kind == KindFunction && valueType.Func != nil {
@@ -1277,10 +1283,12 @@ func (c *checker) markDynamic(baseSym *VarSymbol, ownerType *Type) {
 	baseSym.Dynamic = true
 	if baseSym.Type != nil {
 		dyn := baseSym.Type.CloneValueType()
+		c.ownTypeShape(dyn)
 		markShapeDynamic(dyn)
 		baseSym.Type = dyn
 	} else if ownerType != nil {
 		dyn := ownerType.CloneValueType()
+		c.ownTypeShape(dyn)
 		markShapeDynamic(dyn)
 		baseSym.Type = dyn
 	}
@@ -1437,6 +1445,11 @@ func (c *checker) evalTargetRead(target *parser.Node, lexScope *scopeNode) *Type
 	if target == nil {
 		return Any()
 	}
+	// Compound assignment re-checks the target when writing the result; avoid
+	// reporting an unknown target field twice from the read pass.
+	saved := c.suppressUnknownFieldRead
+	c.suppressUnknownFieldRead = true
+	defer func() { c.suppressUnknownFieldRead = saved }()
 	switch target.Kind {
 	case parser.NodeNameExpr:
 		typ, _, _ := c.evalNameExpr(target, lexScope)
@@ -1474,7 +1487,7 @@ func (c *checker) walkReturn(stmt *parser.Node, lexScope *scopeNode) {
 	if variadicType != nil {
 		want = fixedLen
 	}
-	slots := c.evalList(exprs, lexScope, expected, want)
+	slots := c.evalList(exprs, lexScope, expected, want, nil)
 	if ctx == nil {
 		return
 	}
@@ -1781,7 +1794,10 @@ func (c *checker) captureBranchStates(bs *branchSnapshot) map[*VarSymbol]varStat
 
 func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, overrides map[*VarSymbol]*Type, base *branchSnapshot) map[*VarSymbol]varState {
 	savedEnv := c.env
-	ec := savedEnv.cloneState()
+	savedGuard := c.branch
+	guard := newBranchGuard()
+	c.branch = guard
+	ec := newBranchCloneState(savedEnv, guard)
 	savedStmtSigs := c.stmtSignatures
 	branchStmtSigs := make(map[*parser.Node]*Signature, len(savedStmtSigs))
 	for node, sg := range savedStmtSigs {
@@ -1845,6 +1861,13 @@ func (c *checker) walkBranchIsolated(block *parser.Node, parent *scopeNode, over
 			*orig = *mapped
 		}
 	}
+	if savedGuard != nil {
+		for s := range guard.ownedShapes {
+			savedGuard.ownShape(s)
+		}
+	}
+	guard.restore()
+	c.branch = savedGuard
 	c.stmtSignatures = savedStmtSigs
 	c.env = savedEnv
 	c.restoreBranchState(base)

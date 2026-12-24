@@ -98,6 +98,11 @@ export class PicolspClientManager {
   public readonly store = new SnapshotStore();
   private notificationDisposable?: vscode.Disposable;
   private stateDisposable?: vscode.Disposable;
+  private markerWatchers: vscode.Disposable[] = [];
+  private markerChangeTimer: ReturnType<typeof setTimeout> | undefined;
+  private attachLuaActive = false;
+  private lifecycleQueue: Promise<void> = Promise.resolve();
+  private generation = 0;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -106,7 +111,7 @@ export class PicolspClientManager {
   ) {}
 
   get customEnabled(): boolean {
-    return this.compatibility?.customEnabled === true;
+    return this.running && this.compatibility?.customEnabled === true;
   }
 
   get running(): boolean {
@@ -132,11 +137,122 @@ export class PicolspClientManager {
     }
   }
 
-  async start(): Promise<void> {
-    await this.stop();
-    this.store.clear();
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.lifecycleQueue.then(operation, operation);
+    this.lifecycleQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  private disposeListeners(): void {
+    this.notificationDisposable?.dispose();
+    this.notificationDisposable = undefined;
+    this.stateDisposable?.dispose();
+    this.stateDisposable = undefined;
+  }
+
+  private disposeMarkerWatchers(): void {
+    if (this.markerChangeTimer) {
+      clearTimeout(this.markerChangeTimer);
+      this.markerChangeTimer = undefined;
+    }
+    for (const disposable of this.markerWatchers) {
+      try {
+        disposable.dispose();
+      } catch {
+        // Ignore watcher disposal errors during shutdown.
+      }
+    }
+    this.markerWatchers = [];
+  }
+
+  private async disposeClient(client: PicolspLanguageClient): Promise<void> {
+    try {
+      await client.stop(2000);
+    } catch (err) {
+      this.logError("stopping language client failed", err);
+    }
+    try {
+      await client.dispose();
+    } catch {
+      // Ignore disposal errors during shutdown.
+    }
+  }
+
+  private async abandonClient(client: PicolspLanguageClient): Promise<void> {
+    if (this.client !== client) {
+      return;
+    }
+    this.disposeListeners();
+    this.client = undefined;
     this.compatibility = undefined;
-    this.resolution = undefined;
+    this.store.clear();
+    await this.disposeClient(client);
+    this.onDidChange();
+  }
+
+  private ensureMarkerWatchers(): void {
+    if (this.markerWatchers.length > 0) {
+      return;
+    }
+    const onMarkerEvent = (): void => {
+      this.scheduleMarkerReevaluation();
+    };
+    for (const pattern of ["**/*.p8", "**/.picolsp.json"]) {
+      const watcher = vscode.workspace.createFileSystemWatcher(pattern);
+      this.markerWatchers.push(
+        watcher,
+        watcher.onDidCreate(onMarkerEvent),
+        watcher.onDidDelete(onMarkerEvent),
+      );
+    }
+  }
+
+  private scheduleMarkerReevaluation(): void {
+    if (this.markerChangeTimer) {
+      clearTimeout(this.markerChangeTimer);
+    }
+    this.markerChangeTimer = setTimeout(() => {
+      this.markerChangeTimer = undefined;
+      void this.reevaluateLuaAttachment();
+    }, 150);
+  }
+
+  private async reevaluateLuaAttachment(): Promise<void> {
+    const generation = this.generation;
+    const config = readWorkspaceConfig();
+    if (!config.attachToLua) {
+      return;
+    }
+    const hasMarkers = await workspaceHasPico8Markers();
+    if (generation !== this.generation) {
+      return;
+    }
+    if (hasMarkers !== this.attachLuaActive) {
+      this.logInfo(
+        `PICO-8 workspace markers ${hasMarkers ? "detected" : "removed"}; restarting language server to update Lua attachment`,
+      );
+      await this.restart();
+    }
+  }
+
+  start(): Promise<void> {
+    const generation = ++this.generation;
+    return this.enqueue(async () => {
+      if (generation !== this.generation) {
+        return;
+      }
+      await this.startInternal(generation);
+    });
+  }
+
+  private async startInternal(generation: number): Promise<void> {
+    await this.stopInternal();
+    if (generation !== this.generation) {
+      return;
+    }
     const config = readWorkspaceConfig();
     let resolution: BinaryResolution;
     try {
@@ -153,7 +269,13 @@ export class PicolspClientManager {
       this.onDidChange();
       return;
     }
+
+    const attachLua = config.attachToLua && (await workspaceHasPico8Markers());
+    if (generation !== this.generation) {
+      return;
+    }
     this.resolution = resolution;
+    this.attachLuaActive = attachLua;
     this.logInfo(
       `Resolved PicoLSP server binary (${resolution.source}): ${resolution.path}`,
     );
@@ -165,7 +287,6 @@ export class PicolspClientManager {
       this.output.warn(`PicoLSP: server version check failed: ${resolution.versionError}`);
     }
 
-    const attachLua = config.attachToLua && (await workspaceHasPico8Markers());
     const selector: Array<vscode.DocumentFilter | string> = [
       { language: "pico8" },
       { language: "pico8-lua" },
@@ -206,10 +327,14 @@ export class PicolspClientManager {
       advertiseBudget,
     );
     this.client = client;
+    this.ensureMarkerWatchers();
     this.notificationDisposable = client.onNotification(
       "picolsp/budget",
       (snapshot: BudgetSnapshot) => {
-        if (!this.customEnabled) {
+        if (this.client !== client || generation !== this.generation) {
+          return;
+        }
+        if (!this.running || !this.customEnabled) {
           return;
         }
         if (this.store.apply(snapshot)) {
@@ -218,7 +343,14 @@ export class PicolspClientManager {
       },
     );
     this.stateDisposable = client.onDidChangeState((event) => {
+      if (this.client !== client) {
+        return;
+      }
       this.logInfo(`Language client state: ${event.oldState} -> ${event.newState}`);
+      if (event.newState !== State.Running) {
+        this.compatibility = undefined;
+        this.store.clear();
+      }
       this.onDidChange();
     });
 
@@ -230,7 +362,11 @@ export class PicolspClientManager {
       void vscode.window.showErrorMessage(
         `PicoLSP: failed to start language server: ${err instanceof Error ? err.message : String(err)}`,
       );
-      this.onDidChange();
+      await this.abandonClient(client);
+      return;
+    }
+    if (generation !== this.generation || this.client !== client) {
+      await this.abandonClient(client);
       return;
     }
 
@@ -244,48 +380,59 @@ export class PicolspClientManager {
     this.logInfo(
       `PicoLSP server initialized: version ${serverVersion}, custom budget=${this.compatibility.customEnabled} (${this.compatibility.reason})`,
     );
-    await this.applyTrace(config);
+    await this.applyTraceFor(client, config);
+    if (generation !== this.generation || this.client !== client) {
+      await this.abandonClient(client);
+      return;
+    }
     if (this.customEnabled) {
       await this.pullActiveEditor();
     } else {
       this.store.clear();
     }
+    if (generation !== this.generation || this.client !== client) {
+      await this.abandonClient(client);
+      return;
+    }
     this.onDidChange();
   }
 
-  async stop(): Promise<void> {
-    this.notificationDisposable?.dispose();
-    this.notificationDisposable = undefined;
-    this.stateDisposable?.dispose();
-    this.stateDisposable = undefined;
+  private async stopInternal(): Promise<void> {
+    this.disposeListeners();
+    this.disposeMarkerWatchers();
+    this.attachLuaActive = false;
     const client = this.client;
     this.client = undefined;
     this.compatibility = undefined;
     this.store.clear();
     if (client) {
-      try {
-        await client.stop(2000);
-      } catch (err) {
-        this.logError("stopping language client failed", err);
-      }
-      try {
-        await client.dispose();
-      } catch {
-        // Ignore disposal errors during shutdown.
-      }
+      await this.disposeClient(client);
     }
     this.onDidChange();
   }
 
-  async restart(): Promise<void> {
-    this.logInfo("Restarting PicoLSP language server");
-    await this.start();
+  stop(): Promise<void> {
+    ++this.generation;
+    return this.enqueue(async () => {
+      await this.stopInternal();
+    });
   }
 
-  async applyTrace(config: NormalizedExtensionConfig): Promise<void> {
-    if (!this.client) {
-      return;
-    }
+  restart(): Promise<void> {
+    const generation = ++this.generation;
+    return this.enqueue(async () => {
+      if (generation !== this.generation) {
+        return;
+      }
+      this.logInfo("Restarting PicoLSP language server");
+      await this.startInternal(generation);
+    });
+  }
+
+  private async applyTraceFor(
+    client: PicolspLanguageClient,
+    config: NormalizedExtensionConfig,
+  ): Promise<void> {
     const trace =
       config.trace === "verbose"
         ? Trace.Verbose
@@ -293,27 +440,43 @@ export class PicolspClientManager {
           ? Trace.Messages
           : Trace.Off;
     try {
-      await this.client.setTrace(trace);
+      await client.setTrace(trace);
     } catch (err) {
       this.logError("setting trace level failed", err);
     }
   }
 
-  async notifyConfigurationChanged(): Promise<void> {
-    const config = readWorkspaceConfig();
-    if (this.client && this.running) {
-      try {
-        await this.client.sendNotification("workspace/didChangeConfiguration", {
-          settings: null,
-        });
-      } catch (err) {
-        this.logError("sending configuration change failed", err);
+  async applyTrace(config: NormalizedExtensionConfig): Promise<void> {
+    if (!this.client) {
+      return;
+    }
+    await this.applyTraceFor(this.client, config);
+  }
+
+  notifyConfigurationChanged(): Promise<void> {
+    return this.enqueue(async () => {
+      const generation = this.generation;
+      const client = this.client;
+      const config = readWorkspaceConfig();
+      if (client && this.running) {
+        try {
+          await client.sendNotification("workspace/didChangeConfiguration", {
+            settings: null,
+          });
+        } catch (err) {
+          this.logError("sending configuration change failed", err);
+        }
       }
-    }
-    await this.applyTrace(config);
-    if (this.customEnabled) {
-      await this.pullActiveEditor();
-    }
+      if (generation !== this.generation || this.client !== client) {
+        return;
+      }
+      if (client) {
+        await this.applyTraceFor(client, config);
+      }
+      if (generation === this.generation && this.customEnabled) {
+        await this.pullActiveEditor();
+      }
+    });
   }
 
   async pull(uri: string): Promise<void> {
@@ -329,6 +492,9 @@ export class PicolspClientManager {
           arguments: [{ uri }],
         },
       );
+      if (this.client !== client || !this.running || !this.customEnabled) {
+        return;
+      }
       if (
         result &&
         typeof result === "object" &&
@@ -341,7 +507,7 @@ export class PicolspClientManager {
     } catch (err) {
       this.logError(`budget pull failed for ${uri}`, err);
       const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("disabled by configuration")) {
+      if (this.client === client && message.includes("disabled by configuration")) {
         this.store.clear();
         this.onDidChange();
       }

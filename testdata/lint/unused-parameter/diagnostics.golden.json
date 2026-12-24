@@ -1,0 +1,14 @@
+[
+  {
+    "file": "main.lua",
+    "code": "unused-parameter",
+    "severity": "hint",
+    "message": "parameter 'x' is never used",
+    "start": 17,
+    "end": 18,
+    "fixAvailable": true,
+    "autoFixable": false,
+    "fixEditCount": 1,
+    "fixTitle": "Prefix 'x' with '_' to mark unused"
+  }
+]

@@ -595,16 +595,31 @@ func buildLintFacts(u *Unit) *lint.Facts {
 		if b.Scope != nil {
 			scopeID = b.Scope.ID + 1
 		}
+		baseKind := b.BaseKind
+		if baseKind == "" {
+			if b.IsType {
+				baseKind = BindTypeName
+			} else {
+				baseKind = b.Kind
+			}
+		}
+		ownerID := 0
+		if b.Owner != nil {
+			ownerID = b.Owner.ID + 1
+		}
+		isParam := baseKind == BindParameter || b.Kind == BindParameter
+		isLoop := baseKind == BindLoopVariable || b.Kind == BindLoopVariable
 		f.Bindings = append(f.Bindings, lint.BindingFact{
-			ID: b.ID + 1, Name: b.Name, Kind: string(b.Kind),
+			ID: b.ID + 1, Name: b.Name, Kind: string(b.Kind), BaseKind: string(baseKind),
 			NameSpan: b.NameSpan, FullSpan: b.FullSpan,
 			ScopeID: scopeID, ParentScopeID: parent, VisibleFrom: b.VisibleFrom,
 			IsLocal: b.IsLocal, IsGlobal: b.IsGlobal,
 			IsFunction: b.IsFunction, IsMethod: b.IsMethod,
-			IsParameter: b.Kind == BindParameter, IsLoopVariable: b.Kind == BindLoopVariable,
+			IsParameter: isParam, IsLoopVariable: isLoop,
+			IsType: b.IsType, IsMember: b.Owner != nil, OwnerID: ownerID,
 			ImplicitSelf: b.ImplicitSelf, Vararg: b.Vararg, Params: append([]string(nil), b.Params...),
 			Builtin:         b.Builtin != nil,
-			AnnotationParam: b.Kind == BindAnnotationParam,
+			AnnotationParam: baseKind == BindAnnotationParam || b.Kind == BindAnnotationParam,
 			ParamDocumented: b.ParamDocumented,
 		})
 	}
@@ -619,8 +634,16 @@ func buildLintFacts(u *Unit) *lint.Facts {
 		}
 		f.Refs = append(f.Refs, lint.RefFact{
 			BindingID: bid, Name: r.Name, Span: r.FlatSpan,
-			Write: r.Write, Builtin: builtin, InDoc: r.InDoc,
+			Read: r.Read, Write: r.Write, Builtin: builtin, InDoc: r.InDoc,
 		})
+	}
+	if u.TypeEnv != nil {
+		for _, g := range u.TypeEnv.GlobalSymbols() {
+			if g != nil && g.Name != "" {
+				f.MetaGlobals = append(f.MetaGlobals, g.Name)
+			}
+		}
+		sort.Strings(f.MetaGlobals)
 	}
 	return f
 }

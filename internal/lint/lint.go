@@ -1,4 +1,4 @@
-// Package lint implements the Phase 10 PICO-8-aware linter. It operates on
+// Package lint implements the PICO-8-aware linter. It operates on
 // the assembled flat program using the shared lexer/parser/type/catalog/
 // counting infrastructure and returns origin-mapped diagnostics and verified
 // quick fixes.
@@ -29,7 +29,7 @@ type RuleMeta struct {
 	TokenSaving bool
 }
 
-// Rules is the complete Phase 10 rule catalog in deterministic order.
+// Rules is the complete lint rule catalog in deterministic order.
 var Rules = []RuleMeta{
 	{Code: "almost-swapped", Category: "correctness", Preset: "recommended", Severity: "warning", Fixable: true, AutoFixable: true},
 	{Code: "duplicate-keys", Category: "correctness", Preset: "recommended", Severity: "warning"},
@@ -83,7 +83,7 @@ func RuleMetaFor(code string) (RuleMeta, bool) {
 	return m, ok
 }
 
-// IsLintCode reports whether code is a Phase 10 lint diagnostic code.
+// IsLintCode reports whether code is a lint diagnostic code.
 func IsLintCode(code string) bool {
 	_, ok := ruleByCode[code]
 	return ok
@@ -94,6 +94,7 @@ type BindingFact struct {
 	ID              int
 	Name            string
 	Kind            string
+	BaseKind        string
 	NameSpan        source.Span
 	FullSpan        source.Span
 	ScopeID         int
@@ -105,6 +106,9 @@ type BindingFact struct {
 	IsMethod        bool
 	IsParameter     bool
 	IsLoopVariable  bool
+	IsType          bool
+	IsMember        bool
+	OwnerID         int
 	ImplicitSelf    bool
 	Vararg          bool
 	Params          []string
@@ -120,6 +124,7 @@ type RefFact struct {
 	Name      string
 	Span      source.Span
 	Kind      string
+	Read      bool
 	Write     bool
 	Builtin   string
 	InDoc     bool
@@ -127,9 +132,10 @@ type RefFact struct {
 
 // Facts carries symbol/scope facts projected from analysis.SymbolIndex.
 type Facts struct {
-	Bindings []BindingFact
-	Refs     []RefFact
-	Scopes   map[int]ScopeFact
+	Bindings    []BindingFact
+	Refs        []RefFact
+	Scopes      map[int]ScopeFact
+	MetaGlobals []string
 }
 
 // ScopeFact describes one lexical scope.
@@ -153,8 +159,14 @@ type Context struct {
 
 	invalidTokenStarts []int
 	commentSpans       []source.Span
-	bindingNames       map[string]bool
 	refsByBinding      map[int][]int
+	refsByStart        map[int][]int
+	bindingsByScope    map[int][]int
+	scopeChildren      map[int][]ScopeFact
+	rootScopeID        int
+	metaGlobalSet      map[string]bool
+	shadowingGlobals   map[string]bool
+	safeCache          map[*parser.Node]bool
 }
 
 // Edit is an origin-document byte-span replacement.
@@ -478,16 +490,77 @@ func (c *Context) mapFlatEditExact(ed flatEdit) (Edit, bool) {
 	if ed.span.Start < 0 || ed.span.End < ed.span.Start || ed.span.End > len(c.Flat) {
 		return Edit{}, false
 	}
-	for _, seg := range c.Assembled.Map.Segments {
+	for si := range c.Assembled.Map.Segments {
+		seg := &c.Assembled.Map.Segments[si]
 		if seg.Kind == assembly.SegmentSynthetic {
 			continue
 		}
 		if ed.span.Start >= seg.FlatStart && ed.span.End <= seg.FlatEnd {
-			os := seg.OriginStart + (ed.span.Start - seg.FlatStart)
-			oe := seg.OriginStart + (ed.span.End - seg.FlatStart)
 			uri := seg.OriginURI
 			if uri == "" {
 				return Edit{}, false
+			}
+			os := seg.OriginStart + (ed.span.Start - seg.FlatStart)
+			oe := seg.OriginStart + (ed.span.End - seg.FlatStart)
+			raw := c.Origins[uri]
+			// Normalization drops CR bytes before normalized LF bytes (and
+			// truncates line tails after NUL). An edit that starts on a
+			// normalized newline at a segment boundary must also cover the
+			// dropped CR; otherwise applying the origin edit would leave a
+			// stray CR before the following content. Reject edits crossing any
+			// other dropped-byte gap.
+			if ed.span.Start == seg.FlatStart && ed.span.Start < len(c.Flat) && c.Flat[ed.span.Start] == '\n' {
+				prevEnd, hasPrev := c.prevMappedOriginEnd(si)
+				gapKnown := false
+				gapStart := os
+				if hasPrev && prevEnd <= os {
+					gapKnown = true
+					switch {
+					case prevEnd == os:
+						gapStart = os
+					case raw != nil && prevEnd == os-1 && prevEnd >= 0 && prevEnd < len(raw) && raw[prevEnd] == '\r':
+						gapStart = prevEnd
+					default:
+						return Edit{}, false
+					}
+				} else if raw != nil && os > 0 && os <= len(raw) && raw[os-1] == '\r' {
+					gapKnown = true
+					gapStart = os - 1
+				}
+				if raw != nil {
+					if os < 0 || os >= len(raw) || raw[os] != '\n' {
+						if hasPrev && prevEnd < os {
+							return Edit{}, false
+						}
+					} else if gapKnown {
+						if ed.span.Start == ed.span.End {
+							os, oe = gapStart, gapStart
+						} else {
+							os = gapStart
+						}
+					}
+				} else if hasPrev && prevEnd < os {
+					return Edit{}, false
+				}
+			}
+			if os < 0 || oe < os {
+				return Edit{}, false
+			}
+			if raw != nil {
+				if oe > len(raw) {
+					return Edit{}, false
+				}
+				// A flat edit spanning a newline must map to an origin slice
+				// that also contains a newline (never a collapsed gap).
+				if spanHasByte(c.Flat, ed.span, '\n') && !spanHasByte(raw, source.Span{Start: os, End: oe}, '\n') {
+					return Edit{}, false
+				}
+				// Never map onto a raw CR that is not part of CRLF.
+				for i := os; i < oe; i++ {
+					if raw[i] == '\r' && (i+1 >= len(raw) || raw[i+1] != '\n') {
+						return Edit{}, false
+					}
+				}
 			}
 			return Edit{URI: uri, Span: source.Span{Start: os, End: oe}, NewText: ed.newText}, true
 		}
@@ -504,6 +577,31 @@ func (c *Context) mapFlatEditExact(ed flatEdit) (Edit, bool) {
 		}
 	}
 	return Edit{}, false
+}
+
+// prevMappedOriginEnd returns the end of the nearest preceding non-synthetic
+// segment in flat coordinates.
+func (c *Context) prevMappedOriginEnd(si int) (int, bool) {
+	for i := si - 1; i >= 0; i-- {
+		seg := c.Assembled.Map.Segments[i]
+		if seg.Kind == assembly.SegmentSynthetic || seg.OriginURI != c.Assembled.Map.Segments[si].OriginURI {
+			continue
+		}
+		return seg.OriginEnd, true
+	}
+	return 0, false
+}
+
+func spanHasByte(data []byte, sp source.Span, want byte) bool {
+	if sp.Start < 0 || sp.End < sp.Start || sp.End > len(data) {
+		return false
+	}
+	for _, b := range data[sp.Start:sp.End] {
+		if b == want {
+			return true
+		}
+	}
+	return false
 }
 
 func applyFlatEdits(flat []byte, edits []flatEdit) ([]byte, bool) {
@@ -800,20 +898,278 @@ func initCaches(ctx *Context) {
 			ctx.commentSpans = append(ctx.commentSpans, tok.Span)
 		}
 	}
-	ctx.bindingNames = map[string]bool{}
 	ctx.refsByBinding = map[int][]int{}
+	ctx.refsByStart = map[int][]int{}
+	ctx.bindingsByScope = map[int][]int{}
+	ctx.scopeChildren = map[int][]ScopeFact{}
+	ctx.rootScopeID = 0
+	ctx.metaGlobalSet = map[string]bool{}
+	ctx.shadowingGlobals = map[string]bool{}
+	ctx.safeCache = map[*parser.Node]bool{}
 	if ctx.Facts != nil {
-		for _, b := range ctx.Facts.Bindings {
-			if b.Name != "" {
-				ctx.bindingNames[b.Name] = true
+		for i := range ctx.Facts.Bindings {
+			b := ctx.Facts.Bindings[i]
+			if b.ScopeID != 0 {
+				ctx.bindingsByScope[b.ScopeID] = append(ctx.bindingsByScope[b.ScopeID], i)
+			}
+			if b.Name != "" && b.IsGlobal && !b.IsLocal && !b.IsType && !b.IsMember &&
+				!b.AnnotationParam && b.OwnerID == 0 {
+				ctx.shadowingGlobals[b.Name] = true
 			}
 		}
 		for i, r := range ctx.Facts.Refs {
 			if r.BindingID != 0 {
 				ctx.refsByBinding[r.BindingID] = append(ctx.refsByBinding[r.BindingID], i)
 			}
+			if r.Span.Start != r.Span.End {
+				ctx.refsByStart[r.Span.Start] = append(ctx.refsByStart[r.Span.Start], i)
+			}
+		}
+		for id, sc := range ctx.Facts.Scopes {
+			ctx.scopeChildren[sc.ParentID] = append(ctx.scopeChildren[sc.ParentID], sc)
+			if sc.ParentID == 0 && (ctx.rootScopeID == 0 || sc.Depth < ctx.Facts.Scopes[ctx.rootScopeID].Depth) {
+				ctx.rootScopeID = id
+			}
+		}
+		for parent := range ctx.scopeChildren {
+			children := ctx.scopeChildren[parent]
+			sort.SliceStable(children, func(i, j int) bool {
+				if children[i].Span.Start != children[j].Span.Start {
+					return children[i].Span.Start < children[j].Span.Start
+				}
+				if children[i].Span.End != children[j].Span.End {
+					return children[i].Span.End > children[j].Span.End
+				}
+				return children[i].Depth > children[j].Depth
+			})
+			ctx.scopeChildren[parent] = children
+		}
+		for _, name := range ctx.Facts.MetaGlobals {
+			if name != "" {
+				ctx.metaGlobalSet[name] = true
+			}
 		}
 	}
+}
+
+func scopeContains(span source.Span, offset int) bool {
+	if span.End < span.Start {
+		return false
+	}
+	if span.Start == span.End {
+		return offset == span.Start
+	}
+	return offset >= span.Start && offset < span.End
+}
+
+// scopeAtOffset returns the innermost lexical scope containing offset.
+func (c *Context) scopeAtOffset(offset int) (ScopeFact, bool) {
+	if c == nil || c.Facts == nil || len(c.Facts.Scopes) == 0 {
+		return ScopeFact{}, false
+	}
+	if c.rootScopeID != 0 {
+		root, ok := c.Facts.Scopes[c.rootScopeID]
+		if !ok {
+			return ScopeFact{}, false
+		}
+		if !scopeContains(root.Span, offset) {
+			return ScopeFact{}, false
+		}
+		cur := root
+		for {
+			children := c.scopeChildren[cur.ID]
+			if len(children) == 0 {
+				return cur, true
+			}
+			idx := sort.Search(len(children), func(i int) bool {
+				return children[i].Span.Start > offset
+			}) - 1
+			var next ScopeFact
+			found := false
+			for i := idx; i >= 0; i-- {
+				ch := children[i]
+				if scopeContains(ch.Span, offset) {
+					if !found || ch.Depth > next.Depth || (ch.Depth == next.Depth && ch.Span.Len() < next.Span.Len()) {
+						next = ch
+						found = true
+					}
+					if children[i].Span.End <= offset {
+						break
+					}
+					continue
+				}
+				if children[i].Span.End <= offset {
+					break
+				}
+			}
+			if !found {
+				return cur, true
+			}
+			cur = next
+		}
+	}
+	var best ScopeFact
+	found := false
+	for _, sc := range c.Facts.Scopes {
+		if !scopeContains(sc.Span, offset) {
+			continue
+		}
+		if !found || sc.Depth > best.Depth || (sc.Depth == best.Depth && sc.Span.Len() < best.Span.Len()) {
+			best = sc
+			found = true
+		}
+	}
+	return best, found
+}
+
+func bindingIsLexicalValue(b BindingFact) bool {
+	if b.AnnotationParam || b.IsType || b.IsMember || b.OwnerID != 0 {
+		return false
+	}
+	if b.Kind == "annotation-param" || b.Kind == "type-name" || b.Kind == "table-member" || b.Kind == "method" {
+		return false
+	}
+	switch b.BaseKind {
+	case "parameter", "loop-variable", "local", "function":
+		return b.IsLocal || b.IsParameter || b.IsLoopVariable
+	}
+	return b.IsLocal || b.IsParameter || b.IsLoopVariable
+}
+
+// visibleLocalBinding returns the lexical value binding named name visible at
+// offset, ignoring table members, type names, annotation params, and locals in
+// unrelated scopes.
+func (c *Context) visibleLocalBinding(name string, offset int) (BindingFact, bool) {
+	if c == nil || c.Facts == nil || name == "" {
+		return BindingFact{}, false
+	}
+	sc, ok := c.scopeAtOffset(offset)
+	if !ok {
+		return BindingFact{}, false
+	}
+	for depth := 0; sc.ID != 0 && depth < 512; depth++ {
+		var best BindingFact
+		found := false
+		for _, bi := range c.bindingsByScope[sc.ID] {
+			b := c.Facts.Bindings[bi]
+			if b.Name != name || !bindingIsLexicalValue(b) {
+				continue
+			}
+			if b.VisibleFrom >= 0 && b.VisibleFrom > offset {
+				continue
+			}
+			if !found || b.ID > best.ID {
+				best = b
+				found = true
+			}
+		}
+		if found {
+			return best, true
+		}
+		if sc.ParentID == 0 || sc.ParentID == sc.ID {
+			break
+		}
+		parent, ok := c.Facts.Scopes[sc.ParentID]
+		if !ok {
+			break
+		}
+		sc = parent
+	}
+	return BindingFact{}, false
+}
+
+// visibleLocalNames returns all lexical value binding names visible at offset.
+func (c *Context) visibleLocalNames(offset int) map[string]bool {
+	out := map[string]bool{}
+	if c == nil || c.Facts == nil {
+		return out
+	}
+	sc, ok := c.scopeAtOffset(offset)
+	if !ok {
+		return out
+	}
+	for depth := 0; sc.ID != 0 && depth < 512; depth++ {
+		for _, bi := range c.bindingsByScope[sc.ID] {
+			b := c.Facts.Bindings[bi]
+			if b.Name == "" || !bindingIsLexicalValue(b) {
+				continue
+			}
+			if b.VisibleFrom >= 0 && b.VisibleFrom > offset {
+				continue
+			}
+			out[b.Name] = true
+		}
+		if sc.ParentID == 0 || sc.ParentID == sc.ID {
+			break
+		}
+		parent, ok := c.Facts.Scopes[sc.ParentID]
+		if !ok {
+			break
+		}
+		sc = parent
+	}
+	return out
+}
+
+// isMetaGlobal reports whether name is declared by a configured meta file.
+func (c *Context) isMetaGlobal(name string) bool {
+	if c == nil || name == "" {
+		return false
+	}
+	if c.metaGlobalSet != nil && c.metaGlobalSet[name] {
+		return true
+	}
+	if c.Types != nil && c.Types.Env != nil {
+		if gd := c.Types.Env.LookupGlobal(name); gd != nil && gd.Layer == types.LayerMeta {
+			return true
+		}
+	}
+	return false
+}
+
+// builtinUnshadowedAt reports whether name resolves to a catalog builtin at
+// flat offset (no visible local, user/meta global, or meta override).
+func (c *Context) builtinUnshadowedAt(name string, offset int) bool {
+	if c == nil || c.Catalog == nil || name == "" {
+		return false
+	}
+	if c.Catalog.Lookup(name) == nil {
+		return false
+	}
+	if c.Types != nil && c.Types.Env != nil {
+		if gd := c.Types.Env.LookupGlobal(name); gd != nil && (gd.Builtin == nil || gd.Layer != types.LayerCatalog) {
+			return false
+		}
+	}
+	if c.shadowingGlobals != nil && c.shadowingGlobals[name] {
+		return false
+	}
+	if c.Facts != nil {
+		if _, ok := c.visibleLocalBinding(name, offset); ok {
+			return false
+		}
+	}
+	return true
+}
+
+// builtinAtToken reports whether the name token at tokenStart resolves to the
+// catalog builtin name, using type facts when available.
+func (c *Context) builtinAtToken(name string, tokenStart int) bool {
+	if c == nil {
+		return false
+	}
+	if c.Types != nil {
+		if info := c.Types.TypeAt(tokenStart); info != nil {
+			if !info.Builtin {
+				return false
+			}
+			if info.CatalogEntry != "" {
+				return info.CatalogEntry == name
+			}
+			return info.Name == name
+		}
+	}
+	return c.builtinUnshadowedAt(name, tokenStart)
 }
 
 func (c *Context) hasInvalidTokenIn(sp source.Span) bool {
@@ -855,14 +1211,57 @@ func normalizedNodeTokens(ctx *Context, n *parser.Node) string {
 	if ctx == nil || ctx.Tree == nil || n == nil {
 		return ""
 	}
+	type boundaryEvent struct {
+		pos int
+		key string
+	}
+	var events []boundaryEvent
+	var collect func(x *parser.Node)
+	collect = func(x *parser.Node) {
+		if x == nil {
+			return
+		}
+		switch x.Kind {
+		case parser.NodeShorthandIfStmt:
+			events = append(events,
+				boundaryEvent{pos: x.Span.Start, key: "\x1eSH_IF_START"},
+				boundaryEvent{pos: x.Span.End, key: "\x1eSH_IF_END"})
+		case parser.NodeShorthandWhileStmt:
+			events = append(events,
+				boundaryEvent{pos: x.Span.Start, key: "\x1eSH_WHILE_START"},
+				boundaryEvent{pos: x.Span.End, key: "\x1eSH_WHILE_END"})
+		case parser.NodePrintShorthandStmt:
+			events = append(events,
+				boundaryEvent{pos: x.Span.Start, key: "\x1eSH_PRINT_START"},
+				boundaryEvent{pos: x.Span.End, key: "\x1eSH_PRINT_END"})
+		}
+		for _, part := range x.Parts {
+			collect(part.Node)
+		}
+	}
+	collect(n)
+	sort.SliceStable(events, func(i, j int) bool {
+		if events[i].pos != events[j].pos {
+			return events[i].pos < events[j].pos
+		}
+		return events[i].key < events[j].key
+	})
 	toks := ctx.Tree.Tokens
 	lo := sort.Search(len(toks), func(i int) bool { return toks[i].Span.Start >= n.Span.Start })
 	var parts []string
+	ei := 0
+	emitBefore := func(pos int) {
+		for ei < len(events) && events[ei].pos <= pos {
+			parts = append(parts, events[ei].key)
+			ei++
+		}
+	}
 	for i := lo; i < len(toks); i++ {
 		tok := toks[i]
 		if tok.Span.Start >= n.Span.End {
 			break
 		}
+		emitBefore(tok.Span.Start)
 		if tok.Span.End > n.Span.End {
 			continue
 		}
@@ -877,6 +1276,10 @@ func normalizedNodeTokens(ctx *Context, n *parser.Node) string {
 		}
 		parts = append(parts, key)
 	}
+	emitBefore(n.Span.End)
+	for ; ei < len(events); ei++ {
+		parts = append(parts, events[ei].key)
+	}
 	return strings.Join(parts, "\x1f")
 }
 
@@ -885,32 +1288,43 @@ func safeNode(ctx *Context, n *parser.Node) bool {
 	if ctx == nil || ctx.Tree == nil || n == nil {
 		return false
 	}
-	if ctx.hasInvalidTokenIn(n.Span) {
+	return safeNodeAt(ctx, n, nil)
+}
+
+func safeNodeAt(ctx *Context, x, parent *parser.Node) bool {
+	if x == nil {
+		return true
+	}
+	if x.Kind == parser.NodeError || x.Kind == parser.NodeMissingToken || x.Missing {
+		// A zero-width recovery marker pinned to the end of the preceding
+		// statement (for example parser recovery after return) does not make
+		// the enclosing block unsafe for statement-level rules.
+		if x.Kind == parser.NodeError && !x.Missing && x.Span.Empty() &&
+			parent != nil && x.Span.Start == parent.Span.End {
+			return true
+		}
 		return false
 	}
-	bad := false
-	var visit func(x, parent *parser.Node)
-	visit = func(x, parent *parser.Node) {
-		if x == nil || bad {
-			return
-		}
-		if x.Kind == parser.NodeError || x.Kind == parser.NodeMissingToken || x.Missing {
-			// A zero-width recovery marker pinned to the end of the preceding
-			// statement (for example parser recovery after return) does not
-			// make the enclosing block unsafe for statement-level rules.
-			if x.Kind == parser.NodeError && !x.Missing && x.Span.Empty() &&
-				parent != nil && x.Span.Start == parent.Span.End {
-				return
-			}
-			bad = true
-			return
-		}
-		for _, part := range x.Parts {
-			if part.Node != nil {
-				visit(part.Node, x)
-			}
+	if ctx.safeCache != nil {
+		if v, ok := ctx.safeCache[x]; ok {
+			return v
 		}
 	}
-	visit(n, nil)
-	return !bad
+	if ctx.hasInvalidTokenIn(x.Span) {
+		if ctx.safeCache != nil {
+			ctx.safeCache[x] = false
+		}
+		return false
+	}
+	safe := true
+	for _, part := range x.Parts {
+		if part.Node != nil && !safeNodeAt(ctx, part.Node, x) {
+			safe = false
+			break
+		}
+	}
+	if ctx.safeCache != nil {
+		ctx.safeCache[x] = safe
+	}
+	return safe
 }

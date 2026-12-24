@@ -22,9 +22,18 @@ type doc struct {
 	kind     docKind
 	text     string
 	children []doc
+	// anchor is the zero-based source line of a raw source token/comment.
+	// Generated breaks inherit the most recent anchor so line-ending
+	// preservation follows surviving source lines without touching raw token
+	// interiors.
+	anchor int
 }
 
-func dtext(s string) doc { return doc{kind: docText, text: s} }
+func dtext(s string) doc { return doc{kind: docText, text: s, anchor: -1} }
+
+func dtextAt(s string, anchor int) doc {
+	return doc{kind: docText, text: s, anchor: anchor}
+}
 
 func dconcat(parts ...doc) doc {
 	out := make([]doc, 0, len(parts))
@@ -53,6 +62,15 @@ type renderer struct {
 	tabSize      int
 	insertSpaces bool
 	eol          string
+	baseIndent   int
+	curAnchor    int
+	hasAnchor    bool
+	breaks       []renderBreak
+}
+
+type renderBreak struct {
+	offset int
+	anchor int
 }
 
 type renderCmd struct {
@@ -131,12 +149,18 @@ func (r *renderer) render(d doc) string {
 		if !hasPendingIndent {
 			return
 		}
-		ind := r.indentText(pendingIndent)
+		level := pendingIndent + r.baseIndent
+		ind := r.indentText(level)
 		out.WriteString(ind)
-		col = pendingIndent * r.tabSize
+		col = level * r.tabSize
 		hasPendingIndent = false
 	}
 	newline := func(level int) {
+		anchor := -1
+		if r.hasAnchor {
+			anchor = r.curAnchor
+		}
+		r.breaks = append(r.breaks, renderBreak{offset: out.Len(), anchor: anchor})
 		out.WriteString(r.eol)
 		col = 0
 		pendingIndent = level
@@ -150,6 +174,10 @@ func (r *renderer) render(d doc) string {
 		case docText:
 			if cur.text == "" {
 				break
+			}
+			if cur.anchor >= 0 {
+				r.curAnchor = cur.anchor
+				r.hasAnchor = true
 			}
 			flushIndent()
 			if !strings.ContainsAny(cur.text, "\r\n") {

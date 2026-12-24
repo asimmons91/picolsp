@@ -9,6 +9,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/luacats"
 	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
+	"github.com/asimmons91/picolsp/internal/types"
 )
 
 type chainPart struct {
@@ -30,6 +31,12 @@ func buildSymbolIndex(u *Unit) *SymbolIndex {
 		Unit: u, Globals: map[string]*Binding{}, Types: map[string]*Binding{},
 	}
 	b.userGlobals = map[string]bool{}
+	b.sigTokens = make([]int, 0, len(b.tree.Tokens))
+	for i, tok := range b.tree.Tokens {
+		if !tok.Kind.IsTrivia() {
+			b.sigTokens = append(b.sigTokens, i)
+		}
+	}
 	if u.Tree.Root != nil {
 		b.collectUserGlobals(u.Tree.Root)
 	}
@@ -651,7 +658,7 @@ func (b *builder) processTypeDeclaration(doc *luacats.DocBlock, tag luacats.DocT
 	bind := b.idx.Types[name]
 	if bind == nil {
 		bind = &Binding{
-			Kind: BindTypeName, Name: name, QualifiedName: name, IsType: true,
+			Kind: BindTypeName, BaseKind: BindTypeName, Name: name, QualifiedName: name, IsType: true,
 			TypeTag: typTag, NameSpan: nameSpan, FullSpan: blockSpan, Doc: doc,
 			VisibleFrom: -1, ID: b.nextBindID, Order: b.nextOrder,
 			Outline: &OutlineDecl{Kind: tagKind, FullSpan: blockSpan, SelectionSpan: nameSpan, AllowTopLevel: true},
@@ -1157,30 +1164,30 @@ func (b *builder) resolveLocal(scope *Scope, name string, offset int) *Binding {
 }
 
 func (b *builder) prevSignificantTokenBefore(offset int) (int, bool) {
-	for i := len(b.tree.Tokens) - 1; i >= 0; i-- {
-		tok := b.tree.Tokens[i]
-		if tok.Span.Start >= offset {
-			continue
-		}
-		if tok.Kind.IsTrivia() {
-			continue
-		}
-		return i, true
+	if len(b.sigTokens) == 0 {
+		return -1, false
 	}
-	return -1, false
+	// First significant token with Span.Start >= offset; previous one is before.
+	lo := sort.Search(len(b.sigTokens), func(i int) bool {
+		return b.tree.Tokens[b.sigTokens[i]].Span.Start >= offset
+	})
+	if lo == 0 {
+		return -1, false
+	}
+	return b.sigTokens[lo-1], true
 }
 
 func (b *builder) nextSignificantTokenAtOrAfter(offset int) (int, bool) {
-	for i, tok := range b.tree.Tokens {
-		if tok.Span.Start < offset {
-			continue
-		}
-		if tok.Kind.IsTrivia() {
-			continue
-		}
-		return i, true
+	if len(b.sigTokens) == 0 {
+		return -1, false
 	}
-	return -1, false
+	lo := sort.Search(len(b.sigTokens), func(i int) bool {
+		return b.tree.Tokens[b.sigTokens[i]].Span.Start >= offset
+	})
+	if lo >= len(b.sigTokens) {
+		return -1, false
+	}
+	return b.sigTokens[lo], true
 }
 
 // blockInteriorSpan computes the lexical scope span for a block inside a
@@ -1611,7 +1618,9 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 				target.Outline = &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true}
 			}
 		}
-		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: target})
+		// A simple `function name()` statement assigns to the resolved target
+		// just like an assignment; local targets therefore count as writes.
+		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: target, write: true})
 	} else {
 		// Resolve base component, then create/merge static member chain.
 		baseTok := b.token(chain[0].nameTok)
@@ -1638,7 +1647,7 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 		if base.NameSpan.Start == base.NameSpan.End {
 			base.NameSpan = baseTok.Span
 		}
-		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: baseTok.Span, name: baseTok.Text, binding: base})
+		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: baseTok.Span, name: baseTok.Text, binding: base, read: true})
 		owner := base
 		allowTop := b.memberAllowTop(base)
 		for i := 1; i < len(chain); i++ {
@@ -1656,7 +1665,7 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 					break
 				}
 				b.memberSetFor(member)
-				b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: member})
+				b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: member, read: true})
 				owner = member
 				continue
 			}
@@ -1678,7 +1687,7 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 				if member.Doc == nil {
 					member.Doc = doc
 				}
-				b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: member})
+				b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: member, write: true})
 			}
 			target = member
 		}
@@ -1695,7 +1704,7 @@ func (b *builder) buildFunctionStmt(stmt *parser.Node, scope *Scope, currentFunc
 		target.Kind = BindMethod
 		target.IsMethod = true
 	} else if len(chain) == 1 {
-		target.Kind = BindFunction
+		b.setFunctionValueKind(target)
 		target.IsMethod = false
 	}
 	if target.Doc == nil {
@@ -1803,7 +1812,7 @@ func (b *builder) buildCompoundAssign(stmt *parser.Node, scope *Scope, currentFu
 	for i := 1; i < len(children); i++ {
 		rhs = children[i]
 	}
-	bind := b.assignTarget(target, stmt, scope, currentFunc, doc)
+	bind := b.assignTargetMode(target, stmt, scope, currentFunc, doc, true)
 	if rhs != nil {
 		b.evalExpr(rhs, scope, currentFunc)
 	}
@@ -1814,6 +1823,10 @@ func (b *builder) buildCompoundAssign(stmt *parser.Node, scope *Scope, currentFu
 }
 
 func (b *builder) assignTarget(target *parser.Node, stmt *parser.Node, scope *Scope, currentFunc *Binding, doc *luacats.DocBlock) *Binding {
+	return b.assignTargetMode(target, stmt, scope, currentFunc, doc, false)
+}
+
+func (b *builder) assignTargetMode(target *parser.Node, stmt *parser.Node, scope *Scope, currentFunc *Binding, doc *luacats.DocBlock, compound bool) *Binding {
 	if target == nil {
 		return nil
 	}
@@ -1848,14 +1861,14 @@ func (b *builder) assignTarget(target *parser.Node, stmt *parser.Node, scope *Sc
 				b.addExtraOutline(bind, &OutlineDecl{FullSpan: stmt.Span, SelectionSpan: tok.Span, AllowTopLevel: true})
 			}
 		}
-		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: bind, write: true})
+		b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: tok.Span, name: tok.Text, binding: bind, read: compound, write: true})
 		if bind.Doc == nil {
 			b.applyDoc(bind, doc)
 		}
 		bind.FullSpan = stmt.Span
 		return bind
 	case parser.NodeFieldExpr, parser.NodeIndexExpr:
-		return b.assignFieldChainTarget(target, stmt, scope, currentFunc, doc)
+		return b.assignFieldChainTarget(target, stmt, scope, currentFunc, doc, compound)
 	default:
 		b.evalExpr(target, scope, currentFunc)
 		return nil
@@ -1973,7 +1986,7 @@ func stringTokenContent(tok lexer.Token) (string, source.Span, bool) {
 	return "", source.Span{}, false
 }
 
-func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node, scope *Scope, currentFunc *Binding, doc *luacats.DocBlock) *Binding {
+func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node, scope *Scope, currentFunc *Binding, doc *luacats.DocBlock, compound bool) *Binding {
 	baseNode, segs, ok := b.flattenTargetChain(target)
 	if !ok || baseNode == nil || baseNode.Kind != parser.NodeNameExpr {
 		b.evalExpr(target, scope, currentFunc)
@@ -2008,7 +2021,9 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 	if base.NameSpan.Start == base.NameSpan.End {
 		base.NameSpan = baseTok.Span
 	}
-	b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: baseTok.Span, name: baseTok.Text, binding: base, write: true})
+	// The base of a field-chain target is always read; only the final field
+	// target is written.
+	b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: baseTok.Span, name: baseTok.Text, binding: base, read: true})
 	owner := base
 	var final *Binding
 	dynamic := false
@@ -2043,7 +2058,12 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 			b.memberSetFor(member)
 		}
 		if seg.span.Start != seg.span.End {
-			b.pending = append(b.pending, pendingRef{kind: pDirect, flatSpan: seg.span, name: seg.name, binding: member, write: true})
+			ref := pendingRef{kind: pDirect, flatSpan: seg.span, name: seg.name, binding: member, read: true}
+			if i == len(segs)-1 {
+				ref.read = compound
+				ref.write = true
+			}
+			b.pending = append(b.pending, ref)
 		}
 		if segDoc != nil {
 			b.applyDoc(member, segDoc)
@@ -2060,6 +2080,14 @@ func (b *builder) assignFieldChainTarget(target *parser.Node, stmt *parser.Node,
 	return final
 }
 
+func (b *builder) hasNonCatalogGlobal(name string) bool {
+	if b == nil || b.u == nil || b.u.TypeEnv == nil {
+		return false
+	}
+	gd := b.u.TypeEnv.LookupGlobal(name)
+	return gd != nil && gd.Layer != types.LayerCatalog
+}
+
 func (b *builder) isIdentifierSpan(span source.Span) bool {
 	if span.Start < 0 || span.End > len(b.flat) || span.Start >= span.End {
 		return false
@@ -2074,6 +2102,21 @@ func (b *builder) isIdentifierSpan(span source.Span) bool {
 		}
 	}
 	return true
+}
+
+// setFunctionValueKind updates the value-kind of target for a function-valued
+// assignment without erasing declaration-category kinds (local, parameter,
+// loop-variable). BaseKind remains the declaration category in all cases.
+func (b *builder) setFunctionValueKind(target *Binding) {
+	if target == nil {
+		return
+	}
+	switch target.BaseKind {
+	case BindLocal, BindParameter, BindLoopVariable:
+		// Preserve declaration category Kind.
+	default:
+		target.Kind = BindFunction
+	}
 }
 
 func (b *builder) evalAssignedValue(n *parser.Node, target *Binding, scope *Scope, currentFunc *Binding, offset int) {
@@ -2099,9 +2142,6 @@ func (b *builder) evalAssignedValue(n *parser.Node, target *Binding, scope *Scop
 		if target != nil {
 			target.MemberSet = nil
 			target.recordMemberSet(offset, nil)
-			if target.Kind == BindTableMember || target.Kind == BindMethod || target.Kind == BindFunction {
-				target.Kind = BindFunction
-			}
 			b.evalFunctionExpr(n, scope, currentFunc, target)
 			target.recordFunctionState(offset)
 		} else {
@@ -2217,7 +2257,7 @@ func (b *builder) evalFunctionExpr(expr *parser.Node, scope *Scope, currentFunc 
 	}
 	if target != nil {
 		target.IsFunction = true
-		target.Kind = BindFunction
+		b.setFunctionValueKind(target)
 		target.IsMethod = false
 	}
 	paramsList := b.paramDecls(paramsNode)
@@ -2527,7 +2567,7 @@ func (b *builder) resolvePending() {
 		switch pr.kind {
 		case pDirect:
 			b.idx.Refs = append(b.idx.Refs, Ref{
-				FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefName, Binding: pr.binding, Builtin: pr.builtin, InDoc: pr.inDoc, Write: pr.write,
+				FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefName, Binding: pr.binding, Builtin: pr.builtin, InDoc: pr.inDoc, Read: pr.read, Write: pr.write,
 			})
 		case pName:
 			bind := b.resolveLocal(pr.scope, pr.name, pr.atOffset)
@@ -2535,13 +2575,13 @@ func (b *builder) resolvePending() {
 			if bind == nil {
 				if g, ok := b.idx.Globals[pr.name]; ok {
 					bind = g
-				} else if e := b.catalog.Lookup(pr.name); e != nil && (e.Kind == catalog.KindFunction || e.Kind == catalog.KindCallback) {
+				} else if e := b.catalog.Lookup(pr.name); e != nil && (e.Kind == catalog.KindFunction || e.Kind == catalog.KindCallback) && !b.hasNonCatalogGlobal(pr.name) {
 					builtin = e
 				}
 			}
 			if bind != nil || builtin != nil {
 				b.idx.Refs = append(b.idx.Refs, Ref{
-					FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefName, Binding: bind, Builtin: builtin,
+					FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefName, Binding: bind, Builtin: builtin, Read: true,
 				})
 			}
 		case pField:
@@ -2555,7 +2595,7 @@ func (b *builder) resolvePending() {
 			if mset := receiver.memberSetAt(pr.atOffset); mset != nil {
 				if member := mset.Members[pr.name]; member != nil {
 					b.idx.Refs = append(b.idx.Refs, Ref{
-						FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefField, Binding: member,
+						FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefField, Binding: member, Read: true,
 					})
 				}
 			}
@@ -2567,7 +2607,7 @@ func (b *builder) resolvePending() {
 			if isString {
 				if e := b.catalog.LookupStringMethod(pr.name); e != nil {
 					b.idx.Refs = append(b.idx.Refs, Ref{
-						FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefMethod, Builtin: e,
+						FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefMethod, Builtin: e, Read: true,
 					})
 				}
 				continue
@@ -2576,7 +2616,7 @@ func (b *builder) resolvePending() {
 				if mset := receiver.memberSetAt(pr.atOffset); mset != nil {
 					if member := mset.Members[pr.name]; member != nil {
 						b.idx.Refs = append(b.idx.Refs, Ref{
-							FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefMethod, Binding: member,
+							FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefMethod, Binding: member, Read: true,
 						})
 					}
 				}
@@ -2607,7 +2647,7 @@ func (b *builder) resolvePending() {
 			}
 			if bind != nil || builtin != nil || len(decls) > 0 {
 				b.idx.Refs = append(b.idx.Refs, Ref{
-					FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefType, Binding: bind, Builtin: builtin, InDoc: true, Decls: decls,
+					FlatSpan: pr.flatSpan, Name: pr.name, Kind: RefType, Binding: bind, Builtin: builtin, InDoc: true, Read: true, Decls: decls,
 				})
 			}
 		}

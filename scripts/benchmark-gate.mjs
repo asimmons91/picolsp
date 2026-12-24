@@ -9,6 +9,15 @@ export const THRESHOLDS = {
   "allocs/op": { failPercent: 30 },
 };
 
+function parseNumericCell(text) {
+  const trimmed = String(text ?? "").trim();
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) {
+    return null;
+  }
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
+}
+
 export function parseBenchstatCSV(text) {
   const rows = [];
   let metric = null;
@@ -49,11 +58,31 @@ export function parseBenchstatCSV(text) {
     if (!pMatch) {
       continue;
     }
+    const oldValue = parseNumericCell(cells[1]);
+    const newValue = parseNumericCell(cells[3]);
     let deltaPercent = null;
     const deltaMatch = /^([+-]?\d+(?:\.\d+)?)%$/.exec(deltaText);
     if (deltaMatch) {
       deltaPercent = Number(deltaMatch[1]);
-    } else if (deltaText !== "~") {
+    } else if (deltaText === "?") {
+      // benchstat emits "?" when the old baseline is zero. A positive new
+      // value is an infinite regression; equal zeros are no change.
+      if (oldValue !== null && oldValue !== 0 && newValue !== null) {
+        deltaPercent = ((newValue - oldValue) / oldValue) * 100;
+      } else if (newValue !== null) {
+        if (newValue > 0) {
+          deltaPercent = Number.POSITIVE_INFINITY;
+        } else if (newValue === 0) {
+          deltaPercent = 0;
+        } else {
+          deltaPercent = -100;
+        }
+      } else {
+        continue;
+      }
+    } else if (deltaText === "~") {
+      deltaPercent = 0;
+    } else {
       continue;
     }
     rows.push({
@@ -62,6 +91,8 @@ export function parseBenchstatCSV(text) {
       metric,
       deltaPercent: deltaPercent === null ? 0 : deltaPercent,
       deltaText,
+      oldValue,
+      newValue,
       p: Number(pMatch[1]),
       significant: Number(pMatch[1]) <= 0.05,
     });
@@ -120,15 +151,22 @@ export function evaluateGate(rows, { skipSecOp = false } = {}) {
   return findings;
 }
 
+function takeValue(argv, index, flag) {
+  const value = argv[index + 1];
+  if (value === undefined || value === "" || value.startsWith("-")) {
+    throw new Error(`missing value for ${flag}`);
+  }
+  return value;
+}
+
 function parseArgs(argv) {
   const inputs = [];
   let skipSecOp = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--baseline" || arg === "--current") {
-      inputs.push(argv[++i]);
-    } else if (arg === "--input") {
-      inputs.push(argv[++i]);
+    if (arg === "--baseline" || arg === "--current" || arg === "--input") {
+      inputs.push(takeValue(argv, i, arg));
+      i++;
     } else if (arg === "--skip-sec-op") {
       skipSecOp = true;
     } else if (arg === "--help" || arg === "-h") {

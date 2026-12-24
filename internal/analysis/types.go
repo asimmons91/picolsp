@@ -1,5 +1,5 @@
 // Package analysis builds immutable per-unit analysis snapshots (cart or
-// standalone .lua) from Phase 1 front-end and Phase 2 assembly outputs.
+// standalone .lua) from front-end and assembly outputs.
 package analysis
 
 import (

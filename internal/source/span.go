@@ -1,5 +1,5 @@
 // Package source defines flat byte-offset spans and small source helpers shared
-// by the Phase 1 front end. Spans are half-open: [Start, End).
+// by the front end. Spans are half-open: [Start, End).
 package source
 
 // Span is a half-open byte range in a flat source buffer.
@@ -42,7 +42,7 @@ func (s Span) Slice(src []byte) []byte {
 	return src[start:end]
 }
 
-// Severity is the diagnostic severity string used in Phase 1 diagnostics.
+// Severity is the diagnostic severity string used in front-end diagnostics.
 type Severity string
 
 const (

@@ -418,11 +418,11 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
   planner, range filtering, token-invariant check, `BudgetError`);
   `internal/analysis` (`semantic.go` legend/classification/doc overrides,
   `folding.go` blocks/long tokens/tabs/sections/regions, `inlay.go` type and
-  parameter hints); `internal/workspace` (`phase6.go`
+  parameter hints); `internal/workspace` (`budget_projection.go`
   `HypotheticalCharCounts` reassembly for budget refusal); `internal/config`
   (`inlayHints.types`/`inlayHints.parameterNames` parsing/merge plus schema);
-  `internal/lsp` (`phase6.go` formatting/range/semantic/inlay/folding
-  handlers, `phase6_actions.go` quick-fix engine).
+  `internal/lsp` (`editor_features.go` formatting/range/semantic/inlay/folding
+  handlers, `code_actions.go` quick-fix engine).
 - **Resolved decisions:**
   - Suppress actions combine all suppressible diagnostic codes on the target
     line into one sorted, deduplicated `---@diagnostic disable-next-line`
@@ -492,11 +492,11 @@ No on-type formatting, linked editing, or delta semantic tokens in Phase 6.
   config/refusal paths.
 - **Benchmarks (local linux/amd64, Go 1.27.5, AMD Ryzen 7 7840U,
   `-benchtime=5x`, synthetic max-size cart ~65k chars / up to ~8k tokens):**
-  - `BenchmarkPhase6Formatting-16`: ~11.6 ms/op, 17.4 MB/op, 55,964 allocs
-  - `BenchmarkPhase6SemanticTokens-16`: ~11.4 ms/op, 10.1 MB/op, 30,318 allocs
-  - `BenchmarkPhase6InlayHints-16`: ~0.48 ms/op, 434 KB/op, 1,547 allocs
-  - `BenchmarkPhase6FoldingRanges-16`: ~1.94 ms/op, 2.29 MB/op, 8,190 allocs
-  - `BenchmarkPhase6CodeActions-16`: ~0.39 ms/op, 609 KB/op, 120 allocs
+  - `BenchmarkFormattingMaxCart-16`: ~11.6 ms/op, 17.4 MB/op, 55,964 allocs
+  - `BenchmarkSemanticTokensMaxCart-16`: ~11.4 ms/op, 10.1 MB/op, 30,318 allocs
+  - `BenchmarkInlayHintsMaxCart-16`: ~0.48 ms/op, 434 KB/op, 1,547 allocs
+  - `BenchmarkFoldingRanges-16`: ~1.94 ms/op, 2.29 MB/op, 8,190 allocs
+  - `BenchmarkCodeActions-16`: ~0.39 ms/op, 609 KB/op, 120 allocs
   Baseline recorded for Phase 8 gating revisits.
 - **Documentation:** [formatting.md](formatting.md) is now stable/normative;
   [config.md](config.md), `docs/schemas/picolsp.schema.json`, `README.md`,

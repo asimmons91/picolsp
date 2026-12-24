@@ -962,7 +962,7 @@ support.
   results, `testdata/workspace/` golden fixtures, watcher/file-lifecycle and
   progress/cancellation integration tests, cache eviction/content hashes,
   150 ms debounce, one shared `picolsp/index` progress token, and
-  `BenchmarkPhase5*` baselines.
+  `internal/refactor` workspace/rename benchmarks.
 
 ---
 

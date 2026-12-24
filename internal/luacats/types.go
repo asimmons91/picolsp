@@ -1,7 +1,7 @@
 // Package luacats implements the shared LuaCATS annotation and type-expression
-// subset used by the Phase 3 API catalog and doc-comment scanner. Phase 4
-// expands this into the full annotation/type system; the parser here is
-// deliberately self-contained and has no LSP dependencies.
+// subset used by the API catalog and doc-comment scanner, including the full
+// annotation/type system; the parser here is deliberately self-contained and
+// has no LSP dependencies.
 package luacats
 
 import (

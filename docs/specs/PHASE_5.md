@@ -402,7 +402,9 @@ rebuildable from unit outputs.
   `internal/workspace`; LSP integration tests for capabilities, progress
   begin/report/end, references/rename/refusals, workspace symbols, watcher
   registration/events/lifecycle, file operations, and fake-clock debounce.
-- Benchmarks (`BenchmarkPhase5*` in `internal/refactor`): synthetic workspace
+- Benchmarks (`BenchmarkWorkspaceIndexLarge`, `BenchmarkReferencesLarge`,
+  `BenchmarkRenamePlanLarge`, `BenchmarkWorkspaceSymbolsLarge`,
+  `BenchmarkIncrementalSingleCartEdit` in `internal/refactor`): synthetic workspace
   with 60 carts, 5 shared include libraries, and 80 locals per cart. Local
   linux/amd64 spot baseline (Go 1.27.5, AMD Ryzen 7 7840U, `-benchtime=2x`):
   snapshot/index build ~77 ms and ~166 MB allocated/op; shared-symbol

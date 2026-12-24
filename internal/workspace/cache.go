@@ -25,6 +25,7 @@ type cachedUnit struct {
 	configHash   string
 	metaHash     string
 	originHashes map[string]string
+	originMeta   map[string]bool
 }
 
 func newUnitCache() *unitCache {
@@ -103,22 +104,57 @@ func (c *unitCache) lookup(rootURI, rootHash, cfgHash, metaHash string, res *wor
 		if err != nil || hashBytes(data) != want {
 			return nil
 		}
+		if res.IsMetaPath(p) != entry.originMeta[uri] {
+			return nil
+		}
 	}
 	return entry.unit
 }
 
-func (c *unitCache) store(rootURI string, unit *analysis.Unit, rootHash, cfgHash, metaHash string) {
+// unitHasIncludeErrors reports whether a unit recorded a failed/invalid include
+// attempt. Such units are not cached: the missing/invalid target (or its meta
+// classification) can change without changing any successfully read origin.
+func unitHasIncludeErrors(unit *analysis.Unit) bool {
+	if unit == nil {
+		return false
+	}
+	for _, d := range unit.Diagnostics {
+		if strings.HasPrefix(d.Code, "include-") {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *unitCache) delete(rootURI string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	delete(c.entries, rootURI)
+	c.mu.Unlock()
+}
+
+func (c *unitCache) store(rootURI string, unit *analysis.Unit, rootHash, cfgHash, metaHash string, res *workspaceResolver) {
 	if c == nil || unit == nil {
 		return
 	}
+	if unitHasIncludeErrors(unit) {
+		c.delete(rootURI)
+		return
+	}
 	hashes := make(map[string]string, len(unit.ContentHashes))
+	meta := make(map[string]bool, len(unit.ContentHashes))
 	for k, v := range unit.ContentHashes {
 		hashes[k] = v
+		if p, ok := source.URIToPath(k); ok && res != nil {
+			meta[k] = res.IsMetaPath(p)
+		}
 	}
 	c.mu.Lock()
 	c.entries[rootURI] = &cachedUnit{
 		unit: unit, rootHash: rootHash, configHash: cfgHash,
-		metaHash: metaHash, originHashes: hashes,
+		metaHash: metaHash, originHashes: hashes, originMeta: meta,
 	}
 	c.mu.Unlock()
 }
@@ -146,7 +182,7 @@ func analyzeCached(c *unitCache, root assembly.Root, res *workspaceResolver, cfg
 	}
 	u := analysis.AnalyzeWithOptions(root, res, cfg, opts)
 	if c != nil {
-		c.store(root.URI, u, rootHash, cfgHash, metaHash)
+		c.store(root.URI, u, rootHash, cfgHash, metaHash, res)
 	}
 	return u
 }

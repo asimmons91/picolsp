@@ -111,6 +111,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Record
       void vscode.window.showInformationMessage("PicoLSP: no active editor.");
       return;
     }
+    if (!clientManager.running || !clientManager.customEnabled) {
+      void vscode.window.showInformationMessage(
+        "PicoLSP: the custom budget protocol is not active for the language server.",
+      );
+      return;
+    }
     const uri = editor.document.uri.toString();
     const selection = selectActiveContext(clientManager.store.all(), uri);
     if (!selection) {
@@ -173,21 +179,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<Record
   );
 
   let lastConfig = currentConfig();
+  let configQueue: Promise<void> = Promise.resolve();
+  const affectsPicolsp = (event: vscode.ConfigurationChangeEvent): boolean => {
+    if (event.affectsConfiguration("picolsp")) {
+      return true;
+    }
+    return (vscode.workspace.workspaceFolders ?? []).some((folder) =>
+      event.affectsConfiguration("picolsp", folder.uri),
+    );
+  };
   context.subscriptions.push(
-    vscode.workspace.onDidChangeConfiguration(async (event) => {
-      if (!event.affectsConfiguration("picolsp")) {
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (!affectsPicolsp(event)) {
         return;
       }
-      const nextConfig = currentConfig();
-      if (configsNeedRestart(lastConfig, nextConfig)) {
-        lastConfig = nextConfig;
-        output.info("PicoLSP configuration change requires server restart");
-        await clientManager.restart();
-      } else {
-        lastConfig = nextConfig;
-        await clientManager.notifyConfigurationChanged();
-      }
-      updateStatusBar();
+      configQueue = configQueue
+        .then(async () => {
+          const nextConfig = currentConfig();
+          if (configsNeedRestart(lastConfig, nextConfig)) {
+            lastConfig = nextConfig;
+            output.info("PicoLSP configuration change requires server restart");
+            await clientManager.restart();
+          } else {
+            lastConfig = nextConfig;
+            await clientManager.notifyConfigurationChanged();
+          }
+          updateStatusBar();
+        })
+        .catch((err) => {
+          const message = err instanceof Error ? err.message : String(err);
+          output.error(`PicoLSP configuration update failed: ${message}`);
+        });
     }),
   );
 

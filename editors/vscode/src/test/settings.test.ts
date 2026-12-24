@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -17,6 +19,21 @@ import {
 } from "../settings";
 
 describe("settings mapping", () => {
+  it("declares client lifecycle settings window-scoped and server settings resource-scoped", () => {
+    const manifestPath = path.resolve(__dirname, "../../package.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
+      contributes: { configuration: { properties: Record<string, { scope?: string }> } };
+    };
+    const properties = manifest.contributes.configuration.properties;
+    expect(properties["picolsp.binaryPath"].scope).toBe("window");
+    expect(properties["picolsp.files.attachToLua"].scope).toBe("window");
+    expect(properties["picolsp.experimental.budgetNotifications"].scope).toBe("window");
+    expect(properties["picolsp.trace.server"].scope).toBe("window");
+    expect(properties["picolsp.budget.warningThreshold"].scope).toBe("resource");
+    expect(properties["picolsp.formatter.quoteStyle"].scope).toBe("resource");
+    expect(properties["picolsp.files.standaloneLuaGlobs"].scope).toBe("resource");
+  });
+
   it("maps flattened picolsp.* settings to server section and omits extension-only keys", () => {
     const flat: Record<string, unknown> = {
       binaryPath: "/opt/picolsp",

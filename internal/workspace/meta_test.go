@@ -221,7 +221,7 @@ func TestSharedLuaTypeDiagnosticsAggregation(t *testing.T) {
 	}
 }
 
-func TestReviewMetaDiscoveryFiltersOwnershipAndPublishTargets(t *testing.T) {
+func TestMetaDiscoveryFiltersOwnershipAndPublishTargets(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua","*.p8.png"],"workspace":{"exclude":["vendor/**"]}}`)
@@ -283,7 +283,7 @@ func TestReviewMetaDiscoveryFiltersOwnershipAndPublishTargets(t *testing.T) {
 	}
 }
 
-func TestReviewMetaOverlayAbsentFromDiskAndSnapshotOriginBytes(t *testing.T) {
+func TestMetaOverlayAbsentFromDiskAndSnapshotOriginBytes(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	writeFile(t, filepath.Join(root, "main.p8"), cartContent("---@type Ghost\nlocal g = {x = 1}\n"))
@@ -347,7 +347,7 @@ func TestReviewMetaOverlayAbsentFromDiskAndSnapshotOriginBytes(t *testing.T) {
 	}
 }
 
-func TestReviewSharedLuaRecomputesOnMetaChange(t *testing.T) {
+func TestSharedLuaRecomputesOnMetaChange(t *testing.T) {
 	root := t.TempDir()
 	metaPath := filepath.Join(root, "types.meta.lua")
 	metaURI := source.FileURI(metaPath)
@@ -390,7 +390,7 @@ func TestReviewSharedLuaRecomputesOnMetaChange(t *testing.T) {
 	}
 }
 
-func TestReviewMetaSyntaxErrorPublishedOnMetaURI(t *testing.T) {
+func TestMetaSyntaxErrorPublishedOnMetaURI(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	metaPath := filepath.Join(root, "broken.meta.lua")
@@ -423,7 +423,7 @@ func TestReviewMetaSyntaxErrorPublishedOnMetaURI(t *testing.T) {
 	}
 }
 
-func TestRound2MetaIncludeRejectedAndNotBudgeted(t *testing.T) {
+func TestMetaIncludeRejectedAndNotBudgeted(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	writeFile(t, filepath.Join(root, "stub.meta.lua"), "---@meta\nfunction foo() return 1 end\n")
@@ -466,7 +466,7 @@ func TestRound2MetaIncludeRejectedAndNotBudgeted(t *testing.T) {
 	}
 }
 
-func TestRound2StandaloneLuaUsesFolderMetaContext(t *testing.T) {
+func TestStandaloneLuaUsesFolderMetaContext(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"],"files":{"standaloneLuaGlobs":["*.lua"]}}`)
 	writeFile(t, filepath.Join(root, "types.meta.lua"), "---@meta\n---@class Player\n---@field hp number\n")
@@ -509,7 +509,7 @@ func TestRound2StandaloneLuaUsesFolderMetaContext(t *testing.T) {
 	}
 }
 
-func TestRound2MetaDiagnosticsClearAndConfigSeverity(t *testing.T) {
+func TestMetaDiagnosticsClearAndConfigSeverity(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	metaPath := filepath.Join(root, "bad.meta.lua")
@@ -539,7 +539,7 @@ func TestRound2MetaDiagnosticsClearAndConfigSeverity(t *testing.T) {
 	}
 }
 
-func TestRound3ExcludedDirectoryOverlayMetaNotLoaded(t *testing.T) {
+func TestExcludedDirectoryOverlayMetaNotLoaded(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua"],"workspace":{"exclude":["vendor"]}}`)
 	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1\n"))
@@ -560,7 +560,7 @@ func TestRound3ExcludedDirectoryOverlayMetaNotLoaded(t *testing.T) {
 	}
 }
 
-func TestRound3SymlinkMetaIncludeRejected(t *testing.T) {
+func TestSymlinkMetaIncludeRejected(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	writeFile(t, filepath.Join(root, "real", "real.lua"), "function helper() return 1 end\n")
@@ -591,7 +591,7 @@ func TestRound3SymlinkMetaIncludeRejected(t *testing.T) {
 	}
 }
 
-func TestRound3SharedLuaSeverityAttribution(t *testing.T) {
+func TestSharedLuaSeverityAttribution(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")
 	writeFile(t, filepath.Join(sub, ".picolsp.json"), `{"diagnostics":{"severities":{"assign-type-mismatch":"warning"}}}`)
@@ -640,7 +640,7 @@ func TestRound3SharedLuaSeverityAttribution(t *testing.T) {
 	_ = subCart
 }
 
-func TestRound4HiddenMetaFileOverlayLoaded(t *testing.T) {
+func TestHiddenMetaFileOverlayLoaded(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1\n"))
@@ -659,7 +659,7 @@ func TestRound4HiddenMetaFileOverlayLoaded(t *testing.T) {
 	}
 }
 
-func TestReviewRound5HiddenDirectoryMetaOverlayExcluded(t *testing.T) {
+func TestHiddenDirectoryMetaOverlayExcluded(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua"]}`)
 	writeFile(t, filepath.Join(root, "main.p8"), cartContent("a=1\n"))

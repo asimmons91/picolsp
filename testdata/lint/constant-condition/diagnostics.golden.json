@@ -1,0 +1,22 @@
+[
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 0,
+    "end": 25,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "constant-condition",
+    "severity": "hint",
+    "message": "if condition is a constant literal",
+    "start": 3,
+    "end": 7,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

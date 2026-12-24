@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "constant-condition",
+  "code": "constant-condition",
+  "description": "constant-condition lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "strict",
+    "diagnostic"
+  ],
+  "preset": "strict",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for constant-condition; golden diagnostics include code, severity, message, span, and fix availability."
+}

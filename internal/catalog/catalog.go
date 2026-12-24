@@ -945,7 +945,7 @@ func (e *Entry) SummaryMarkdown() string {
 	return b.String()
 }
 
-// HoverMarkdown formats the Phase 3 API symbol hover.
+// HoverMarkdown formats the API symbol hover.
 func (c *Catalog) HoverMarkdown(e *Entry) string {
 	if e == nil {
 		return ""

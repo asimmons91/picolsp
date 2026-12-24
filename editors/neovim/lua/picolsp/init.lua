@@ -4,6 +4,7 @@ local binary = require("picolsp.binary")
 local download = require("picolsp.download")
 local filetype = require("picolsp.filetype")
 local statusline = require("picolsp.statusline")
+local uri_util = require("picolsp.uri")
 
 local existing = package.loaded["picolsp"] or package.loaded["picolsp.init"]
 if type(existing) == "table" and existing._state then
@@ -76,7 +77,7 @@ local function root_dir_for(bufnr, on_dir)
   end
   if not root then
     local ft = vim.bo[bufnr].filetype
-    if ft == "pico8-lua" or (ft == "lua" and state.opts.lua_attachment == "always") then
+    if ft == "pico8" or ft == "pico8-lua" or (ft == "lua" and state.opts.lua_attachment == "always") then
       root = dir
     end
   end
@@ -247,11 +248,13 @@ local function on_init(client, init_result)
 end
 
 local function on_budget_notification(_, params, ctx)
-  if ctx and ctx.client_id then
-    local compat = state.compat[ctx.client_id]
-    if compat and not compat.custom_enabled then
-      return
-    end
+  local client_id = ctx and ctx.client_id
+  if not client_id then
+    return
+  end
+  local compat = state.compat[client_id]
+  if not compat or compat.custom_enabled ~= true then
+    return
   end
   statusline.store_snapshot(params)
   statusline.on_active_change(0, state.opts)
@@ -311,10 +314,170 @@ function M.pull_for_buffer(bufnr)
 end
 
 local FORMAT_TIMEOUT_MS = 1000
+local install_format_autocmd
+
+local function is_nil_result(value)
+  return value == nil or value == vim.NIL
+end
+
+local function is_array_table(value)
+  if type(value) ~= "table" then
+    return false
+  end
+  local max_index = 0
+  for key in pairs(value) do
+    if type(key) ~= "number" or key < 1 or key % 1 ~= 0 then
+      return false
+    end
+    if key > max_index then
+      max_index = key
+    end
+  end
+  for index = 1, max_index do
+    if value[index] == nil then
+      return false
+    end
+  end
+  return true
+end
+
+local function valid_position(position)
+  return type(position) == "table"
+    and type(position.line) == "number"
+    and type(position.character) == "number"
+end
+
+local function valid_range(range)
+  return type(range) == "table"
+    and valid_position(range.start)
+    and valid_position(range["end"])
+end
+
+local function validate_text_edits(edits, label)
+  if type(edits) ~= "table" or not is_array_table(edits) then
+    return false, label .. " must be an edit array"
+  end
+  for index, edit in ipairs(edits) do
+    if type(edit) ~= "table" or type(edit.newText) ~= "string" or not valid_range(edit.range) then
+      return false, string.format("%s[%d] is malformed", label, index)
+    end
+  end
+  return true, nil
+end
+
+local function apply_text_edits_checked(edits, bufnr, encoding, label)
+  local ok, err = pcall(vim.lsp.util.apply_text_edits, edits, bufnr, encoding)
+  if not ok then
+    return false, string.format("%s apply failed: %s", label, tostring(err))
+  end
+  return true, nil
+end
+
+local function apply_workspace_edit_checked(edit, encoding, label)
+  if type(vim.lsp.util.apply_workspace_edit) ~= "function" then
+    return false, label .. " requires vim.lsp.util.apply_workspace_edit"
+  end
+  local ok, err = pcall(vim.lsp.util.apply_workspace_edit, edit, encoding)
+  if not ok then
+    return false, string.format("%s apply failed: %s", label, tostring(err))
+  end
+  return true, nil
+end
+
+local function canonical_uri(raw)
+  return uri_util.canonical(raw or "")
+end
+
+local function apply_action_edit(edit, bufnr, client, current_uri)
+  local has_document_changes = not is_nil_result(edit.documentChanges)
+  local changes = edit.changes
+  if not is_nil_result(changes) and type(changes) ~= "table" then
+    return false, "code action edit.changes is malformed"
+  end
+  if has_document_changes then
+    if type(edit.documentChanges) ~= "table" or not is_array_table(edit.documentChanges) then
+      return false, "code action edit.documentChanges is malformed"
+    end
+  elseif is_nil_result(changes) then
+    return true, nil
+  end
+
+  local function collect_changes(ch)
+    local current = {}
+    local has_other = false
+    for edit_uri, edits in pairs(ch) do
+      if type(edit_uri) ~= "string" then
+        return nil, "code action change URI is malformed"
+      end
+      local valid, err = validate_text_edits(edits, "code action edits")
+      if not valid then
+        return nil, err
+      end
+      if canonical_uri(edit_uri) == current_uri then
+        for _, text_edit in ipairs(edits) do
+          current[#current + 1] = text_edit
+        end
+      else
+        has_other = true
+      end
+    end
+    return { current = current, has_other = has_other }, nil
+  end
+
+  if not has_document_changes then
+    local info, err = collect_changes(changes)
+    if not info then
+      return false, err
+    end
+    if info.has_other then
+      return apply_workspace_edit_checked(edit, client.offset_encoding, "code action edit")
+    end
+    if #info.current == 0 then
+      return true, nil
+    end
+    return apply_text_edits_checked(info.current, bufnr, client.offset_encoding, "code action edit")
+  end
+
+  local current = {}
+  local has_other = false
+  local has_resource_op = false
+  for index, change in ipairs(edit.documentChanges) do
+    if type(change) ~= "table" then
+      return false, string.format("code action documentChanges[%d] is malformed", index)
+    end
+    if not is_nil_result(change.kind) then
+      has_resource_op = true
+    elseif
+      type(change.textDocument) ~= "table"
+      or type(change.textDocument.uri) ~= "string"
+    then
+      return false, string.format("code action documentChanges[%d] is missing textDocument.uri", index)
+    else
+      local valid, err = validate_text_edits(change.edits, "code action edit")
+      if not valid then
+        return false, err
+      end
+      if canonical_uri(change.textDocument.uri) == current_uri then
+        for _, text_edit in ipairs(change.edits) do
+          current[#current + 1] = text_edit
+        end
+      else
+        has_other = true
+      end
+    end
+  end
+  if has_resource_op or has_other then
+    return apply_workspace_edit_checked(edit, client.offset_encoding, "code action edit")
+  end
+  if #current == 0 then
+    return true, nil
+  end
+  return apply_text_edits_checked(current, bufnr, client.offset_encoding, "code action edit")
+end
 
 local function write_buffer(bufnr, file)
   local bang = vim.v.cmdbang == 1 and "!" or ""
-  local cmd = "silent noautocmd write" .. bang
+  local cmd = "silent write" .. bang
   local target = file or ""
   local current = vim.api.nvim_buf_get_name(bufnr)
   local same = target ~= "" and current ~= "" and
@@ -322,9 +485,22 @@ local function write_buffer(bufnr, file)
   if target ~= "" and not same then
     cmd = cmd .. " " .. vim.fn.fnameescape(target)
   end
-  vim.api.nvim_buf_call(bufnr, function()
+  -- Temporarily disable only this plugin's BufWriteCmd so the normal write
+  -- path runs and user BufWritePre/Post/FileWrite autocmds still fire.
+  if state.format_group then
+    pcall(vim.api.nvim_clear_autocmds, {
+      group = state.format_group,
+      buffer = bufnr,
+      event = "BufWriteCmd",
+    })
+  end
+  local ok, err = pcall(vim.api.nvim_buf_call, bufnr, function()
     vim.cmd(cmd)
   end)
+  install_format_autocmd(bufnr)
+  if not ok then
+    error(err)
+  end
 end
 
 --- Request document formatting for a buffer; returns ok, err.
@@ -342,14 +518,27 @@ function M._format_for_save(bufnr)
   if not res then
     return false, tostring(req_err or "format request failed")
   end
+  if type(res) ~= "table" then
+    return false, "malformed formatting response"
+  end
   if res.err then
     local msg = type(res.err) == "table" and (res.err.message or vim.inspect(res.err)) or tostring(res.err)
     return false, tostring(msg)
   end
-  if type(res.result) == "table" then
-    vim.lsp.util.apply_text_edits(res.result, bufnr, client.offset_encoding)
+  if is_nil_result(res.result) then
+    return true, nil
   end
-  return true, nil
+  if type(res.result) ~= "table" or not is_array_table(res.result) then
+    return false, "malformed formatting result"
+  end
+  local valid, err = validate_text_edits(res.result, "formatting result")
+  if not valid then
+    return false, err
+  end
+  if #res.result == 0 then
+    return true, nil
+  end
+  return apply_text_edits_checked(res.result, bufnr, client.offset_encoding, "format result")
 end
 
 --- Request document auto-fixes (source.fixAll.picolsp) for a buffer.
@@ -361,8 +550,9 @@ function M._fix_for_save(bufnr)
   end
   local line_count = vim.api.nvim_buf_line_count(bufnr)
   local last_line = line_count > 0 and vim.api.nvim_buf_get_lines(bufnr, line_count - 1, line_count, false)[1] or ""
+  local current_uri = canonical_uri(vim.uri_from_bufnr(bufnr))
   local params = {
-    textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+    textDocument = { uri = current_uri },
     range = {
       start = { line = 0, character = 0 },
       ["end"] = { line = math.max(line_count - 1, 0), character = #last_line },
@@ -376,28 +566,31 @@ function M._fix_for_save(bufnr)
   if not res then
     return false, tostring(req_err or "code action request failed")
   end
+  if type(res) ~= "table" then
+    return false, "malformed code action response"
+  end
   if res.err then
     local msg = type(res.err) == "table" and (res.err.message or vim.inspect(res.err)) or tostring(res.err)
     return false, tostring(msg)
   end
-  if type(res.result) ~= "table" then
+  if is_nil_result(res.result) then
     return true, nil
   end
-  local uri = vim.uri_from_bufnr(bufnr)
-  for _, action in ipairs(res.result) do
-    if type(action) == "table" and type(action.edit) == "table" then
-      local changes = action.edit.changes
-      if type(changes) == "table" then
-        for edit_uri, edits in pairs(changes) do
-          if edit_uri == uri and type(edits) == "table" then
-            vim.lsp.util.apply_text_edits(edits, bufnr, client.offset_encoding)
-          elseif type(vim.lsp.util.apply_workspace_edit) == "function" then
-            vim.lsp.util.apply_workspace_edit(action.edit, client.offset_encoding)
-            break
-          end
-        end
-      elseif type(vim.lsp.util.apply_workspace_edit) == "function" then
-        vim.lsp.util.apply_workspace_edit(action.edit, client.offset_encoding)
+  if type(res.result) ~= "table" or not is_array_table(res.result) then
+    return false, "malformed code action result"
+  end
+  for index, action in ipairs(res.result) do
+    if type(action) ~= "table" then
+      return false, string.format("malformed code action[%d]", index)
+    end
+    local edit = action.edit
+    if not is_nil_result(edit) then
+      if type(edit) ~= "table" then
+        return false, string.format("malformed code action[%d].edit", index)
+      end
+      local ok, err = apply_action_edit(edit, bufnr, client, current_uri)
+      if not ok then
+        return false, err
       end
     end
   end
@@ -440,7 +633,7 @@ local function on_format_on_save(args)
   write_buffer(bufnr, args.file)
 end
 
-local function install_format_autocmd(bufnr)
+install_format_autocmd = function(bufnr)
   if not state.opts.format_on_save and not state.opts.fix_on_save then
     return
   end
@@ -452,6 +645,7 @@ local function install_format_autocmd(bufnr)
     group = state.format_group,
     buffer = bufnr,
     desc = "PicoLSP fix/format on save",
+    nested = true,
     callback = on_format_on_save,
   })
 end
@@ -467,6 +661,11 @@ end
 local function on_exit(_code, _signal, client_id)
   state.compat[client_id] = nil
   state.client_info[client_id] = nil
+  statusline.reset()
+  vim.schedule(function()
+    statusline.on_active_change(vim.api.nvim_get_current_buf(), state.opts)
+    pcall(vim.cmd, "redrawstatus")
+  end)
 end
 
 local function register_autocmds()
@@ -491,19 +690,51 @@ local function register_autocmds()
   return group
 end
 
---- Configure and enable the plugin.
-function M.setup(opts)
-  opts = config.resolve(opts)
-  for _, client in ipairs(vim.lsp.get_clients({ name = "picolsp" })) do
+local function stop_clients(timeout_ms)
+  local clients = vim.lsp.get_clients({ name = "picolsp" })
+  for _, client in ipairs(clients) do
     client:stop(true)
   end
-  state.opts = opts
+  if #clients > 0 then
+    vim.wait(timeout_ms or 1000, function()
+      return #vim.lsp.get_clients({ name = "picolsp" }) == 0
+    end, 10)
+  end
+  return #clients
+end
+
+local function clear_runtime_state()
   state.compat = {}
   state.client_info = {}
   state.version_warned = false
   state.binary_error_notified = false
-  state.binary = nil
   statusline.reset()
+end
+
+local function refresh_statusline()
+  statusline.on_active_change(vim.api.nvim_get_current_buf(), state.opts)
+  pcall(vim.cmd, "redrawstatus")
+end
+
+local function attach_loaded_buffers()
+  local fts = {}
+  for _, ft in ipairs(filetypes_for(state.opts)) do
+    fts[ft] = true
+  end
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) and fts[vim.bo[buf].filetype] then
+      vim.api.nvim_exec_autocmds("FileType", { buffer = buf, modeline = false })
+    end
+  end
+end
+
+--- Configure and enable the plugin.
+function M.setup(opts)
+  opts = config.resolve(opts)
+  stop_clients(1000)
+  state.opts = opts
+  clear_runtime_state()
+  state.binary = nil
   statusline.setup_highlights()
 
   filetype.register()
@@ -539,7 +770,9 @@ function M.setup(opts)
     notify_error(err or "could not resolve PicoLSP server binary")
   end
 
-  vim.lsp.config("picolsp", {
+  -- Replace (not deep-merge) any prior registration so removed settings and
+  -- capabilities do not persist across repeated setup() calls.
+  vim.lsp.config["picolsp"] = {
     name = "picolsp",
     cmd = cmd_builder,
     root_dir = root_dir_for,
@@ -552,7 +785,7 @@ function M.setup(opts)
     on_init = on_init,
     on_attach = on_attach,
     on_exit = on_exit,
-  })
+  }
   vim.lsp.enable("picolsp")
   require("picolsp.commands").register()
   state.setup_done = true
@@ -560,16 +793,8 @@ function M.setup(opts)
 end
 
 function M.restart()
-  for _, client in ipairs(vim.lsp.get_clients({ name = "picolsp" })) do
-    client:stop(true)
-  end
-  vim.wait(1000, function()
-    return #vim.lsp.get_clients({ name = "picolsp" }) == 0
-  end, 10)
-  state.compat = {}
-  state.client_info = {}
-  state.version_warned = false
-  state.binary_error_notified = false
+  stop_clients(1000)
+  clear_runtime_state()
   state.binary = nil
   local path, err = binary.resolve(state.opts, state.deps)
   if path then
@@ -578,15 +803,8 @@ function M.restart()
     state.binary_error_notified = true
     notify_error(err or "could not resolve PicoLSP server binary")
   end
-  local fts = {}
-  for _, ft in ipairs(filetypes_for(state.opts)) do
-    fts[ft] = true
-  end
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(buf) and fts[vim.bo[buf].filetype] then
-      vim.api.nvim_exec_autocmds("FileType", { buffer = buf, modeline = false })
-    end
-  end
+  attach_loaded_buffers()
+  refresh_statusline()
   return path, err
 end
 
@@ -600,13 +818,27 @@ function M.update_server()
     notify_error(msg)
     return nil, msg
   end
+  local had_clients = stop_clients(1000) > 0
+  local previous_binary = state.binary
+  clear_runtime_state()
   local path, err = download.update(state.opts, state.deps)
   if not path then
     notify_error("server update failed: " .. tostring(err))
+    if had_clients then
+      state.binary = previous_binary
+      M.restart()
+    else
+      state.binary = previous_binary
+      refresh_statusline()
+    end
     return nil, err
   end
   state.binary = path
   notify(vim.log.levels.INFO, string.format("PicoLSP server updated to v%s", state.opts.server_version))
+  -- Recreate clients against the new binary (the old process was stopped so
+  -- Windows can replace the executable) and refresh statusline state.
+  attach_loaded_buffers()
+  refresh_statusline()
   return path
 end
 

@@ -11,6 +11,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/index"
 	"github.com/asimmons91/picolsp/internal/lexer"
+	"github.com/asimmons91/picolsp/internal/luacats"
 	"github.com/asimmons91/picolsp/internal/source"
 	"github.com/asimmons91/picolsp/internal/types"
 )
@@ -108,6 +109,10 @@ func typeCollisionMessage(oldName, newName string) string {
 
 func genericCollisionMessage(oldName, newName string) string {
 	return fmt.Sprintf("cannot rename '%s' to '%s': generic parameter '%s' already exists", oldName, newName, newName)
+}
+
+func shadowConflictMessage(oldName, newName string) string {
+	return fmt.Sprintf("cannot rename '%s' to '%s': it would shadow or capture another binding", oldName, newName)
 }
 
 // ValidateIdentifier checks PICO-8 identifier grammar (probed ID-001..004):
@@ -265,7 +270,10 @@ func affectedUnitContexts(idx *index.Index, r *index.Resolved) []index.UnitConte
 }
 
 func checkGlobalConflicts(idx *index.Index, r *index.Resolved, oldName, newName string) error {
-	if e := catalog.Default().Lookup(newName); e != nil && (e.Kind == catalog.KindFunction || e.Kind == catalog.KindCallback) {
+	if e := catalog.Default().Lookup(newName); e != nil {
+		return &RenameError{Kind: ErrKindConflict, Message: globalBuiltinMessage(oldName, newName)}
+	}
+	if luacats.IsPrimitiveType(newName) {
 		return &RenameError{Kind: ErrKindConflict, Message: globalBuiltinMessage(oldName, newName)}
 	}
 	for _, uc := range affectedUnitContexts(idx, r) {
@@ -304,7 +312,7 @@ func checkLocalConflicts(r *index.Resolved, oldName, newName string, generic boo
 			continue
 		}
 		for _, other := range bind.Scope.Bindings {
-			if other == nil || other == bind || other.Name != newName || other.ImplicitSelf {
+			if other == nil || other == bind || other.Name != newName {
 				continue
 			}
 			if generic {
@@ -315,6 +323,256 @@ func checkLocalConflicts(r *index.Resolved, oldName, newName string, generic boo
 	}
 	return nil
 }
+
+func isLexicalValueBinding(b *analysis.Binding) bool {
+	if b == nil || b.IsType || b.Kind == analysis.BindTypeName || b.Kind == analysis.BindAnnotationParam || b.Owner != nil {
+		return false
+	}
+	return b.IsLocal || b.Kind == analysis.BindLocal || b.Kind == analysis.BindParameter ||
+		b.Kind == analysis.BindLoopVariable || b.ImplicitSelf
+}
+
+func scopeContainsOffset(scope *analysis.Scope, offset int) bool {
+	if scope == nil || scope.Span.End < scope.Span.Start {
+		return false
+	}
+	if scope.Span.Start == scope.Span.End {
+		return offset == scope.Span.Start
+	}
+	return offset >= scope.Span.Start && offset < scope.Span.End
+}
+
+func innermostScopeAt(scope *analysis.Scope, offset int) *analysis.Scope {
+	if scope == nil || !scopeContainsOffset(scope, offset) {
+		return nil
+	}
+	cur := scope
+	for cur != nil {
+		var next *analysis.Scope
+		for _, ch := range cur.Children {
+			if !scopeContainsOffset(ch, offset) {
+				continue
+			}
+			if next == nil || ch.Depth > next.Depth || (ch.Depth == next.Depth && ch.Span.Len() < next.Span.Len()) {
+				next = ch
+			}
+		}
+		if next == nil {
+			return cur
+		}
+		cur = next
+	}
+	return cur
+}
+
+func scopeDepth(s *analysis.Scope) int {
+	if s == nil {
+		return -1
+	}
+	return s.Depth
+}
+
+func visibleValueBindingAt(u *analysis.Unit, offset int, name string, skip *analysis.Binding) *analysis.Binding {
+	if u == nil || u.Symbols == nil || u.Symbols.RootScope == nil || name == "" {
+		return nil
+	}
+	scope := innermostScopeAt(u.Symbols.RootScope, offset)
+	for s := scope; s != nil; s = s.Parent {
+		var best *analysis.Binding
+		for _, b := range s.Bindings {
+			if b == nil || b == skip || b.Name != name || !isLexicalValueBinding(b) {
+				continue
+			}
+			if b.VisibleFrom >= 0 && b.VisibleFrom > offset {
+				continue
+			}
+			if best == nil || b.Order > best.Order {
+				best = b
+			}
+		}
+		if best != nil {
+			return best
+		}
+	}
+	return nil
+}
+
+func bindingVisibleAt(bind *analysis.Binding, offset int) bool {
+	if bind == nil || bind.Scope == nil {
+		return false
+	}
+	if bind.VisibleFrom >= 0 && bind.VisibleFrom > offset {
+		return false
+	}
+	return scopeContainsOffset(bind.Scope, offset)
+}
+
+func bindingShadowedByAncestor(bind *analysis.Binding, newName string) bool {
+	if bind == nil || bind.Scope == nil {
+		return false
+	}
+	declOff := bind.NameSpan.Start
+	for s := bind.Scope; s != nil; s = s.Parent {
+		for _, other := range s.Bindings {
+			if other == nil || other == bind || other.Name != newName || !isLexicalValueBinding(other) {
+				continue
+			}
+			if s == bind.Scope {
+				return true
+			}
+			if other.VisibleFrom < 0 || other.VisibleFrom <= declOff {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func checkLocalCaptureConflicts(u *analysis.Unit, bind *analysis.Binding, oldName, newName string) error {
+	if u == nil || u.Symbols == nil || bind == nil {
+		return nil
+	}
+	targetDepth := scopeDepth(bind.Scope)
+	// 1. Existing references named newName that the renamed binding would
+	// capture (shadow).
+	for i := range u.Symbols.Refs {
+		r := u.Symbols.Refs[i]
+		if r.InDoc || r.Kind != analysis.RefName || r.Name != newName || r.Binding == bind {
+			continue
+		}
+		// A declaration of another local/parameter named newName is not a
+		// reference to an outer binding and is not captured by the rename.
+		if r.Binding != nil && !r.Write && r.FlatSpan == r.Binding.NameSpan {
+			continue
+		}
+		off := r.FlatSpan.Start
+		if !bindingVisibleAt(bind, off) {
+			continue
+		}
+		shadow := visibleValueBindingAt(u, off, newName, bind)
+		if shadow != nil && scopeDepth(shadow.Scope) > targetDepth {
+			continue
+		}
+		return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+	}
+	// Meta-declared globals are not represented in SymbolIndex refs; check
+	// type-checker token facts for references to a meta global named newName.
+	if u.Tree != nil && u.TypeInfo != nil {
+		for _, tok := range u.Tree.Tokens {
+			if tok.Kind != lexer.TokenIdentifier || tok.Text != newName {
+				continue
+			}
+			info := u.TypeInfo.TypeAt(tok.Span.Start)
+			if info == nil || info.GlobalDef == nil || info.GlobalDef.Layer != types.LayerMeta {
+				continue
+			}
+			off := tok.Span.Start
+			if !bindingVisibleAt(bind, off) {
+				continue
+			}
+			shadow := visibleValueBindingAt(u, off, newName, bind)
+			if shadow != nil && scopeDepth(shadow.Scope) > targetDepth {
+				continue
+			}
+			return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+		}
+	}
+	// 2. References of the renamed binding that would resolve to a different
+	// binding named newName (descendant/sibling shadowing).
+	for i := range u.Symbols.Refs {
+		r := u.Symbols.Refs[i]
+		if r.Binding != bind || r.InDoc {
+			continue
+		}
+		off := r.FlatSpan.Start
+		if shadow := visibleValueBindingAt(u, off, newName, bind); shadow != nil {
+			return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+		}
+	}
+	return nil
+}
+
+func checkLocalLexicalConflicts(r *index.Resolved, oldName, newName string) error {
+	seen := map[string]bool{}
+	for _, cr := range r.Contexts {
+		bind := cr.Binding
+		if cr.Unit == nil || bind == nil {
+			continue
+		}
+		key := cr.Unit.RootURI + ":" + itoa(bind.ID)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if bindingShadowedByAncestor(bind, newName) {
+			return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+		}
+		u := cr.Unit
+		if u.Symbols != nil && u.Symbols.Globals[newName] != nil {
+			return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+		}
+		if u.TypeEnv != nil && u.TypeEnv.LookupUserGlobal(newName) != nil {
+			return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+		}
+		if err := checkLocalCaptureConflicts(u, bind, oldName, newName); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkGlobalCaptureConflicts(idx *index.Index, r *index.Resolved, oldName, newName string) error {
+	seen := map[string]bool{}
+	for _, cr := range r.Contexts {
+		u := cr.Unit
+		bind := cr.Binding
+		if u == nil || bind == nil || u.Symbols == nil {
+			continue
+		}
+		key := u.RootURI + ":" + itoa(bind.ID)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		foundRef := false
+		for i := range u.Symbols.Refs {
+			ref := u.Symbols.Refs[i]
+			if ref.Binding != bind || ref.InDoc {
+				continue
+			}
+			foundRef = true
+			if local := visibleValueBindingAt(u, ref.FlatSpan.Start, newName, nil); local != nil {
+				return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+			}
+		}
+		if !foundRef {
+			if local := visibleValueBindingAt(u, bind.NameSpan.Start, newName, nil); local != nil {
+				return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+			}
+		}
+	}
+	// Meta-declared global references are tracked as meta-key occurrences
+	// rather than Binding refs; validate those against local scopes too.
+	if idx != nil && strings.HasPrefix(r.MetaKey, "meta-global:") {
+		for _, occ := range idx.Occurrences() {
+			if occ.Unit == nil || occ.MetaKey != r.MetaKey || occ.URI == "" {
+				continue
+			}
+			u := occ.Unit
+			if u.Assembled == nil || u.Assembled.Map == nil {
+				continue
+			}
+			for _, fp := range u.Assembled.Map.OriginToFlat(occ.URI, occ.Span.Start) {
+				if local := visibleValueBindingAt(u, fp.Offset, newName, nil); local != nil {
+					return &RenameError{Kind: ErrKindConflict, Message: shadowConflictMessage(oldName, newName)}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func itoa(n int) string { return fmt.Sprintf("%d", n) }
 
 func classHasField(cd *types.ClassDef, name string) bool {
 	seen := map[*types.ClassDef]bool{}
@@ -421,6 +679,13 @@ func checkMemberConflicts(idx *index.Index, r *index.Resolved, oldName, newName 
 }
 
 func checkTypeConflicts(idx *index.Index, r *index.Resolved, oldName, newName string) error {
+	if luacats.IsPrimitiveType(newName) {
+		return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
+	}
+	if e := catalog.Default().Lookup(newName); e != nil &&
+		(e.Kind == catalog.KindAlias || e.Kind == catalog.KindClass || e.Kind == catalog.KindEnum) {
+		return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
+	}
 	for _, uc := range affectedUnitContexts(idx, r) {
 		u := uc.Unit
 		if u == nil {
@@ -432,20 +697,20 @@ func checkTypeConflicts(idx *index.Index, r *index.Resolved, oldName, newName st
 			}
 		}
 		if u.TypeEnv != nil {
-			if _, _, _, _, ok := u.TypeEnv.LookupUserTypeDecl(newName); ok {
+			if _, _, _, _, ok := u.TypeEnv.LookupTypeDecl(newName); ok {
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 			}
 		}
 	}
 	if r.MetaFolder != "" {
 		if env := idx.MetaEnv(r.MetaFolder); env != nil {
-			if cd := env.Classes[newName]; cd != nil && cd.Layer != types.LayerCatalog {
+			if cd := env.Classes[newName]; cd != nil {
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 			}
-			if ad := env.Aliases[newName]; ad != nil && ad.Layer != types.LayerCatalog {
+			if ad := env.Aliases[newName]; ad != nil {
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 			}
-			if ed := env.Enums[newName]; ed != nil && ed.Layer != types.LayerCatalog {
+			if ed := env.Enums[newName]; ed != nil {
 				return &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
 			}
 		}
@@ -489,11 +754,30 @@ func PlanRename(idx *index.Index, uri string, offset int, newName string) (map[s
 		if err := checkGlobalConflicts(idx, r, oldName, newName); err != nil {
 			return nil, err
 		}
+		if err := checkGlobalCaptureConflicts(idx, r, oldName, newName); err != nil {
+			return nil, err
+		}
 	case "local":
+		if e := catalog.Default().Lookup(newName); e != nil {
+			return nil, &RenameError{Kind: ErrKindConflict, Message: globalBuiltinMessage(oldName, newName)}
+		}
+		if luacats.IsPrimitiveType(newName) {
+			return nil, &RenameError{Kind: ErrKindConflict, Message: globalBuiltinMessage(oldName, newName)}
+		}
 		if err := checkLocalConflicts(r, oldName, newName, false); err != nil {
 			return nil, err
 		}
+		if err := checkLocalLexicalConflicts(r, oldName, newName); err != nil {
+			return nil, err
+		}
 	case "generic":
+		if e := catalog.Default().Lookup(newName); e != nil &&
+			(e.Kind == catalog.KindAlias || e.Kind == catalog.KindClass || e.Kind == catalog.KindEnum) {
+			return nil, &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
+		}
+		if luacats.IsPrimitiveType(newName) {
+			return nil, &RenameError{Kind: ErrKindConflict, Message: typeCollisionMessage(oldName, newName)}
+		}
 		if err := checkLocalConflicts(r, oldName, newName, true); err != nil {
 			return nil, err
 		}

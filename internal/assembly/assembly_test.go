@@ -952,6 +952,21 @@ func (failingReadResolver) ReadFile(string) ([]byte, error) {
 }
 func (failingReadResolver) URI(path string) string { return source.FileURI(path) }
 
+func TestFailedP8IncludeDoesNotRetainSource(t *testing.T) {
+	fs := &mockFS{files: map[string][]byte{
+		"/cart/tabs.p8": []byte("pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\n"),
+	}}
+	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include tabs.p8:9")}
+	a := Assemble(root, fs)
+	if len(a.Diagnostics) == 0 || a.Diagnostics[0].Code != "include-invalid-tab" {
+		t.Fatalf("invalid tab diagnostics = %+v", a.Diagnostics)
+	}
+	tabsURI := source.FileURI("/cart/tabs.p8")
+	if _, ok := a.Sources[tabsURI]; ok {
+		t.Fatalf("failed p8 include retained source for %s", tabsURI)
+	}
+}
+
 func TestIncludeReadErrorAfterStatProducesNotFoundAndReplacement(t *testing.T) {
 	root := Root{Kind: RootCart, URI: "file:///cart/main.p8", Path: "/cart/main.p8", Data: cartBytes("#include secret.lua\na=1")}
 	a := Assemble(root, failingReadResolver{})

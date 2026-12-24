@@ -1315,7 +1315,7 @@ func TestStandalonePico8LuaOptInAndRootURIFallback(t *testing.T) {
 		if len(lenses) != 2 {
 			t.Fatalf("standalone child lenses = %+v, want own + parent", lenses)
 		}
-		// On a code token on the first line, Phase 3 symbol hover wins.
+		// On a code token on the first line, symbol hover wins.
 		hover, _ := s.srv.Hover(s.ctx, &protocol.HoverParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
 			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(childURI)}, Position: protocol.Position{Line: 0, Character: 0},
 		}})
@@ -1617,7 +1617,7 @@ func TestLSPBudgetSeverityOverridesMapInformationAndHint(t *testing.T) {
 	_ = s.close()
 }
 
-func TestReviewMetaWatcherReregistersOnConfigAndFolderChanges(t *testing.T) {
+func TestMetaWatcherReregistersOnConfigAndFolderChanges(t *testing.T) {
 	root := t.TempDir()
 	cfgPath := filepath.Join(root, ".picolsp.json")
 	writeTestFile(t, cfgPath, `{"metaFiles":["meta/*.lua"]}`)
@@ -1687,7 +1687,7 @@ func TestReviewMetaWatcherReregistersOnConfigAndFolderChanges(t *testing.T) {
 	}
 }
 
-func TestRound3WatcherDidChangeConfigurationAndNoop(t *testing.T) {
+func TestWatcherDidChangeConfigurationAndNoop(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "game.p8"), testCart("a=1"))
 	s := startSession(t)

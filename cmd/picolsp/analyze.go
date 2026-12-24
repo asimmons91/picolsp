@@ -32,6 +32,9 @@ type cliConfigContext struct {
 	warnings  []string
 	metaPaths []string
 	metaSrcs  []types.MetaSource
+	metaBuilt bool
+	metaEnv   *types.Env
+	metaDiags []types.Diagnostic
 }
 
 func findCLIConfigRoot(absFile string) string {
@@ -131,7 +134,25 @@ func (c *cliConfigContext) buildMeta() (*types.Env, []types.Diagnostic) {
 	if c == nil || len(c.metaSrcs) == 0 {
 		return nil, nil
 	}
-	return types.BuildEnvironment(catalog.Default(), c.metaSrcs)
+	if c.metaBuilt {
+		return c.metaEnv, c.metaDiags
+	}
+	c.metaBuilt = true
+	c.metaEnv, c.metaDiags = types.BuildEnvironment(catalog.Default(), c.metaSrcs)
+	return c.metaEnv, c.metaDiags
+}
+
+func cachedCLIConfigContext(cache map[string]*cliConfigContext, absFile string) *cliConfigContext {
+	if absFile != "" {
+		root := findCLIConfigRoot(absFile)
+		if ctx, ok := cache[root]; ok {
+			return ctx
+		}
+		ctx := newCLIConfigContext(absFile)
+		cache[root] = ctx
+		return ctx
+	}
+	return newCLIConfigContext(absFile)
 }
 
 type cliResolver struct {
@@ -330,18 +351,26 @@ func originDisplayPath(uri, rootPath string, rootURI string) string {
 	return uri
 }
 
-func lineColFor(src []byte, offset int) (int, int) {
+func lineColForIndex(idx source.LineIndex, srcLen, offset int) (int, int) {
 	if offset < 0 {
 		offset = 0
 	}
-	if offset > len(src) {
-		offset = len(src)
+	if offset > srcLen {
+		offset = srcLen
 	}
-	idx := source.NewLineIndex(src)
 	line := idx.Line(offset)
 	col := offset - idx.Starts[line] + 1
 	if col < 1 {
 		col = 1
 	}
 	return line + 1, col
+}
+
+func cachedLineCol(cache map[string]source.LineIndex, uri string, src []byte, offset int) (int, int) {
+	idx, ok := cache[uri]
+	if !ok {
+		idx = source.NewLineIndex(src)
+		cache[uri] = idx
+	}
+	return lineColForIndex(idx, len(src), offset)
 }

@@ -1,0 +1,12 @@
+[
+  {
+    "file": "main.lua",
+    "code": "non-global-callback",
+    "severity": "warning",
+    "message": "callback '_draw' is not a top-level global function; PICO-8 will not call it",
+    "start": 15,
+    "end": 20,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

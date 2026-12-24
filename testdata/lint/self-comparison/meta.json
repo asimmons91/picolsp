@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "self-comparison",
+  "code": "self-comparison",
+  "description": "self-comparison lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "strict",
+    "diagnostic"
+  ],
+  "preset": "strict",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for self-comparison; golden diagnostics include code, severity, message, span, and fix availability."
+}
