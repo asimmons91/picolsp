@@ -870,40 +870,123 @@ func lintQuickFixActionFor(s *Server, snap *workspace.Snapshot, docURI string, t
 	}
 }
 
+func lintDeltaPhrase(delta int) string {
+	switch {
+	case delta < 0:
+		n := -delta
+		if n == 1 {
+			return "saves 1 token"
+		}
+		return "saves " + strconv.Itoa(n) + " tokens"
+	case delta > 0:
+		if delta == 1 {
+			return "adds 1 token"
+		}
+		return "adds " + strconv.Itoa(delta) + " tokens"
+	default:
+		return ""
+	}
+}
+
 func lintFixAllActionFor(s *Server, snap *workspace.Snapshot, units []*analysis.Unit, docURI string, text []byte, codec *PositionCodec) *protocol.CodeAction {
 	if len(units) == 0 {
 		return nil
 	}
+	editKey := func(ed lint.Edit) string {
+		return ed.URI + "|" + itoaSpan(ed.Span) + "|" + ed.NewText
+	}
 	var edits []lint.Edit
-	seen := map[string]bool{}
-	title := "Fix all auto-fixable lint issues"
-	titleSet := false
-	for _, u := range units {
+	var title string
+	if len(units) == 1 {
+		u := units[0]
 		if u == nil || u.LintFixAll == nil {
-			continue
+			return nil
 		}
 		fix := u.LintFixAll[docURI]
 		if fix == nil || len(fix.Edits) == 0 {
-			continue
+			return nil
 		}
-		if !titleSet && len(units) == 1 {
-			title = fix.Title
-			titleSet = true
-		}
+		title = fix.Title
+		seen := map[string]bool{}
 		for _, ed := range fix.Edits {
 			if ed.URI != docURI {
 				continue
 			}
-			key := ed.URI + "|" + itoaSpan(ed.Span) + "|" + ed.NewText
+			key := editKey(ed)
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
 			edits = append(edits, ed)
 		}
-	}
-	if len(edits) == 0 {
-		return nil
+		if len(edits) == 0 {
+			return nil
+		}
+	} else {
+		// Shared origins can be linted in several parent contexts. Only
+		// offer the intersection of edits that every affected unit verified
+		// and accepted; a context-specific or budget-sensitive edit must not
+		// leak from one parent cart into another.
+		type keyedEdit struct {
+			edit  lint.Edit
+			delta int
+		}
+		var common map[string]keyedEdit
+		for _, u := range units {
+			if u == nil {
+				continue
+			}
+			var fix *lint.Fix
+			if u.LintFixAll != nil {
+				fix = u.LintFixAll[docURI]
+			}
+			if fix == nil || len(fix.Edits) == 0 {
+				return nil
+			}
+			current := map[string]keyedEdit{}
+			for i, ed := range fix.Edits {
+				if ed.URI != docURI {
+					continue
+				}
+				key := editKey(ed)
+				if _, dup := current[key]; dup {
+					continue
+				}
+				d := 0
+				if i < len(fix.EditDeltas) {
+					d = fix.EditDeltas[i]
+				}
+				current[key] = keyedEdit{edit: ed, delta: d}
+			}
+			if len(current) == 0 {
+				return nil
+			}
+			if common == nil {
+				common = current
+				continue
+			}
+			for key := range common {
+				if _, ok := current[key]; !ok {
+					delete(common, key)
+				}
+			}
+			if len(common) == 0 {
+				return nil
+			}
+		}
+		if len(common) == 0 {
+			return nil
+		}
+		delta := 0
+		for _, item := range common {
+			edits = append(edits, item.edit)
+			delta += item.delta
+		}
+		title = "Fix all auto-fixable lint issues (" + strconv.Itoa(len(edits)) + " fixes"
+		if phrase := lintDeltaPhrase(delta); phrase != "" {
+			title += ", " + phrase
+		}
+		title += ")"
 	}
 	sort.SliceStable(edits, func(i, j int) bool {
 		if edits[i].Span.Start != edits[j].Span.Start {

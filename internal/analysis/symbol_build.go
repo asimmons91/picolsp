@@ -1124,6 +1124,7 @@ func (b *builder) applyParamDocs(doc *luacats.DocBlock, params map[string]*Bindi
 			continue
 		}
 		if pbind := params[ann.Name]; pbind != nil {
+			pbind.ParamDocumented = true
 			pbind.TypeAnnotation = ann.TypeText
 			if typeIsString(ann.Type) {
 				pbind.StringAnnotated = true

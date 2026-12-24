@@ -598,12 +598,14 @@ func buildLintFacts(u *Unit) *lint.Facts {
 		f.Bindings = append(f.Bindings, lint.BindingFact{
 			ID: b.ID + 1, Name: b.Name, Kind: string(b.Kind),
 			NameSpan: b.NameSpan, FullSpan: b.FullSpan,
-			ScopeID: scopeID, ParentScopeID: parent,
+			ScopeID: scopeID, ParentScopeID: parent, VisibleFrom: b.VisibleFrom,
 			IsLocal: b.IsLocal, IsGlobal: b.IsGlobal,
 			IsFunction: b.IsFunction, IsMethod: b.IsMethod,
 			IsParameter: b.Kind == BindParameter, IsLoopVariable: b.Kind == BindLoopVariable,
-			Vararg: b.Vararg, Params: append([]string(nil), b.Params...),
-			Builtin: b.Builtin != nil,
+			ImplicitSelf: b.ImplicitSelf, Vararg: b.Vararg, Params: append([]string(nil), b.Params...),
+			Builtin:         b.Builtin != nil,
+			AnnotationParam: b.Kind == BindAnnotationParam,
+			ParamDocumented: b.ParamDocumented,
 		})
 	}
 	for _, r := range u.Symbols.Refs {

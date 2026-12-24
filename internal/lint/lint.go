@@ -98,17 +98,20 @@ type BindingFact struct {
 	FullSpan        source.Span
 	ScopeID         int
 	ParentScopeID   int
+	VisibleFrom     int
 	IsLocal         bool
 	IsGlobal        bool
 	IsFunction      bool
 	IsMethod        bool
 	IsParameter     bool
 	IsLoopVariable  bool
+	ImplicitSelf    bool
 	Vararg          bool
 	Params          []string
 	Builtin         bool
 	ExplicitGlobal  bool
 	AnnotationParam bool
+	ParamDocumented bool
 }
 
 // RefFact is the lint-facing projection of one resolved reference occurrence.
@@ -165,6 +168,7 @@ type Edit struct {
 type Fix struct {
 	Title       string
 	Edits       []Edit
+	EditDeltas  []int // per-edit token deltas aligned with Edits
 	Preferred   bool
 	TokenDelta  int
 	AutoFixable bool
@@ -290,6 +294,7 @@ func Analyze(ctx *Context) Result {
 			continue
 		}
 		meta := ruleByCode[rd.code]
+		rd.tokenSaving = meta.TokenSaving
 		uri, originSpan, ok := ctx.mapSpan(rd.span)
 		if !ok || uri == "" {
 			continue
@@ -332,7 +337,7 @@ func Analyze(ctx *Context) Result {
 		}
 		res.Diagnostics = append(res.Diagnostics, out)
 		if out.Fix != nil && meta.AutoFixable {
-			allRaw = append(allRaw, fixAllItem{d: rd, uri: uri, origin: originSpan})
+			allRaw = append(allRaw, fixAllItem{d: rd, uri: uri, origin: originSpan, delta: delta})
 		}
 	}
 	res.FixAll = ctx.combineFixAll(allRaw, origTokens, origChars)
@@ -532,8 +537,55 @@ func applyFlatEdits(flat []byte, edits []flatEdit) ([]byte, bool) {
 	return out, changed
 }
 
+func (c *Context) editsTouchMultiLineToken(edits []flatEdit) bool {
+	if c == nil || c.Tree == nil {
+		return false
+	}
+	for _, tok := range c.Tree.Tokens {
+		switch tok.Kind {
+		case lexer.TokenWhitespace, lexer.TokenNewline, lexer.TokenEOF:
+			continue
+		}
+		if tok.Span.Start < 0 || tok.Span.End > len(c.Flat) || tok.Span.End <= tok.Span.Start {
+			continue
+		}
+		multiLine := false
+		for _, b := range c.Flat[tok.Span.Start:tok.Span.End] {
+			if b == '\n' || b == '\r' {
+				multiLine = true
+				break
+			}
+		}
+		if !multiLine {
+			continue
+		}
+		for _, ed := range edits {
+			if ed.span.Start < tok.Span.End && tok.Span.Start < ed.span.End {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func sameParseDiagnostics(a, b []source.Diagnostic) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Code != b[i].Code || a[i].Severity != b[i].Severity ||
+			a[i].Message != b[i].Message || a[i].Span != b[i].Span {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Context) verifyFlatEdits(edits []flatEdit, origTokens, origChars int) (delta int, ok bool) {
 	if len(edits) == 0 {
+		return 0, false
+	}
+	if c.editsTouchMultiLineToken(edits) {
 		return 0, false
 	}
 	newFlat, changed := applyFlatEdits(c.Flat, edits)
@@ -541,7 +593,7 @@ func (c *Context) verifyFlatEdits(edits []flatEdit, origTokens, origChars int) (
 		return 0, false
 	}
 	newTree := parser.Parse(newFlat)
-	if len(newTree.Diagnostics) > len(c.Tree.Diagnostics) {
+	if !sameParseDiagnostics(c.Tree.Diagnostics, newTree.Diagnostics) {
 		return 0, false
 	}
 	newTokens := counting.CountTokens(newTree.Tokens).Total
@@ -591,6 +643,7 @@ type fixAllItem struct {
 	d      rawDiag
 	uri    string
 	origin source.Span
+	delta  int
 }
 
 func (c *Context) combineFixAll(items []fixAllItem, origTokens, origChars int) map[string]*Fix {
@@ -631,7 +684,7 @@ func (c *Context) combineFixAll(items []fixAllItem, origTokens, origChars int) m
 				ordered = append(ordered, it)
 			}
 		}
-		var chosen []flatEdit
+		var chosenItems []fixAllItem
 		used := make([]source.Span, 0, len(group))
 		overlap := func(sp source.Span) bool {
 			for _, u := range used {
@@ -642,7 +695,7 @@ func (c *Context) combineFixAll(items []fixAllItem, origTokens, origChars int) m
 			return false
 		}
 		for _, it := range ordered {
-			if it.d.fix == nil {
+			if it.d.fix == nil || len(it.d.fix.edits) == 0 {
 				continue
 			}
 			cand := it.d.fix.edits
@@ -657,37 +710,58 @@ func (c *Context) combineFixAll(items []fixAllItem, origTokens, origChars int) m
 				continue
 			}
 			used = append(used, spanUnion(cand))
-			chosen = append(chosen, cand...)
+			chosenItems = append(chosenItems, it)
 		}
-		if len(chosen) == 0 {
+		if len(chosenItems) == 0 {
 			continue
 		}
-		// Verify combined edits; on failure drop later edits until valid.
-		for len(chosen) > 0 {
+		flatten := func(items []fixAllItem) ([]flatEdit, []int) {
+			var edits []flatEdit
+			var deltas []int
+			for _, it := range items {
+				for j, ed := range it.d.fix.edits {
+					edits = append(edits, ed)
+					if j == 0 {
+						deltas = append(deltas, it.delta)
+					} else {
+						deltas = append(deltas, 0)
+					}
+				}
+			}
+			return edits, deltas
+		}
+		// Verify combined edits; on failure drop later fixes until valid.
+		for len(chosenItems) > 0 {
+			chosen, deltas := flatten(chosenItems)
 			delta, ok := c.verifyFlatEdits(chosen, origTokens, origChars)
 			if ok {
 				var originEdits []Edit
+				var editDeltas []int
 				valid := true
-				for _, ed := range chosen {
+				for i, ed := range chosen {
 					oe, ok := c.mapFlatEditExact(ed)
 					if !ok || oe.URI != uri {
 						valid = false
 						break
 					}
 					originEdits = append(originEdits, oe)
+					editDeltas = append(editDeltas, deltas[i])
 				}
 				if valid {
-					title := "Fix all auto-fixable lint issues (" + itoa(len(originEdits)) + " fixes"
+					title := "Fix all auto-fixable lint issues (" + itoa(len(chosenItems)) + " fixes"
 					if phrase := deltaPhrase(delta); phrase != "" {
 						title += ", " + phrase
 					}
 					title += ")"
-					out[uri] = &Fix{Title: title, Edits: originEdits, TokenDelta: delta, AutoFixable: true}
+					out[uri] = &Fix{
+						Title: title, Edits: originEdits, EditDeltas: editDeltas,
+						TokenDelta: delta, AutoFixable: true,
+					}
 				}
 				break
 			}
-			// Drop the last edit deterministically.
-			chosen = chosen[:len(chosen)-1]
+			// Drop the last fix deterministically.
+			chosenItems = chosenItems[:len(chosenItems)-1]
 		}
 	}
 	return out
@@ -811,18 +885,32 @@ func safeNode(ctx *Context, n *parser.Node) bool {
 	if ctx == nil || ctx.Tree == nil || n == nil {
 		return false
 	}
-	if n.Kind == parser.NodeError || n.Kind == parser.NodeMissingToken || n.Missing {
-		return false
-	}
 	if ctx.hasInvalidTokenIn(n.Span) {
 		return false
 	}
 	bad := false
-	for _, ch := range n.Children() {
-		if ch.Kind == parser.NodeError || ch.Kind == parser.NodeMissingToken || ch.Missing {
+	var visit func(x, parent *parser.Node)
+	visit = func(x, parent *parser.Node) {
+		if x == nil || bad {
+			return
+		}
+		if x.Kind == parser.NodeError || x.Kind == parser.NodeMissingToken || x.Missing {
+			// A zero-width recovery marker pinned to the end of the preceding
+			// statement (for example parser recovery after return) does not
+			// make the enclosing block unsafe for statement-level rules.
+			if x.Kind == parser.NodeError && !x.Missing && x.Span.Empty() &&
+				parent != nil && x.Span.Start == parent.Span.End {
+				return
+			}
 			bad = true
-			break
+			return
+		}
+		for _, part := range x.Parts {
+			if part.Node != nil {
+				visit(part.Node, x)
+			}
 		}
 	}
+	visit(n, nil)
 	return !bad
 }

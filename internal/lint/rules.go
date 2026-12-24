@@ -651,6 +651,28 @@ func ruleIfsSameCond(ctx *Context) []rawDiag {
 	return out
 }
 
+func typeCheckFixParentSafe(ctx *Context, n, parent *parser.Node) bool {
+	if parent == nil {
+		return false
+	}
+	switch parent.Kind {
+	case parser.NodeUnaryExpr, parser.NodeCallStmt:
+		return false
+	case parser.NodeBinaryExpr:
+		toks := directTokenIndices(parent)
+		if len(toks) != 1 {
+			return false
+		}
+		op := tokenTextAt(ctx, toks[0])
+		return op == "and" || op == "or"
+	case parser.NodeCallExpr, parser.NodeMethodCallExpr, parser.NodeIndexExpr, parser.NodeFieldExpr:
+		kids := parent.Children()
+		return len(kids) == 0 || kids[0] != n
+	default:
+		return true
+	}
+}
+
 func ruleTypeCheckInsideCall(ctx *Context) []rawDiag {
 	var out []rawDiag
 	walkParent(ctx, func(n, parent *parser.Node) {
@@ -710,7 +732,7 @@ func ruleTypeCheckInsideCall(ctx *Context) []rawDiag {
 			code: "type-check-inside-call", message: "comparison is evaluated inside type(); did you mean type(...) " + op + " " + rawStr + "?",
 			span: arg.Span,
 		}
-		if !nodeHasComment(ctx, n) {
+		if !nodeHasComment(ctx, n) && typeCheckFixParentSafe(ctx, n, parent) {
 			exprText := trimSpanText(ctx, exprNode.Span)
 			newText := "type(" + exprText + ") " + op + " " + rawStr
 			diag.fix = &rawFix{
@@ -826,15 +848,12 @@ func ruleUnbalancedAssignments(ctx *Context) []rawDiag {
 		if !sc.ok || sc.targets == 0 || sc.values == 0 {
 			return
 		}
-		// A single trailing call/vararg may yield multiple values.
-		if sc.values == 1 {
-			k := sc.firstValue.Kind
-			if k == parser.NodeCallExpr || k == parser.NodeMethodCallExpr || k == parser.NodeVarargExpr || k == parser.NodeNilExpr {
+		// A trailing call/vararg/nil may supply the remaining values.
+		if sc.values < sc.targets {
+			switch sc.lastValue.Kind {
+			case parser.NodeCallExpr, parser.NodeMethodCallExpr, parser.NodeVarargExpr, parser.NodeNilExpr:
 				return
 			}
-		}
-		if sc.values < sc.targets && sc.lastValue.Kind == parser.NodeNilExpr {
-			return
 		}
 		if sc.values == sc.targets {
 			return
@@ -906,7 +925,8 @@ func ruleSameScopeRedeclaration(ctx *Context) []rawDiag {
 		return bindings[i].ID < bindings[j].ID
 	})
 	for _, b := range bindings {
-		if b.Kind != "local" || b.IsParameter || b.IsLoopVariable {
+		isLocalDecl := b.Kind == "local" || (b.Kind == "function" && b.IsLocal)
+		if !isLocalDecl || b.IsParameter || b.IsLoopVariable || b.AnnotationParam {
 			continue
 		}
 		k := key{b.ScopeID, b.Name}
@@ -1248,7 +1268,7 @@ func bindingHasRead(ctx *Context, b BindingFact) bool {
 }
 
 func unusedBindingFix(ctx *Context, b BindingFact, action string) *rawFix {
-	if strings.HasPrefix(b.Name, "_") {
+	if b.ImplicitSelf || b.ParamDocumented || strings.HasPrefix(b.Name, "_") {
 		return nil
 	}
 	f := factsOrEmpty(ctx)
@@ -1256,6 +1276,18 @@ func unusedBindingFix(ctx *Context, b BindingFact, action string) *rawFix {
 	for _, other := range f.Bindings {
 		if other.ID != b.ID && other.Name == newName {
 			return nil
+		}
+	}
+	for _, r := range f.Refs {
+		if r.Name == newName {
+			return nil
+		}
+	}
+	if ctx != nil && ctx.Tree != nil {
+		for _, tok := range ctx.Tree.Tokens {
+			if tok.Kind == lexer.TokenIdentifier && tok.Text == newName {
+				return nil
+			}
 		}
 	}
 	edits := []flatEdit{{span: b.NameSpan, newText: newName}}
@@ -1274,7 +1306,7 @@ func ruleUnusedLocal(ctx *Context) []rawDiag {
 	f := factsOrEmpty(ctx)
 	re := regexpFor(ctx, ctx.Config.Lint.UnusedLocalIgnorePattern, "^_")
 	for _, b := range f.Bindings {
-		if b.IsParameter || b.Kind == "parameter" {
+		if b.IsParameter || b.Kind == "parameter" || b.AnnotationParam || b.Kind == "annotation-param" {
 			continue
 		}
 		if b.Kind != "local" && b.Kind != "loop-variable" && !(b.IsLocal && !b.IsParameter) {
@@ -1302,6 +1334,9 @@ func ruleUnusedParameter(ctx *Context) []rawDiag {
 		if b.Kind != "parameter" && !b.IsParameter {
 			continue
 		}
+		if b.AnnotationParam || b.Kind == "annotation-param" {
+			continue
+		}
 		if b.Vararg || b.Name == "..." || re.MatchString(b.Name) {
 			continue
 		}
@@ -1324,7 +1359,7 @@ func ruleShadowedLocal(ctx *Context) []rawDiag {
 	re := regexpFor(ctx, ctx.Config.Lint.ShadowedLocalIgnorePattern, "^_")
 	scopeBinding := map[int][]BindingFact{}
 	for _, b := range f.Bindings {
-		if b.Name == "" || b.Name == "..." || re.MatchString(b.Name) {
+		if b.Name == "" || b.Name == "..." || b.AnnotationParam || re.MatchString(b.Name) {
 			continue
 		}
 		if b.Kind == "local" || b.Kind == "parameter" || b.Kind == "loop-variable" || b.IsLocal || b.IsParameter {
@@ -1336,7 +1371,7 @@ func ruleShadowedLocal(ctx *Context) []rawDiag {
 		scopeParent[id] = sc.ParentID
 	}
 	for _, b := range f.Bindings {
-		if b.Name == "" || b.Name == "..." || re.MatchString(b.Name) {
+		if b.Name == "" || b.Name == "..." || b.AnnotationParam || re.MatchString(b.Name) {
 			continue
 		}
 		if !(b.Kind == "local" || b.Kind == "parameter" || b.Kind == "loop-variable" || b.IsLocal || b.IsParameter) {
@@ -1345,7 +1380,8 @@ func ruleShadowedLocal(ctx *Context) []rawDiag {
 		pid := b.ParentScopeID
 		for depth := 0; pid != 0 && depth < 256; depth++ {
 			for _, outer := range scopeBinding[pid] {
-				if outer.Name == b.Name && outer.ID != b.ID {
+				if outer.Name == b.Name && outer.ID != b.ID &&
+					outer.VisibleFrom >= 0 && outer.VisibleFrom <= b.NameSpan.Start {
 					out = append(out, rawDiag{
 						code: "shadowed-local", message: "'" + b.Name + "' shadows an outer declaration",
 						span: b.NameSpan, related: []rawRelated{{span: outer.NameSpan, message: "outer declaration is here"}},
@@ -1555,18 +1591,18 @@ func rulePrintShorthand(ctx *Context) []rawDiag {
 			return
 		}
 		args := strings.TrimSpace(rawText(ctx, source.Span{Start: ctx.Tree.Tokens[open].Span.End, End: ctx.Tree.Tokens[close].Span.Start}))
-		newText := "?"
-		if args != "" {
-			newText += args
-		}
-		out = append(out, rawDiag{
-			code: "print-shorthand", message: "use ? print shorthand instead of print()",
-			span: n.Span,
-			fix: &rawFix{
+		diag := rawDiag{code: "print-shorthand", message: "use ? print shorthand instead of print()", span: n.Span}
+		if !strings.ContainsAny(rawText(ctx, n.Span), "\r\n") {
+			newText := "?"
+			if args != "" {
+				newText += args
+			}
+			diag.fix = &rawFix{
 				action: "Use ? print shorthand", preferred: true,
 				edits: []flatEdit{{span: n.Span, newText: newText}},
-			},
-		})
+			}
+		}
+		out = append(out, diag)
 	})
 	return out
 }
@@ -1862,7 +1898,7 @@ func ruleShadowedBuiltin(ctx *Context) []rawDiag {
 	f := factsOrEmpty(ctx)
 	exempt := map[string]bool{"t": true, "ls": true, "self": true, "_": true}
 	for _, b := range f.Bindings {
-		if b.Name == "" || exempt[b.Name] || b.Builtin {
+		if b.Name == "" || exempt[b.Name] || b.Builtin || b.AnnotationParam || b.ImplicitSelf {
 			continue
 		}
 		e := ctx.Catalog.Lookup(b.Name)
@@ -1956,7 +1992,7 @@ func ruleConstantCondition(ctx *Context) []rawDiag {
 		case parser.NodeWhileStmt, parser.NodeShorthandWhileStmt:
 			cond := firstConditionNode(n)
 			if cond != nil {
-				if lit, ok := literalCondition(cond); ok && lit == "false" {
+				if lit, ok := literalCondition(cond); ok && (lit == "false" || lit == "nil") {
 					out = append(out, rawDiag{code: "constant-condition", message: "while condition is always false", span: cond.Span})
 				}
 			}
