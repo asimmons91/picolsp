@@ -173,6 +173,9 @@ t.test("URI canonicalization matches server encoding", function()
   local f = assert(io.open(root .. "/real/a.p8", "w"))
   f:write("x=1")
   f:close()
+  local greek = assert(io.open(root .. "/ς.p8", "w"))
+  greek:write("x=1")
+  greek:close()
   if (vim.uv or vim.loop).fs_symlink("real", root .. "/link") then
     local link_uri = uri_util.canonical("file://" .. root .. "/link/a.p8")
     t.ok(link_uri:find("/link/a.p8", 1, true) ~= nil, "symlink path preserved")
@@ -193,6 +196,11 @@ t.test("URI canonicalization matches server encoding", function()
       return old_has(name)
     end
     t.eq(uri_util.canonical("file:///tmp/nonexistent-dir/a.p8"), "file:///tmp/nonexistent-dir/a.p8")
+    t.eq(
+      uri_util.canonical("file://" .. root .. "/Σ.p8"),
+      uri_util.canonical("file://" .. root .. "/ς.p8"),
+      "Unicode simple-fold matches recorded directory casing"
+    )
     vim.fn.has = function(name)
       if name == "win32" then
         return 1
@@ -228,6 +236,35 @@ t.test("snapshot ownership removal keeps other clients", function()
   t.ok(statusline.snapshots["file:///tmp/shared.p8"] ~= nil, "other provider keeps shared snapshot")
   statusline.remove_owner(1)
   t.eq(statusline.snapshots["file:///tmp/shared.p8"], nil)
+  -- Stable restoration order: removing a non-current provider does not
+  -- downgrade the current snapshot; removing the current provider restores
+  -- the most recent remaining provider and fires a change event.
+  local uri3 = "file:///tmp/shared3.p8"
+  local snapA = cart_snapshot(uri3, "shared3.p8", { tokens_used = 10 })
+  local snapB = cart_snapshot(uri3, "shared3.p8", { tokens_used = 20 })
+  local snapC = cart_snapshot(uri3, "shared3.p8", { tokens_used = 30 })
+  local events = 0
+  local aug = vim.api.nvim_create_augroup("PicoLSPTestOwnerEvents", { clear = true })
+  vim.api.nvim_create_autocmd("User", {
+    group = aug,
+    pattern = "PicoLSPBudget",
+    callback = function()
+      events = events + 1
+    end,
+  })
+  statusline.store_snapshot(snapA, 1)
+  statusline.store_snapshot(snapB, 2)
+  statusline.store_snapshot(snapC, 3)
+  statusline.remove_owner(1)
+  t.eq(statusline.snapshots[uri3].tokens.used, 30, "non-current removal preserves latest provider")
+  events = 0
+  local changed = statusline.remove_owner(3)
+  t.eq(changed, true, "removing current provider reports change")
+  t.eq(events, 1, "restored provider snapshot fires event")
+  t.eq(statusline.snapshots[uri3].tokens.used, 20, "most recent remaining provider restored")
+  statusline.remove_owner(2)
+  t.eq(statusline.snapshots[uri3], nil)
+  vim.api.nvim_del_augroup_by_id(aug)
 end)
 
 t.test("statusline matches canonical and Neovim-style URIs with special names", function()

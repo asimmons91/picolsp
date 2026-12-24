@@ -42,6 +42,16 @@ end
 
 local clean_path
 
+local function equal_fold(a, b)
+  if a == b then
+    return true
+  end
+  if a:find("[\128-\255]") or b:find("[\128-\255]") then
+    return vim.fn.match(a, "\\c\\V\\^" .. vim.fn.escape(b, "\\") .. "\\$") ~= -1
+  end
+  return a:lower() == b:lower()
+end
+
 local function resolve_case_insensitive_path(decoded)
   local uv = vim.uv or vim.loop
   local is_windows = vim.fn.has("win32") == 1
@@ -94,7 +104,7 @@ local function resolve_case_insensitive_path(decoded)
       end
       if not match then
         for _, name in ipairs(entries) do
-          if vim.fn.tolower(name) == vim.fn.tolower(part) then
+          if equal_fold(name, part) then
             match = name
             break
           end

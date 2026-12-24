@@ -6,13 +6,17 @@ M.canonical_uri = uri_util.canonical
 
 M.snapshots = {}
 M.snapshot_owners = {} -- uri -> { [owner] = true }
-M.snapshot_provider_data = {} -- uri -> { [owner] = snapshot }
+M.snapshot_provider_data = {} -- uri -> { [owner] = { snapshot, seq } }
+M.snapshot_current_owner = {} -- uri -> owner that produced M.snapshots[uri]
+M.snapshot_sequence = 0
 M.last_active_key = nil
 
 function M.reset()
   M.snapshots = {}
   M.snapshot_owners = {}
   M.snapshot_provider_data = {}
+  M.snapshot_current_owner = {}
+  M.snapshot_sequence = 0
   M.last_active_key = nil
 end
 
@@ -54,15 +58,21 @@ function M.buffer_uri(bufnr)
 end
 
 --- Store a pushed snapshot; returns true when state changed.
-local function remaining_provider_snapshot(uri)
+local function latest_provider_snapshot(uri)
   local providers = M.snapshot_provider_data[uri]
   if not providers then
-    return nil
+    return nil, nil, nil
   end
-  for _, snap in pairs(providers) do
-    return snap
+  local best_owner, best
+  for owner, entry in pairs(providers) do
+    if best == nil or (entry.seq or 0) > (best.seq or 0) then
+      best_owner, best = owner, entry
+    end
   end
-  return nil
+  if best == nil then
+    return nil, nil, nil
+  end
+  return best.snapshot, best_owner, best
 end
 
 function M.store_snapshot(snapshot, owner)
@@ -76,6 +86,7 @@ function M.store_snapshot(snapshot, owner)
       M.snapshots[uri] = nil
       M.snapshot_owners[uri] = nil
       M.snapshot_provider_data[uri] = nil
+      M.snapshot_current_owner[uri] = nil
       if existed then
         M.fire_event(uri)
       end
@@ -89,9 +100,17 @@ function M.store_snapshot(snapshot, owner)
     if owners then
       owners[owner] = nil
     end
-    local replacement = remaining_provider_snapshot(uri)
+    local current = M.snapshot_current_owner[uri]
+    if current ~= owner then
+      return false
+    end
+    local replacement, replacement_owner = latest_provider_snapshot(uri)
     if replacement ~= nil then
       M.snapshots[uri] = vim.deepcopy(replacement)
+      M.snapshot_current_owner[uri] = replacement_owner
+      if owners and next(owners) == nil then
+        M.snapshot_owners[uri] = nil
+      end
       M.fire_event(uri)
       return true
     end
@@ -102,6 +121,7 @@ function M.store_snapshot(snapshot, owner)
     M.snapshots[uri] = nil
     M.snapshot_owners[uri] = nil
     M.snapshot_provider_data[uri] = nil
+    M.snapshot_current_owner[uri] = nil
     if existed then
       M.fire_event(uri)
     end
@@ -121,6 +141,7 @@ function M.store_snapshot(snapshot, owner)
   end
   M.snapshots[uri] = copy
   if owner ~= nil then
+    M.snapshot_sequence = M.snapshot_sequence + 1
     local owners = M.snapshot_owners[uri]
     if not owners then
       owners = {}
@@ -132,7 +153,10 @@ function M.store_snapshot(snapshot, owner)
       providers = {}
       M.snapshot_provider_data[uri] = providers
     end
-    providers[owner] = vim.deepcopy(copy)
+    providers[owner] = { snapshot = vim.deepcopy(copy), seq = M.snapshot_sequence }
+    M.snapshot_current_owner[uri] = owner
+  else
+    M.snapshot_current_owner[uri] = nil
   end
   M.fire_event(uri)
   return true
@@ -169,18 +193,28 @@ function M.remove_owner(owner)
     if providers then
       providers[owner] = nil
     end
+    local current = M.snapshot_current_owner[uri]
+    if current == owner then
+      local replacement, replacement_owner = latest_provider_snapshot(uri)
+      if replacement ~= nil then
+        M.snapshots[uri] = vim.deepcopy(replacement)
+        M.snapshot_current_owner[uri] = replacement_owner
+        M.fire_event(uri)
+        changed = true
+      else
+        if M.snapshots[uri] ~= nil then
+          M.snapshots[uri] = nil
+          M.fire_event(uri)
+          changed = true
+        end
+        M.snapshot_current_owner[uri] = nil
+      end
+    end
     if next(owners) == nil then
       M.snapshot_owners[uri] = nil
       M.snapshot_provider_data[uri] = nil
-      if M.snapshots[uri] ~= nil then
-        M.snapshots[uri] = nil
-        M.fire_event(uri)
-        changed = true
-      end
-    else
-      local replacement = remaining_provider_snapshot(uri)
-      if replacement ~= nil then
-        M.snapshots[uri] = vim.deepcopy(replacement)
+      if M.snapshot_current_owner[uri] == owner then
+        M.snapshot_current_owner[uri] = nil
       end
     end
   end
@@ -200,8 +234,6 @@ local function sorted_updated()
   return out
 end
 
---- Select snapshots relevant to a buffer (cart/standalone own, included .lua
--- returns parent snapshots sorted by unit.uri ascending).
 function M.relevant_snapshots(bufnr)
   local uri = M.buffer_uri(bufnr)
   if not uri then
