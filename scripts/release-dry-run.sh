@@ -13,11 +13,8 @@ goreleaser check
 
 echo "== Building snapshot release artifacts" >&2
 rm -rf dist
-# VS Code tags use namespaced names (vscode/vX.Y.Z) that can share commits
-# with server tags. git describe may pick one of those, which GoReleaser
-# rejects as a version, so pass the latest valid server tag explicitly for
-# snapshot builds (falling back to a synthetic tag before the first server
-# release).
+# Pass the latest valid server tag explicitly for snapshot builds (falling
+# back to a synthetic tag before the first server release).
 dry_run_tag="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)"
 if [ -z "$dry_run_tag" ]; then
   dry_run_tag="v0.0.0-dry-run"
@@ -94,4 +91,4 @@ echo "== Clean-environment local go install check" >&2
 )
 
 echo "Release dry run passed for snapshot version ${version}." >&2
-echo "Note: tag creation, GitHub Releases, cosign keyless signing, and plugin publishing were not performed." >&2
+echo "Note: tag creation, GitHub Releases, and cosign keyless signing were not performed." >&2

@@ -13,7 +13,14 @@ for `1.0.0`.
 - Extracted the Neovim plugin to the standalone
   [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
   repository. `editors/neovim/` is now a redirect README, and monorepo CI and
-  release workflows build/release only the server and VS Code extension.
+  release workflows build/release only the server.
+
+### VS Code
+
+- Extracted the VS Code extension to the standalone
+  [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
+  repository. `editors/vscode/` is now a redirect README, and monorepo CI,
+  release, and Dependabot configuration maintain only the server.
 
 ## [0.5.0] - 2026-12-24
 

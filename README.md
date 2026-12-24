@@ -5,8 +5,9 @@ pure-Go Language Server Protocol (LSP) server. PicoLSP understands PICO-8
 Lua's dialect, `.p8` carts, `#include`s, token/character budgets, and the
 embedded PICO-8 0.2.7 API catalog.
 
-> **Current release:** server **v0.5.0**, VS Code extension
-> **`vscode/v0.5.0`**, and standalone Neovim plugin
+> **Current release:** server **v0.5.0**, standalone VS Code extension
+> **[`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
+> v0.5.0**, and standalone Neovim plugin
 > **[`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
 > v0.5.0**.
 
@@ -112,12 +113,14 @@ manual-LSP details.
   [plugin README](https://github.com/asimmons91/picolsp.nvim#readme) for
   install, configuration, commands, statusline, and LazyVim/lazy.nvim setup.
   The old `editors/neovim/` path in this repository is a redirect only.
-- **VS Code 1.150+:** download the platform-specific VSIX
-  (`picolsp-0.5.0-<target>.vsix`) attached to the `vscode/v0.5.0`
-  release and install it with VS Code, or build/package locally from
-  [`editors/vscode/`](editors/vscode/README.md). The VSIX bundles the matching
-  static server binary; `picolsp.binaryPath` overrides it.
-  Marketplace/Open VSX publishing is not configured.
+- **VS Code 1.150+:** install the standalone
+  [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
+  extension from its `v0.5.0` release (download the platform-specific
+  `picolsp-0.5.0-<target>.vsix` and install it with VS Code, or build/package
+  locally from that repository). The VSIX bundles the matching static server
+  binary; `picolsp.binaryPath` overrides it. Marketplace/Open VSX publishing
+  is not configured. The old `editors/vscode/` path in this repository is a
+  redirect only.
 - **Manual server binary:** download
   `picolsp_0.5.0_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
   (Windows) from the server GitHub Releases, verify it against
@@ -255,8 +258,8 @@ and [docs/specs/linting.md](docs/specs/linting.md).
 - [Neovim plugin README](https://github.com/asimmons91/picolsp.nvim#readme) —
   standalone plugin install, commands, statusline, download security, health
   check
-- [`editors/vscode/README.md`](editors/vscode/README.md) — VS Code extension
-  settings, commands, status bar, packaging
+- [VS Code extension README](https://github.com/asimmons91/picolsp-vscode#readme) —
+  standalone extension settings, commands, status bar, packaging
 - [`examples/quickstart/`](examples/quickstart/) — runnable cart/include/meta
   example
 - [`SUPPORT.md`](SUPPORT.md) — support scope and issue reporting

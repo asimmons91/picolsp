@@ -82,32 +82,6 @@ jobs:
       - name: Cross-compile all release targets
         run: mise run cross
 
-  plugins:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
-      - name: Install xvfb for VS Code extension-host smoke test
-        run: |
-          if ! command -v xvfb-run >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y xvfb
-          fi
-      - name: VS Code extension unit tests and build
-        run: |
-          cd editors/vscode
-          npm ci
-          npm test
-      - name: VS Code extension-host smoke test
-        run: |
-          cd editors/vscode
-          xvfb-run -a npm run test:integration
-      - name: VSIX packaging smoke (linux-x64)
-        run: |
-          cd editors/vscode
-          npm run package:targets -- --targets linux-x64 --out-dir artifacts
-          npm run package:verify -- --targets linux-x64 --out-dir artifacts
-
   benchmark:
     # Benchmarks are intentionally manual-only to avoid consuming CI minutes
     # on every main push; use "Run workflow" (workflow_dispatch) when needed.
