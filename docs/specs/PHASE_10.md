@@ -266,12 +266,12 @@ Default severity is `warning` unless noted.
 | `same-scope-redeclaration` | A second `local` declaration with the same name in the same block. Note: does not flag shadowing in nested blocks. |
 | `and-or-fallback` | `cond and value or fallback` where the resolved type of `value` may be `false` or `nil`; suppress for `any`/`unknown`/`error`. No automatic fix. |
 | `empty-if` | Empty standard `if`/`elseif`/`else` branch. PICO-8 shorthand bodies (`if (cond);`) are exempt. `commentsCount` follows §3.3. |
-| `empty-loop` | Empty standard `while`/`repeat`/numeric/generic `for`/`do` loop body; shorthand `while (cond);` exempt. Same `commentsCount` option. |
+| `empty-loop` | Empty standard `while`, `repeat`, numeric `for`, or generic `for` loop body; shorthand `while (cond);` exempt. Same `commentsCount` option. |
 | `conflicting-callbacks` | Both `_update` and `_update60` are defined as globals in the assembled cart; `_update60` takes precedence and `_update` never runs. Secondary span points at the other callback when available. |
 | `non-global-callback` | `_init`, `_update`, `_update60`, or `_draw` is bound as a local, table field/method, or otherwise not a top-level global function/variable, so the engine cannot call it. |
 | `must-use-call` | Expression-statement call to an unshadowed catalog function marked `mustUse: true` in manifest metadata; return value discarded. Skip catalog entries with side effects (e.g. RNG/state mutation) unless explicitly marked safe. |
-| `unused-local` | Local/loop variable with no read reference (write-only or never used); skip names matching `ignorePattern`; closures count as reads. Hint; quick fix prefixes declaration with `_` when conflict-free. |
-| `unused-parameter` | Function/method parameter never read; skip `...`, `ignorePattern`, and `self` when `allowUnusedSelf` is true. Hint; same prefix fix when safe. |
+| `unused-local` | Local/loop variable with no read reference (write-only or never used); skip names matching `ignorePattern`; closures count as reads. Hint; quick fix renames the binding and all its in-scope references to `_name` when conflict-free. |
+| `unused-parameter` | Function/method parameter never read; skip `...`, `ignorePattern`, and `self` when `allowUnusedSelf` is true. Hint; same binding+references rename fix when safe. |
 | `shadowed-local` | Inner local/parameter hides an outer local/parameter; skip names matching `ignorePattern` and `...`. Hint. |
 
 PICO-8 shorthand constructs are parsed and respected everywhere: a

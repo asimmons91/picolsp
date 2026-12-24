@@ -1,7 +1,7 @@
 # Phase 9 — Opinionated Formatter (StyLua Parity for PICO-8 Lua)
 
-**Status:** Provisional (decisions resolved; normative spec complete,
-implementation not started)
+**Status:** Stable (Phase 9 implemented; Phase 10 proposes token-saving
+follow-ups in §7.3/§12 once implemented)
 **Phase:** 9
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),

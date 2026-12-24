@@ -1384,10 +1384,11 @@ sustainable as a hobby project across Pico-8 and editor changes.
 - **Deferred features after core completion:** demand-driven ranked candidate
   backlog, no fixed commitments; revisit by user demand. Suggested order:
   (1) compressed-code size feedback (Pico-8 `INFO` compressed size for
-  `.p8.png`/`.rom` export); (2) opt-in stricter type-checking/lint preset and
-  optional lint categories (e.g. `deprecated` enabled, unused variables/style
-  checks opt-in); (3) token optimization analytics (per-function hotspots,
-  token-saving hints); (4) read-only `.p8.png`/`.p8.rom` import/view (decode
+  `.p8.png`/`.rom` export); (2) stricter type-checking/lint preset and
+  optional lint categories (later specified by Phase 10: default
+  `recommended`; `strict`/style checks opt-in); (3) token optimization
+  analytics (per-function hotspots, token-saving hints); (4) read-only
+  `.p8.png`/`.p8.rom` import/view (decode
   code for viewing/diagnostics, no writing); (5) historical Pico-8 version
   profiles only if the latest-stable-only policy is deliberately revisited;
   (6) richer plugin features (run/export integration, asset viewing, etc.) as
