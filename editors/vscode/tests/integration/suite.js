@@ -302,7 +302,7 @@ async function run() {
       fixSaveEditor.document.positionAt(0),
       fixSaveEditor.document.positionAt(fixSaveEditor.document.getText().length),
     );
-    edit.replace(fullRange, "print(2)\n");
+    edit.replace(fullRange, "local  x=1\nprint(2)\n");
   });
   await waitFor("autofix print-shorthand diagnostic", async () => {
     return vscode.languages.getDiagnostics(fixSaveDoc.uri).find((d) => d.code === "print-shorthand");
@@ -314,10 +314,16 @@ async function run() {
     "explicit",
     "source.fixAll.picolsp default missing for pico8-lua",
   );
+  await vscode.workspace
+    .getConfiguration("editor")
+    .update("formatOnSave", true, vscode.ConfigurationTarget.Workspace);
+  await waitFor("format on save enabled for autofix fixture", async () => {
+    return vscode.workspace.getConfiguration("editor", fixSaveDoc.uri).get("formatOnSave") === true;
+  });
   await sleep(300);
   await vscode.commands.executeCommand("workbench.action.files.save");
-  await waitFor("code action on save output", async () => {
-    return fs.readFileSync(fixSavePath, "utf8") === "?2\n";
+  await waitFor("combined lint fix and format on save output", async () => {
+    return fs.readFileSync(fixSavePath, "utf8") === "local x = 1\n?2\n";
   });
 
   // Users can still disable the contributed language-scoped default with a
@@ -360,6 +366,9 @@ async function run() {
   await vscode.workspace
     .getConfiguration("editor", fixSaveDoc)
     .update("codeActionsOnSave", undefined, vscode.ConfigurationTarget.Workspace, true);
+  await vscode.workspace
+    .getConfiguration("editor")
+    .update("formatOnSave", undefined, vscode.ConfigurationTarget.Workspace);
 
   // Restart command recreates the client and snapshots still arrive.
   await vscode.commands.executeCommand("picolsp.restartServer");
