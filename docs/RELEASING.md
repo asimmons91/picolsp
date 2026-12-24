@@ -109,10 +109,12 @@ is required for the current release process.
    updated; protocol/schema compatibility reviewed; PICO-8 update checklist
    completed if the targeted PICO-8 version changed; plugin pinned server
    versions/`MIN_SERVER_VERSION` updated if needed.
-2. **Version bump:** update `CHANGELOG.md`, plugin `package.json` and
+2. **Version bump:** update `CHANGELOG.md`, VS Code `package.json` and
    `CHANGELOG.md`/pinned constants, and `MIN_SERVER_VERSION` as applicable
    (server source default stays `dev`; release version comes from the tag and
-   build `-ldflags`). Commit and merge the bump on `main`.
+   build `-ldflags`). Commit and merge the bump on `main`. Neovim plugin
+   version/changelog/pinned constants are bumped in the standalone
+   `asimmons91/picolsp.nvim` repository.
 3. **Tag and push:** create the tag on the verified commit:
    `git tag v<X.Y.Z>` or `vscode/v<X.Y.Z>` in this repository, then push the
    tag. Release `v*` before plugin tags that bundle/download that server
