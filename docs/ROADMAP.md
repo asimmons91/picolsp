@@ -34,6 +34,7 @@ may be pulled forward or deferred.
 | 6 | Editor experience features | Semantic tokens, folding, inlay hints, formatting, code actions |
 | 7 | Editor plugins and custom protocol | Optional budget hook, Neovim plugin, VS Code extension |
 | 8 | Release hardening, distribution, and maintenance | Release pipeline, install channels, quality gates, Pico-8 update loop |
+| 9 | Opinionated formatter (StyLua parity for PICO-8 Lua) | Width-aware pretty-printer, style options, ignore directives, verification |
 
 ---
 
@@ -1431,6 +1432,73 @@ sustainable as a hobby project across Pico-8 and editor changes.
 
 ---
 
+## Phase 9 — Opinionated formatter (StyLua parity for PICO-8 Lua)
+
+**Status:** Proposed (spec complete and ready for implementation; see
+[PHASE_9.md](specs/PHASE_9.md)).
+
+**Goal:** Upgrade the Phase 6 whitespace/indentation-only formatter to an
+opinionated, deterministic, width-aware pretty-printer with feature parity
+with StyLua for the PICO-8 Lua dialect, while retaining PICO-8/cart safety
+invariants.
+
+### Deliverables / scope
+- **Layout engine:** lossless CST/trivia to Doc IR printer with width-driven
+  wrapping, deterministic comment/LuaCATS attachment, and idempotent output.
+- **Style parity:** StyLua-equivalent rules/options adapted to PICO-8 syntax
+  (width/column wrapping, quote style, call parentheses, function-name
+  spacing, block newline gaps, simple-statement collapsing, optional require
+  sorting), with PICO-8 shorthand/operator/comment handling and
+  `#include`/`-->8`/cart-region boundaries.
+- **Editor workflow:** whole-statement range formatting, `-- picolsp: ignore`
+  directives, camelCase `formatter` config/schema, LSP `FormattingOptions`,
+  verification/safety, and token+character budget refusal.
+- **CLI parity:** `picolsp format` with `--check`/diff formats, stdin,
+  globs, `.picolspignore`, EditorConfig, ranges, verify, and StyLua-style
+  options/exit codes.
+- **Tests/docs:** PICO-8-specific golden fixtures, idempotence/equivalence
+  tests, fuzzing/benchmarks, rewritten `formatting.md`, config/CLI docs, and
+  StyLua-inspired acknowledgment/parity table.
+
+### Exit criteria
+- Every StyLua formatter/option parity item in PHASE_9 §3 is implemented or
+  explicitly declined; PICO-8 shorthand/cart/include/line-ending/budget
+  invariants hold; formatting is idempotent and verified.
+- Config/schema/LSP integration tests and real-editor smoke checks pass; no
+  regressions in diagnostics/type analysis/budget behavior.
+- Attribution/reference policy is recorded and no StyLua code or fixtures
+  are vendored without explicit license review.
+
+### Decisions recorded
+- **Direction:** target StyLua-style opinionated formatting for PICO-8 Lua
+  only ([PHASE_9.md](specs/PHASE_9.md)); this supersedes the Phase 6
+  whitespace/indentation-only formatting decisions where they conflict, once
+  implemented. Phase 6 code-region-only/cart-byte/budget safety remains.
+- **Reference policy:** StyLua is a design/behavior reference only, not a
+  dependency; independent Go implementation, no copied source/tests/fixtures
+  without MPL-2.0 compliance review; add a StyLua-inspired acknowledgment and
+  parity table in docs; no compatibility overclaiming.
+- **Defaults and config:** hybrid defaults (`columnWidth = 80`, 2-space LSP
+  indentation, line endings `preserve`, `autoPreferDouble`, call parentheses
+  `always`, function-name spacing `never`, block gaps/collapse `never`,
+  `sortRequires = false`); camelCase keys under `formatter`; LSP
+  `FormattingOptions` override indent; no indent config keys.
+- **Policy decisions:** malformed input formats valid siblings only; always
+  reparse + canonical AST equality + idempotence verification; PICO-8
+  shorthands unbreakable and never converted; compact StyLua-like blank-line
+  policy; `-- picolsp: ignore` only; whole-statement range semantics; refuse
+  on either newly exceeded token/char limit; preserve numeric literal
+  spelling and final-newline state as deliberate deviations.
+
+### Remaining open items
+None; all draft questions are resolved in [PHASE_9.md](specs/PHASE_9.md).
+Implementation has not started. Deferred token-count edge-case follow-ups
+(unary sign-folding guard and call-parenthesis token increases) are noted in
+[PHASE_9.md](specs/PHASE_9.md) §12 and [BACKLOG.md](BACKLOG.md); current
+defaults/rules are unchanged.
+
+---
+
 ## Specs to write as the roadmap progresses
 
 Detailed specs are out of scope for this roadmap and will be written alongside
@@ -1446,6 +1514,7 @@ the phases that depend on them:
 | LuaCATS subset, type system, diagnostic categories, meta files | Phase 4 |
 | Workspace indexing, references, rename semantics | Phase 5 |
 | Formatting style, semantic tokens, inlay hints, code actions | Phase 6 |
+| Opinionated formatting style, options, and verification | Phase 9 |
 | Custom budget protocol, plugin setup/update UX | Phase 7 |
 | Release/versioning/maintenance policy | Phase 8 |
 
