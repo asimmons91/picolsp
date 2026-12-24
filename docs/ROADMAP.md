@@ -1456,6 +1456,11 @@ invariants.
 - **CLI parity:** `picolsp format` with `--check`/diff formats, stdin,
   globs, `.picolspignore`, EditorConfig, ranges, verify, and StyLua-style
   options/exit codes.
+- **Editor plugin formatting:** Neovim default-on `format_on_save`
+  (abortable write on formatting failure) and VS Code built-in
+  `editor.formatOnSave`/document/range formatting, `formatter.*` settings
+  pass-through (VS Code settings schema, Neovim `settings.formatter` docs),
+  built-in format commands only, and plugin tests.
 - **Tests/docs:** PICO-8-specific golden fixtures, idempotence/equivalence
   tests, fuzzing/benchmarks, rewritten `formatting.md`, config/CLI docs, and
   StyLua-inspired acknowledgment/parity table.
@@ -1465,7 +1470,9 @@ invariants.
   explicitly declined; PICO-8 shorthand/cart/include/line-ending/budget
   invariants hold; formatting is idempotent and verified.
 - Config/schema/LSP integration tests and real-editor smoke checks pass; no
-  regressions in diagnostics/type analysis/budget behavior.
+  regressions in diagnostics/type analysis/budget behavior. Neovim
+  format-on-save and VS Code built-in formatting/format-on-save plus
+  formatter settings pass-through are covered by plugin tests/docs.
 - Attribution/reference policy is recorded and no StyLua code or fixtures
   are vendored without explicit license review.
 
@@ -1489,6 +1496,12 @@ invariants.
   policy; `-- picolsp: ignore` only; whole-statement range semantics; refuse
   on either newly exceeded token/char limit; preserve numeric literal
   spelling and final-newline state as deliberate deviations.
+- **Editor plugin decisions:** format-on-save defaults on in Neovim via
+  `format_on_save = true` (abort write + error notification on failure;
+  disable with false); VS Code uses built-in `editor.formatOnSave` and
+  Format Document/Selection through the standard LSP provider with no custom
+  save listener; no new plugin format commands/keymaps; VS Code exposes all
+  `formatter.*` settings, Neovim documents `settings.formatter`.
 
 ### Remaining open items
 None; all draft questions are resolved in [PHASE_9.md](specs/PHASE_9.md).

@@ -30,6 +30,14 @@ describe("settings mapping", () => {
       "diagnostics.severities": { "token-limit": "warning", bogus: "skipped" },
       "inlayHints.types": false,
       "inlayHints.parameterNames": false,
+      "formatter.columnWidth": 100,
+      "formatter.lineEndings": "unix",
+      "formatter.quoteStyle": "forceSingle",
+      "formatter.callParentheses": "input",
+      "formatter.spaceAfterFunctionNames": "definitions",
+      "formatter.blockNewlineGaps": "preserve",
+      "formatter.collapseSimpleStatement": "functionOnly",
+      "formatter.sortRequires": true,
       "experimental.budgetNotifications": false,
       "trace.server": "verbose",
     };
@@ -46,6 +54,16 @@ describe("settings mapping", () => {
       budget: { warningThreshold: 80, warnings: false, codeLens: false },
       diagnostics: { severities: { "token-limit": "warning" } },
       inlayHints: { types: false, parameterNames: false },
+      formatter: {
+        columnWidth: 100,
+        lineEndings: "unix",
+        quoteStyle: "forceSingle",
+        callParentheses: "input",
+        spaceAfterFunctionNames: "definitions",
+        blockNewlineGaps: "preserve",
+        collapseSimpleStatement: "functionOnly",
+        sortRequires: true,
+      },
       experimental: { budgetNotifications: false },
     });
     const mapped = mapServerSettings(config);
@@ -70,6 +88,10 @@ describe("settings mapping", () => {
         defaultValue: {},
         globalValue: { deprecated: "warning", bogus: "nope" },
       },
+      "formatter.columnWidth": { defaultValue: 80, workspaceValue: 120 },
+      "formatter.quoteStyle": { defaultValue: "autoPreferDouble", workspaceValue: "forceDouble" },
+      "formatter.sortRequires": { defaultValue: false, workspaceValue: true },
+      "formatter.lineEndings": { defaultValue: "preserve" },
       "experimental.budgetNotifications": { defaultValue: true, workspaceValue: false },
       "binaryPath": { defaultValue: "", workspaceValue: "/opt/picolsp" },
       "files.attachToLua": { defaultValue: true, workspaceValue: false },
@@ -86,6 +108,7 @@ describe("settings mapping", () => {
       files: { standaloneLuaGlobs: ["sub/*.lua"] },
       budget: { warningThreshold: 80, warnings: true },
       diagnostics: { severities: { deprecated: "warning" } },
+      formatter: { columnWidth: 120, quoteStyle: "forceDouble", sortRequires: true },
       experimental: { budgetNotifications: false },
     });
     expect(overrides).not.toHaveProperty("binaryPath");
@@ -98,6 +121,16 @@ describe("settings mapping", () => {
   it("falls back to defaults for missing or invalid values", () => {
     const defaults = defaultConfig();
     expect(defaults.server.budget.warningThreshold).toBe(90);
+    expect(defaults.server.formatter).toEqual({
+      columnWidth: 80,
+      lineEndings: "preserve",
+      quoteStyle: "autoPreferDouble",
+      callParentheses: "always",
+      spaceAfterFunctionNames: "never",
+      blockNewlineGaps: "never",
+      collapseSimpleStatement: "never",
+      sortRequires: false,
+    });
     expect(defaults.server.experimental.budgetNotifications).toBe(true);
     const bad = normalizeConfig({
       binaryPath: 42,
@@ -107,6 +140,16 @@ describe("settings mapping", () => {
       budget: { warningThreshold: 0, warnings: "no", codeLens: 1 },
       diagnostics: { severities: [] },
       inlayHints: { types: null, parameterNames: "no" },
+      formatter: {
+        columnWidth: 1001,
+        lineEndings: "crlf",
+        quoteStyle: "double",
+        callParentheses: "sometimes",
+        spaceAfterFunctionNames: "yes",
+        blockNewlineGaps: "keep",
+        collapseSimpleStatement: "all",
+        sortRequires: "yes",
+      },
       experimental: { budgetNotifications: "false" },
       trace: { server: "loud" },
     });
@@ -123,6 +166,7 @@ describe("settings mapping", () => {
     });
     expect(bad.server.diagnostics.severities).toEqual({});
     expect(bad.server.inlayHints).toEqual({ types: true, parameterNames: true });
+    expect(bad.server.formatter).toEqual(defaultConfig().server.formatter);
     expect(bad.server.experimental.budgetNotifications).toBe(true);
     expect(normalizeConfig({ budget: { warningThreshold: 101 } }).server.budget.warningThreshold).toBe(90);
     expect(normalizeConfig({ budget: { warningThreshold: 1 } }).server.budget.warningThreshold).toBe(1);

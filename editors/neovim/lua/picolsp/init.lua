@@ -21,6 +21,7 @@ local state = {
   version_warned = false,
   binary_error_notified = false,
   binary = nil,
+  format_group = nil,
 }
 
 M._state = state
@@ -309,7 +310,87 @@ function M.pull_for_buffer(bufnr)
   return ok and sent == true
 end
 
+local FORMAT_TIMEOUT_MS = 1000
+
+local function write_buffer(bufnr, file)
+  local bang = vim.fn.expand("<bang>") == "!" and "!" or ""
+  local cmd = "silent noautocmd write" .. bang
+  local target = file or ""
+  local current = vim.api.nvim_buf_get_name(bufnr)
+  local same = target ~= "" and current ~= "" and
+    vim.fn.fnamemodify(target, ":p") == vim.fn.fnamemodify(current, ":p")
+  if target ~= "" and not same then
+    cmd = cmd .. " " .. vim.fn.fnameescape(target)
+  end
+  vim.api.nvim_buf_call(bufnr, function()
+    vim.cmd(cmd)
+  end)
+end
+
+--- Request document formatting for a buffer; returns ok, err.
+-- Exported for tests. Does not write the buffer.
+function M._format_for_save(bufnr)
+  local client = find_client_for_buffer(bufnr)
+  if not client then
+    return true, nil
+  end
+  local params
+  vim.api.nvim_buf_call(bufnr, function()
+    params = vim.lsp.util.make_formatting_params()
+  end)
+  local res, req_err = client:request_sync("textDocument/formatting", params, FORMAT_TIMEOUT_MS, bufnr)
+  if not res then
+    return false, tostring(req_err or "format request failed")
+  end
+  if res.err then
+    local msg = type(res.err) == "table" and (res.err.message or vim.inspect(res.err)) or tostring(res.err)
+    return false, tostring(msg)
+  end
+  if type(res.result) == "table" then
+    vim.lsp.util.apply_text_edits(res.result, bufnr, client.offset_encoding)
+  end
+  return true, nil
+end
+
+local function on_format_on_save(args)
+  local bufnr = args.buf
+  if not state.opts.format_on_save then
+    write_buffer(bufnr, args.file)
+    return
+  end
+  local client = find_client_for_buffer(bufnr)
+  if not client then
+    write_buffer(bufnr, args.file)
+    return
+  end
+  local ok, err = M._format_for_save(bufnr)
+  if not ok then
+    local message = "format on save failed: " .. tostring(err or "unknown error")
+    -- Notify outside the BufWriteCmd callback so Neovim does not turn the
+    -- error notification into an autocmd exception/stack trace.
+    vim.schedule(function()
+      notify_error(message)
+    end)
+    return
+  end
+  write_buffer(bufnr, args.file)
+end
+
+local function install_format_autocmd(bufnr)
+  if not state.opts.format_on_save or not state.format_group then
+    return
+  end
+  vim.api.nvim_clear_autocmds({ group = state.format_group, buffer = bufnr })
+  vim.api.nvim_create_autocmd("BufWriteCmd", {
+    group = state.format_group,
+    buffer = bufnr,
+    desc = "PicoLSP format on save",
+    callback = on_format_on_save,
+  })
+end
+
 local function on_attach(client, bufnr)
+  install_format_autocmd(bufnr)
   vim.schedule(function()
     M.pull_for_buffer(bufnr)
     statusline.on_active_change(bufnr, state.opts)
@@ -360,6 +441,7 @@ function M.setup(opts)
 
   filetype.register()
   pcall(vim.treesitter.language.register, "lua", { "pico8", "pico8-lua" })
+  state.format_group = vim.api.nvim_create_augroup("PicoLSPFormat", { clear = true })
   register_autocmds()
 
   -- Existing buffers opened before setup get the configured filetype. Under

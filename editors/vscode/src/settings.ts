@@ -4,8 +4,40 @@ export const PINNED_SERVER_VERSION = "0.4.0";
 export const SUPPORTED_BUDGET_PROTOCOL_VERSIONS = [1];
 export const TARGET_PICO8_VERSION = "0.2.7";
 export const DEFAULT_WARNING_THRESHOLD = 90;
+export const DEFAULT_FORMATTER_COLUMN_WIDTH = 80;
 
 export type ServerSeverity = "error" | "warning" | "information" | "hint" | "off";
+export type FormatterLineEndings = "preserve" | "unix" | "windows";
+export type FormatterQuoteStyle =
+  | "autoPreferDouble"
+  | "autoPreferSingle"
+  | "forceDouble"
+  | "forceSingle";
+export type FormatterCallParentheses =
+  | "always"
+  | "noSingleString"
+  | "noSingleTable"
+  | "none"
+  | "input";
+export type FormatterSpaceAfterFunctionNames = "never" | "definitions" | "calls" | "always";
+export type FormatterBlockNewlineGaps = "never" | "preserve";
+export type FormatterCollapseSimpleStatement =
+  | "never"
+  | "input"
+  | "functionOnly"
+  | "conditionalOnly"
+  | "always";
+
+export interface FormatterSettings {
+  columnWidth: number;
+  lineEndings: FormatterLineEndings;
+  quoteStyle: FormatterQuoteStyle;
+  callParentheses: FormatterCallParentheses;
+  spaceAfterFunctionNames: FormatterSpaceAfterFunctionNames;
+  blockNewlineGaps: FormatterBlockNewlineGaps;
+  collapseSimpleStatement: FormatterCollapseSimpleStatement;
+  sortRequires: boolean;
+}
 
 export interface PicoLspServerSettings {
   files: { standaloneLuaGlobs: string[] };
@@ -14,6 +46,7 @@ export interface PicoLspServerSettings {
   budget: { warningThreshold: number; warnings: boolean; codeLens: boolean };
   diagnostics: { severities: Record<string, ServerSeverity> };
   inlayHints: { types: boolean; parameterNames: boolean };
+  formatter: FormatterSettings;
   experimental: { budgetNotifications: boolean };
 }
 
@@ -34,6 +67,16 @@ export interface RawPicoLspConfig {
   budget?: { warningThreshold?: unknown; warnings?: unknown; codeLens?: unknown };
   diagnostics?: { severities?: unknown };
   inlayHints?: { types?: unknown; parameterNames?: unknown };
+  formatter?: {
+    columnWidth?: unknown;
+    lineEndings?: unknown;
+    quoteStyle?: unknown;
+    callParentheses?: unknown;
+    spaceAfterFunctionNames?: unknown;
+    blockNewlineGaps?: unknown;
+    collapseSimpleStatement?: unknown;
+    sortRequires?: unknown;
+  };
   experimental?: { budgetNotifications?: unknown };
   trace?: { server?: unknown };
 }
@@ -60,6 +103,61 @@ function thresholdValue(value: unknown): number {
     return value;
   }
   return DEFAULT_WARNING_THRESHOLD;
+}
+
+function columnWidthValue(value: unknown): number {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1000) {
+    return value;
+  }
+  return DEFAULT_FORMATTER_COLUMN_WIDTH;
+}
+
+function enumValue<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+const formatterLineEndings: readonly FormatterLineEndings[] = ["preserve", "unix", "windows"];
+const formatterQuoteStyles: readonly FormatterQuoteStyle[] = [
+  "autoPreferDouble",
+  "autoPreferSingle",
+  "forceDouble",
+  "forceSingle",
+];
+const formatterCallParentheses: readonly FormatterCallParentheses[] = [
+  "always",
+  "noSingleString",
+  "noSingleTable",
+  "none",
+  "input",
+];
+const formatterSpaceAfterFunctionNames: readonly FormatterSpaceAfterFunctionNames[] = [
+  "never",
+  "definitions",
+  "calls",
+  "always",
+];
+const formatterBlockNewlineGaps: readonly FormatterBlockNewlineGaps[] = ["never", "preserve"];
+const formatterCollapseSimpleStatement: readonly FormatterCollapseSimpleStatement[] = [
+  "never",
+  "input",
+  "functionOnly",
+  "conditionalOnly",
+  "always",
+];
+
+export function defaultFormatterSettings(): FormatterSettings {
+  return {
+    columnWidth: DEFAULT_FORMATTER_COLUMN_WIDTH,
+    lineEndings: "preserve",
+    quoteStyle: "autoPreferDouble",
+    callParentheses: "always",
+    spaceAfterFunctionNames: "never",
+    blockNewlineGaps: "never",
+    collapseSimpleStatement: "never",
+    sortRequires: false,
+  };
 }
 
 const validSeverities = new Set<string>(["error", "warning", "information", "hint", "off"]);
@@ -93,6 +191,7 @@ export function defaultConfig(): NormalizedExtensionConfig {
       budget: { warningThreshold: DEFAULT_WARNING_THRESHOLD, warnings: true, codeLens: true },
       diagnostics: { severities: {} },
       inlayHints: { types: true, parameterNames: true },
+      formatter: defaultFormatterSettings(),
       experimental: { budgetNotifications: true },
     },
   };
@@ -120,6 +219,16 @@ export function readSettingsFromGetter(
       types: get("inlayHints.types", true),
       parameterNames: get("inlayHints.parameterNames", true),
     },
+    formatter: {
+      columnWidth: get("formatter.columnWidth", DEFAULT_FORMATTER_COLUMN_WIDTH),
+      lineEndings: get("formatter.lineEndings", "preserve"),
+      quoteStyle: get("formatter.quoteStyle", "autoPreferDouble"),
+      callParentheses: get("formatter.callParentheses", "always"),
+      spaceAfterFunctionNames: get("formatter.spaceAfterFunctionNames", "never"),
+      blockNewlineGaps: get("formatter.blockNewlineGaps", "never"),
+      collapseSimpleStatement: get("formatter.collapseSimpleStatement", "never"),
+      sortRequires: get("formatter.sortRequires", false),
+    },
     experimental: { budgetNotifications: get("experimental.budgetNotifications", true) },
     trace: { server: get("trace.server", "off") },
   });
@@ -133,6 +242,7 @@ export function normalizeConfig(raw: RawPicoLspConfig | undefined): NormalizedEx
   const budget = raw.budget ?? {};
   const diagnostics = raw.diagnostics ?? {};
   const inlay = raw.inlayHints ?? {};
+  const formatter = raw.formatter ?? {};
   const experimental = raw.experimental ?? {};
   const trace = raw.trace ?? {};
   return {
@@ -152,6 +262,24 @@ export function normalizeConfig(raw: RawPicoLspConfig | undefined): NormalizedEx
       inlayHints: {
         types: boolValue(inlay.types, true),
         parameterNames: boolValue(inlay.parameterNames, true),
+      },
+      formatter: {
+        columnWidth: columnWidthValue(formatter.columnWidth),
+        lineEndings: enumValue(formatter.lineEndings, formatterLineEndings, "preserve"),
+        quoteStyle: enumValue(formatter.quoteStyle, formatterQuoteStyles, "autoPreferDouble"),
+        callParentheses: enumValue(formatter.callParentheses, formatterCallParentheses, "always"),
+        spaceAfterFunctionNames: enumValue(
+          formatter.spaceAfterFunctionNames,
+          formatterSpaceAfterFunctionNames,
+          "never",
+        ),
+        blockNewlineGaps: enumValue(formatter.blockNewlineGaps, formatterBlockNewlineGaps, "never"),
+        collapseSimpleStatement: enumValue(
+          formatter.collapseSimpleStatement,
+          formatterCollapseSimpleStatement,
+          "never",
+        ),
+        sortRequires: boolValue(formatter.sortRequires, false),
       },
       experimental: {
         budgetNotifications: boolValue(experimental.budgetNotifications, true),
@@ -173,6 +301,7 @@ export function mapServerSettings(raw: RawPicoLspConfig | NormalizedExtensionCon
       budget: { ...normalized.server.budget },
       diagnostics: { severities: { ...normalized.server.diagnostics.severities } },
       inlayHints: { ...normalized.server.inlayHints },
+      formatter: { ...normalized.server.formatter },
       experimental: { ...normalized.server.experimental },
     };
   }
@@ -187,6 +316,7 @@ export interface ServerSettingsOverrides {
   budget?: { warningThreshold?: number; warnings?: boolean; codeLens?: boolean };
   diagnostics?: { severities?: Record<string, ServerSeverity> };
   inlayHints?: { types?: boolean; parameterNames?: boolean };
+  formatter?: Partial<FormatterSettings>;
   experimental?: { budgetNotifications?: boolean };
 }
 
@@ -265,6 +395,50 @@ export function readServerSettingsOverrides(
   }
   if (Object.keys(inlayHints).length > 0) {
     out.inlayHints = inlayHints;
+  }
+  const formatter: NonNullable<ServerSettingsOverrides["formatter"]> = {};
+  const columnWidth = explicit("formatter.columnWidth");
+  if (columnWidth !== undefined) {
+    formatter.columnWidth = columnWidthValue(columnWidth);
+  }
+  const lineEndings = explicit("formatter.lineEndings");
+  if (lineEndings !== undefined) {
+    formatter.lineEndings = enumValue(lineEndings, formatterLineEndings, "preserve");
+  }
+  const quoteStyle = explicit("formatter.quoteStyle");
+  if (quoteStyle !== undefined) {
+    formatter.quoteStyle = enumValue(quoteStyle, formatterQuoteStyles, "autoPreferDouble");
+  }
+  const callParentheses = explicit("formatter.callParentheses");
+  if (callParentheses !== undefined) {
+    formatter.callParentheses = enumValue(callParentheses, formatterCallParentheses, "always");
+  }
+  const spaceAfterFunctionNames = explicit("formatter.spaceAfterFunctionNames");
+  if (spaceAfterFunctionNames !== undefined) {
+    formatter.spaceAfterFunctionNames = enumValue(
+      spaceAfterFunctionNames,
+      formatterSpaceAfterFunctionNames,
+      "never",
+    );
+  }
+  const blockNewlineGaps = explicit("formatter.blockNewlineGaps");
+  if (blockNewlineGaps !== undefined) {
+    formatter.blockNewlineGaps = enumValue(blockNewlineGaps, formatterBlockNewlineGaps, "never");
+  }
+  const collapseSimpleStatement = explicit("formatter.collapseSimpleStatement");
+  if (collapseSimpleStatement !== undefined) {
+    formatter.collapseSimpleStatement = enumValue(
+      collapseSimpleStatement,
+      formatterCollapseSimpleStatement,
+      "never",
+    );
+  }
+  const sortRequires = explicit("formatter.sortRequires");
+  if (sortRequires !== undefined) {
+    formatter.sortRequires = boolValue(sortRequires, false);
+  }
+  if (Object.keys(formatter).length > 0) {
+    out.formatter = formatter;
   }
   const budgetNotifications = explicit("experimental.budgetNotifications");
   if (budgetNotifications !== undefined) {

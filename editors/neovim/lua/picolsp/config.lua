@@ -13,6 +13,7 @@ M.defaults = {
   auto_download = false,
   server_version = M.PINNED_SERVER_VERSION,
   lua_attachment = "auto",
+  format_on_save = true,
   statusline = { enabled = true, format = nil },
   server_log_level = "warn",
   log_file = nil,
@@ -64,6 +65,12 @@ function M.resolve(opts)
       error("picolsp.setup: lua_attachment must be 'auto', 'always', or 'never'")
     end
     out.lua_attachment = opts.lua_attachment
+  end
+  if opts.format_on_save ~= nil then
+    if type(opts.format_on_save) ~= "boolean" then
+      error("picolsp.setup: format_on_save must be a boolean")
+    end
+    out.format_on_save = opts.format_on_save
   end
   if opts.statusline ~= nil then
     if type(opts.statusline) ~= "table" then
