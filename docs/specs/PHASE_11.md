@@ -59,8 +59,10 @@ Resolved decisions:
   authoritative and does not invoke the local classifier.
 - **No new `.picolsp.json` keys:** editor behavior is controlled by plugin
   settings (`smart_enter` in Neovim, `picolsp.smartEnter.enabled` in VS
-  Code). Server helper availability is negotiated through initialize
-  capabilities, independent of `experimental.budgetNotifications`.
+  Code). These settings toggle the smart-Enter mapping/command; the
+  PICO-8-aware indentation rules (§5) remain active for PICO-8 filetypes.
+  Server helper availability is negotiated through initialize capabilities,
+  independent of `experimental.budgetNotifications`.
 - **Interactive edits do not hard-fail on budget limits:** smart Enter may
   push a unit over the token/character budget. The edit is still applied;
   normal diagnostics/budget feedback reports the overage. This differs from
@@ -74,8 +76,8 @@ between PICO-8 shorthand and standard block forms; no automatic `then`
 insertion after `if (cond)`; no `.p8.png`/`.p8.rom` editing; no edits to cart
 headers, non-code sections, `-->8` marker text, or `#include` directives; no
 multi-cursor smart edits in Phase 11 (single cursor/selection only; other
-cases fall back to normal Enter); plain attached `.lua` buffers keep their
-normal Lua editing behavior unless future work extends scope.
+cases fall back to normal Enter); plain `lua`-mode buffers keep their normal
+Lua editing behavior unless future work extends scope.
 
 ## 2. Packages, pipeline, and LSP surfaces
 
@@ -146,9 +148,9 @@ Notes:
 Smart Enter runs only when all of the following hold:
 
 - The editor is in insert mode (Neovim) / a writable text editor is active
-  (VS Code) and the document is eligible (`pico8`, `pico8-lua`, or an
-  explicitly enabled workspace `.lua` document; plain attached Lua buffers
-  remain excluded in Phase 11).
+  (VS Code) and the document is eligible (`pico8` or `pico8-lua`, including
+  workspace `.lua` files whose editor language/filetype is `pico8-lua`).
+  Buffers in plain `lua` mode remain excluded in Phase 11.
 - Exactly one cursor/selection exists.
 - The selection is empty and the cursor is at the end of the line (only
   trailing whitespace after it; a trailing line comment is part of the line
@@ -465,9 +467,10 @@ pass their own test suites plus the shared fixture cases.
   cursor at the returned/local body position; preserve document EOL
   (CRLF/LF/bare CR), indent unit from editor settings, and untouched bytes.
 - **Settings:** Neovim `smart_enter` boolean default `true`; VS Code
-  `picolsp.smartEnter.enabled` boolean default `true`. No `.picolsp.json`
-  keys. No compatibility warning when the server lacks `picolsp.editing`;
-  local behavior simply applies.
+  `picolsp.smartEnter.enabled` boolean default `true`. The setting toggles
+  the smart-Enter mapping/command; PICO-8-aware indentation remains active
+  for PICO-8 filetypes. No `.picolsp.json` keys. No compatibility warning
+  when the server lacks `picolsp.editing`; local behavior simply applies.
 - **Docs/tests:** update each plugin README/CHANGELOG and add unit/editor
   tests covering smart Enter, shorthand indentation, helper fallback, guards,
   undo/cursor/EOL, and plain-Lua non-interference.
@@ -487,9 +490,11 @@ Implement in the standalone plugin repository:
   - buffer-local `indentexpr` using the local classifier and `indentkeys`
     entries for `end`, `until`, `else`, `elseif`; do not inherit
     `runtime/indent/lua.vim` behavior for PICO-8 buffers;
-  - buffer-local insert-mode `<CR>` mapping when `smart_enter` is enabled
-    (do not install on plain attached `lua` buffers; honor a disabled
-    setting and user overrides according to plugin config policy).
+  - buffer-local insert-mode `<CR>` mapping only when `smart_enter` is
+    enabled; do not install it on plain `lua` buffers or overwrite an
+    existing user buffer-local `<CR>` mapping. `smart_enter = false` leaves
+    the PICO-8 `indentexpr`/`indentkeys` active but uses normal Enter
+    without smart closing insertion.
 - **Mapping behavior:** the `<CR>` callback must:
   - guard `pumvisible()`, active snippets, rename input, IME, multiple
     cursors, non-empty selection, and non-EOL cursor; fall through to normal
@@ -499,9 +504,10 @@ Implement in the standalone plugin repository:
     100 ms) with the current buffer text/version/cursor/options; validate the
     response and check `changedtick`/cursor before applying;
   - otherwise/on any fallback trigger use the local classifier;
-  - apply edits with one `nvim_buf_set_text` (or equivalent single edit),
-    set cursor to the body position, return `""`/handled so no extra newline
-    is inserted; on fallback/not handled, perform normal Enter;
+  - apply all edits atomically as one undo step (single `nvim_buf_set_text`
+    for single-range plans; coalesce multi-edit plans or undo-group them),
+    set cursor to the body position, and mark the mapping handled so no extra
+    newline is inserted; on fallback/not handled, perform normal Enter;
   - use `expandtab`/`shiftwidth`/`tabstop`-appropriate indentation and
     preserve the buffer's line endings.
 - **Compatibility:** negotiate capability from `InitializeResult` separately
@@ -568,7 +574,7 @@ Implement in the standalone extension repository:
 
 | Event | Plugin action | Local classifier run? |
 |---|---|---|
-| Editing capability absent / no common version | Normal Enter via local classifier if smart Enter active | Yes |
+| Editing capability absent / no common version | Local classifier plan (smart edit or normal Enter) if smart Enter active | Yes |
 | Server disconnected/not attached | Local classifier | Yes |
 | Request error/timeout | Local classifier at current cursor | Yes |
 | `ContentModified` / document version or cursor changed | Discard response; local classifier at current state | Yes |
