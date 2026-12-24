@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "unused-local",
+  "code": "unused-local",
+  "description": "unused-local lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "recommended",
+    "quick-fix"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for unused-local; golden diagnostics include code, severity, message, span, and fix availability."
+}

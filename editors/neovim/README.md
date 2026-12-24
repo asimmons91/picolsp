@@ -166,7 +166,8 @@ Downloads use HTTPS from
   published binary checksum line, marked executable, and atomically swapped
   into `<cache>/0.4.0/picolsp[.exe]`. A failed check or extraction leaves
   any previous binary intact.
-- Old cached versions are removed after a successful swap.
+- Other cached versions and unrelated temporary directories are left intact;
+  only this install's temporary download/extract directory and lock are cleaned.
 - `auto_download` runs only during setup/start when no binary exists; there
   are no background loops or silent self-updates. `:PicoLSPUpdate`
   explicitly re-downloads the configured/pinned version with verification. If

@@ -456,7 +456,22 @@ t.test("real server integration: fix and format on save default, disable, and er
     return c ~= nil and c.initialized and c.server_capabilities ~= nil and
       c.server_capabilities.documentFormattingProvider ~= nil
   end, "format on save client ready")
+  local write_events = { BufWritePre = 0, BufWritePost = 0 }
+  local write_aug = vim.api.nvim_create_augroup("PicoLSPTestWriteEvents", { clear = true })
+  for event_name in pairs(write_events) do
+    vim.api.nvim_create_autocmd(event_name, {
+      group = write_aug,
+      buffer = 0,
+      callback = function()
+        write_events[event_name] = write_events[event_name] + 1
+      end,
+    })
+  end
   vim.cmd("write")
+  vim.api.nvim_del_augroup_by_id(write_aug)
+  for event_name, count in pairs(write_events) do
+    t.ok(count > 0, "save hook must fire user " .. event_name .. " autocmds")
+  end
   local f = assert(io.open(game, "r"))
   local data = f:read("*a")
   f:close()

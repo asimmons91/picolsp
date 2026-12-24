@@ -150,6 +150,154 @@ t.test("markdown breakdown content and occurrences", function()
   t.contains(statusline.breakdown_markdown({ old }, lib_uri), "(occurrences: 1)")
 end)
 
+t.test("URI canonicalization matches server encoding", function()
+  local uri_util = require("picolsp.uri")
+  t.eq(uri_util.canonical("file:///C:/proj/game.p8"), "file:///c%3A/proj/game.p8")
+  t.eq(uri_util.canonical("file:///c%3A/proj/game.p8"), "file:///c%3A/proj/game.p8")
+  t.eq(uri_util.canonical("file://localhost/C:/proj/game.p8"), "file:///c%3A/proj/game.p8")
+  t.eq(uri_util.canonical("file:///tmp/a@b,c'd.p8"), "file:///tmp/a%40b%2Cc%27d.p8")
+  t.eq(uri_util.canonical("file:///tmp/a%40b%2Cc%27d.p8"), "file:///tmp/a%40b%2Cc%27d.p8")
+  t.eq(uri_util.canonical("file:///tmp/caf%c3%a9.p8"), "file:///tmp/caf%C3%A9.p8")
+  t.eq(uri_util.canonical("file:///tmp/literal%2520.p8"), "file:///tmp/literal%2520.p8")
+  t.eq(uri_util.canonical("untitled:Untitled-1"), "untitled:Untitled-1")
+  t.eq(uri_util.canonical("file:///tmp/a.p8"), "file:///tmp/a.p8")
+  t.eq(uri_util.canonical("file:///tmp/a.p8?x=1"), "file:///tmp/a.p8")
+  t.eq(uri_util.canonical("file:///tmp/a.p8#frag?x=1"), "file:///tmp/a.p8")
+  t.eq(uri_util.canonical("file:///tmp/a.p8%23frag"), "file:///tmp/a.p8%23frag")
+  t.eq(uri_util.canonical("file://localhost"), "file://localhost")
+  t.eq(uri_util.canonical("file:///tmp/a%zz"), "file:///tmp/a%zz")
+  t.eq(uri_util.canonical("file:///tmp/a.p8#frag%zz"), "file:///tmp/a.p8#frag%zz")
+  t.eq(uri_util.path("file:///tmp/a.p8#frag%zz"), nil)
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root .. "/real", "p")
+  local f = assert(io.open(root .. "/real/a.p8", "w"))
+  f:write("x=1")
+  f:close()
+  local greek = assert(io.open(root .. "/ς.p8", "w"))
+  greek:write("x=1")
+  greek:close()
+  if (vim.uv or vim.loop).fs_symlink("real", root .. "/link") then
+    local link_uri = uri_util.canonical("file://" .. root .. "/link/a.p8")
+    t.ok(link_uri:find("/link/a.p8", 1, true) ~= nil, "symlink path preserved")
+    t.eq(link_uri:find("/real/a.p8", 1, true), nil, "symlink target not substituted")
+  end
+  t.eq(statusline.canonical_uri("file:///C:/x@y.p8"), "file:///c%3A/x%40y.p8")
+  -- Exercise the macOS/Windows case-resolution branches without requiring
+  -- those hosts; both must preserve canonical encoding and not call globals.
+  local old_has = vim.fn.has
+  local ok, err = pcall(function()
+    vim.fn.has = function(name)
+      if name == "mac" or name == "macunix" or name == "osx" then
+        return 1
+      end
+      if name == "win32" then
+        return 0
+      end
+      return old_has(name)
+    end
+    t.eq(uri_util.canonical("file:///tmp/nonexistent-dir/a.p8"), "file:///tmp/nonexistent-dir/a.p8")
+    t.eq(
+      uri_util.canonical("file://" .. root .. "/Σ.p8"),
+      uri_util.canonical("file://" .. root .. "/ς.p8"),
+      "Unicode simple-fold matches recorded directory casing"
+    )
+    vim.fn.has = function(name)
+      if name == "win32" then
+        return 1
+      end
+      if name == "mac" or name == "macunix" or name == "osx" then
+        return 0
+      end
+      return old_has(name)
+    end
+    t.eq(uri_util.canonical("file:///c:/proj/game.p8"), "file:///c%3A/proj/game.p8")
+  end)
+  vim.fn.has = old_has
+  if not ok then
+    error(err)
+  end
+end)
+
+t.test("snapshot ownership removal keeps other clients", function()
+  statusline.reset()
+  local a = cart_snapshot("file:///tmp/owner-a.p8", "a.p8")
+  local b = cart_snapshot("file:///tmp/owner-b.p8", "b.p8")
+  statusline.store_snapshot(a, 101)
+  statusline.store_snapshot(b, 202)
+  statusline.remove_owner(101)
+  t.eq(statusline.snapshots["file:///tmp/owner-a.p8"], nil)
+  t.ok(statusline.snapshots["file:///tmp/owner-b.p8"] ~= nil, "other client snapshot kept")
+  statusline.remove_owner(202)
+  t.eq(statusline.snapshots["file:///tmp/owner-b.p8"], nil)
+  local shared = cart_snapshot("file:///tmp/shared.p8", "shared.p8")
+  statusline.store_snapshot(shared, 1)
+  statusline.store_snapshot(shared, 2)
+  statusline.remove_owner(2)
+  t.ok(statusline.snapshots["file:///tmp/shared.p8"] ~= nil, "other provider keeps shared snapshot")
+  statusline.remove_owner(1)
+  t.eq(statusline.snapshots["file:///tmp/shared.p8"], nil)
+  -- Stable restoration order: removing a non-current provider does not
+  -- downgrade the current snapshot; removing the current provider restores
+  -- the most recent remaining provider and fires a change event.
+  local uri3 = "file:///tmp/shared3.p8"
+  local snapA = cart_snapshot(uri3, "shared3.p8", { tokens_used = 10 })
+  local snapB = cart_snapshot(uri3, "shared3.p8", { tokens_used = 20 })
+  local snapC = cart_snapshot(uri3, "shared3.p8", { tokens_used = 30 })
+  local events = 0
+  local aug = vim.api.nvim_create_augroup("PicoLSPTestOwnerEvents", { clear = true })
+  vim.api.nvim_create_autocmd("User", {
+    group = aug,
+    pattern = "PicoLSPBudget",
+    callback = function()
+      events = events + 1
+    end,
+  })
+  statusline.store_snapshot(snapA, 1)
+  statusline.store_snapshot(snapB, 2)
+  statusline.store_snapshot(snapC, 3)
+  statusline.remove_owner(1)
+  t.eq(statusline.snapshots[uri3].tokens.used, 30, "non-current removal preserves latest provider")
+  events = 0
+  local changed = statusline.remove_owner(3)
+  t.eq(changed, true, "removing current provider reports change")
+  t.eq(events, 1, "restored provider snapshot fires event")
+  t.eq(statusline.snapshots[uri3].tokens.used, 20, "most recent remaining provider restored")
+  statusline.remove_owner(2)
+  t.eq(statusline.snapshots[uri3], nil)
+  vim.api.nvim_del_augroup_by_id(aug)
+end)
+
+t.test("statusline matches canonical and Neovim-style URIs with special names", function()
+  statusline.reset()
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root, "p")
+  local lua_path = root .. "/a@b,c'dé.lua"
+  local cart_path = root .. "/a@b,c'dé.p8"
+  local buf = named_buffer(lua_path)
+  local nvim_lua_uri = vim.uri_from_bufnr(buf)
+  local nvim_cart_uri = vim.uri_from_fname(cart_path)
+  local snap = cart_snapshot(nvim_cart_uri, "cart.p8", {
+    contributors = {
+      { label = "lib.lua", kind = "file", uri = nvim_lua_uri, tokens = 20, chars = 100, occurrences = 1 },
+    },
+  })
+  statusline.store_snapshot(snap)
+  local canonical_cart = require("picolsp.uri").canonical(nvim_cart_uri)
+  local st = statusline.status(buf)
+  t.ok(st ~= nil, "parent snapshot matched special URI")
+  t.eq(st.primary.unit.uri, canonical_cart)
+  local md = statusline.breakdown_markdown(st.snapshots, nvim_lua_uri)
+  t.contains(md, "This file contributes: 20 tokens, 100 characters (occurrences: 1)")
+  -- Store/remove by equivalent Windows drive URI forms.
+  statusline.reset()
+  local win_uri = "file:///c%3A/proj/game.p8"
+  statusline.store_snapshot(cart_snapshot(win_uri, "game.p8"))
+  t.ok(statusline.snapshots[win_uri] ~= nil)
+  statusline.store_snapshot({ protocolVersion = 1, state = "removed", unit = { uri = "file:///C:/proj/game.p8" } })
+  t.eq(statusline.snapshots[win_uri], nil, "drive URI removal matches canonical key")
+  pcall(vim.api.nvim_buf_delete, buf, { force = true })
+end)
+
 t.test("snapshot storage and User event", function()
   statusline.reset()
   local events = {}

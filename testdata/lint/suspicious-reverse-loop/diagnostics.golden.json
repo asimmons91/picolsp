@@ -1,0 +1,15 @@
+[
+  {
+    "file": "main.lua",
+    "code": "suspicious-reverse-loop",
+    "severity": "warning",
+    "message": "numeric for loop counts toward 1 without a negative step (adds 1 token)",
+    "start": 20,
+    "end": 22,
+    "fixAvailable": true,
+    "autoFixable": true,
+    "tokenDelta": 1,
+    "fixEditCount": 1,
+    "fixTitle": "Add step -1 (adds 1 token)"
+  }
+]

@@ -76,7 +76,7 @@ function describe(p) end
 	_ = os.Remove(cart)
 }
 
-func TestReviewCLIConfigUsesOutermostWorkspaceRoot(t *testing.T) {
+func TestCLIConfigUsesOutermostWorkspaceRoot(t *testing.T) {
 	root := t.TempDir()
 	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"diagnostics":{"severities":{"assign-type-mismatch":"off"}}}`)
 	// A nested config would leave assign-type-mismatch at its error default;
@@ -94,7 +94,7 @@ func TestReviewCLIConfigUsesOutermostWorkspaceRoot(t *testing.T) {
 	}
 }
 
-func TestReviewCLIMetaFileCheckedAsStub(t *testing.T) {
+func TestCLIMetaFileCheckedAsStub(t *testing.T) {
 	dir := t.TempDir()
 	writeCLIFile(t, filepath.Join(dir, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	stub := filepath.Join(dir, "stub.meta.lua")
@@ -133,7 +133,7 @@ func TestReviewCLIMetaFileCheckedAsStub(t *testing.T) {
 	}
 }
 
-func TestReviewCLIConfigWarningsPropagate(t *testing.T) {
+func TestCLIConfigWarningsPropagate(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, ".picolsp.json")
 	writeCLIFile(t, cfgPath, "{invalid")
@@ -149,7 +149,7 @@ func TestReviewCLIConfigWarningsPropagate(t *testing.T) {
 	}
 }
 
-func TestReviewCLISymlinkRootAndMetaFile(t *testing.T) {
+func TestCLISymlinkRootAndMetaFile(t *testing.T) {
 	real := t.TempDir()
 	writeCLIFile(t, filepath.Join(real, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	writeCLIFile(t, filepath.Join(real, "game.meta.lua"), "---@meta\n---@class Player\n---@field hp number\n")
@@ -191,7 +191,7 @@ func TestReviewCLISymlinkRootAndMetaFile(t *testing.T) {
 	}
 }
 
-func TestReviewCLIRootMetaFileCheckedAsStubAndMetaInclude(t *testing.T) {
+func TestCLIRootMetaFileCheckedAsStubAndMetaInclude(t *testing.T) {
 	root := t.TempDir()
 	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["meta/*.lua","*.meta.lua"]}`)
 	stub := filepath.Join(root, "meta", "a.lua")
@@ -228,7 +228,7 @@ func TestReviewCLIRootMetaFileCheckedAsStubAndMetaInclude(t *testing.T) {
 	}
 }
 
-func TestReviewCLIBrokenMetaAndTokensConfigWarning(t *testing.T) {
+func TestCLIBrokenMetaAndTokensConfigWarning(t *testing.T) {
 	root := t.TempDir()
 	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"]}`)
 	meta := filepath.Join(root, "broken.meta.lua")
@@ -253,7 +253,7 @@ func TestReviewCLIBrokenMetaAndTokensConfigWarning(t *testing.T) {
 	}
 }
 
-func TestRound3CLIConfigStopsAtGitRoot(t *testing.T) {
+func TestCLIConfigStopsAtGitRoot(t *testing.T) {
 	outer := t.TempDir()
 	writeCLIFile(t, filepath.Join(outer, ".picolsp.json"), `{"diagnostics":{"severities":{"assign-type-mismatch":"off"}}}`)
 	repo := filepath.Join(outer, "repo")
@@ -277,7 +277,7 @@ func TestRound3CLIConfigStopsAtGitRoot(t *testing.T) {
 	}
 }
 
-func TestRound3CLIMetaDiscoveryFiltersAndSymlinkGuard(t *testing.T) {
+func TestCLIMetaDiscoveryFiltersAndSymlinkGuard(t *testing.T) {
 	root := t.TempDir()
 	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["**/*.meta.lua","links/*.lua"],"workspace":{"exclude":["vendor"]}}`)
 	writeCLIFile(t, filepath.Join(root, "allowed.meta.lua"), "---@meta\n---@return string\nfunction ok()\nend\n")
@@ -329,7 +329,7 @@ func TestRound3CLIMetaDiscoveryFiltersAndSymlinkGuard(t *testing.T) {
 	}
 }
 
-func TestRound4CLIConfigEffectiveWarnings(t *testing.T) {
+func TestCLIConfigEffectiveWarnings(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, ".picolsp.json")
 	writeCLIFile(t, cfgPath, `{"bogus":true}`)
@@ -345,7 +345,7 @@ func TestRound4CLIConfigEffectiveWarnings(t *testing.T) {
 	}
 }
 
-func TestRound4CLISymlinkMetaIdentity(t *testing.T) {
+func TestCLISymlinkMetaIdentity(t *testing.T) {
 	root := t.TempDir()
 	realDir := filepath.Join(root, "real")
 	writeCLIFile(t, filepath.Join(realDir, "real.lua"), "---@meta\n---@return string\nfunction stub()\nend\n")
@@ -372,7 +372,7 @@ func TestRound4CLISymlinkMetaIdentity(t *testing.T) {
 	}
 }
 
-func TestReviewRound5CLISymlinkMetaDiagnosticRemap(t *testing.T) {
+func TestCLISymlinkMetaDiagnosticRemap(t *testing.T) {
 	root := t.TempDir()
 	realDir := filepath.Join(root, "real")
 	realPath := filepath.Join(realDir, "real.lua")

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "if-same-then-else",
+  "code": "if-same-then-else",
+  "description": "if-same-then-else lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "recommended",
+    "diagnostic"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for if-same-then-else; golden diagnostics include code, severity, message, span, and fix availability."
+}

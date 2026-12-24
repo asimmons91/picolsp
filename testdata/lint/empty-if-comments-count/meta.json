@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "empty-if-comments-count",
+  "code": "empty-if",
+  "description": "empty-if commentsCount option treats comment-only blocks as non-empty",
+  "tags": [
+    "lint",
+    "config-option"
+  ],
+  "preset": "recommended",
+  "emptyIfCommentsCount": true,
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "With commentsCount=true, only the truly empty if is reported."
+}

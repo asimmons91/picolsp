@@ -358,6 +358,7 @@ func Run(ctx context.Context, conn io.ReadWriteCloser, logger *log.Logger, srv *
 	stream := newReadErrorStream(jsonrpc2.NewStream(conn))
 	_, rpcConn, _, order := newConnection(runCtx, stream, srv)
 	shutdown := func(code int) int {
+		srv.cancelSessionWork()
 		cancel()
 		_ = stream.Close()
 		return code

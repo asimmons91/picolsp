@@ -1,5 +1,5 @@
-// Package config implements Phase 2 PICO-8 configuration parsing, validation,
-// layering, and POSIX-style glob matching. It has no LSP dependencies.
+// Package config implements PICO-8 configuration parsing, validation, layering,
+// and POSIX-style glob matching. It has no LSP dependencies.
 package config
 
 import (
@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -30,7 +31,7 @@ type Config struct {
 	Experimental ExperimentalConfig
 }
 
-// LintConfig holds Phase 10 linter preset and per-rule options.
+// LintConfig holds linter preset and per-rule options.
 type LintConfig struct {
 	Preset                           string
 	EmptyIfCommentsCount             bool
@@ -44,7 +45,7 @@ type LintConfig struct {
 	MultipleStatementsOneLineIf      string
 }
 
-// FormatterConfig holds Phase 9 formatter style options.
+// FormatterConfig holds formatter style options.
 type FormatterConfig struct {
 	ColumnWidth             int
 	LineEndings             string
@@ -83,7 +84,7 @@ type ExperimentalConfig struct {
 	BudgetNotifications bool
 }
 
-// Default returns built-in Phase 2 defaults.
+// Default returns built-in defaults.
 func Default() Config {
 	return Config{
 		Files:       FilesConfig{StandaloneLuaGlobs: []string{}},
@@ -195,7 +196,7 @@ var knownDiagnosticCodes = map[string]bool{
 	"deprecated":                true,
 	"type-declaration-conflict": true,
 	"malformed-annotation":      true,
-	// Phase 10 lint codes.
+	// Lint diagnostic codes.
 	"almost-swapped":            true,
 	"duplicate-keys":            true,
 	"constant-table-comparison": true,
@@ -1026,9 +1027,80 @@ func filepathToSlash(p string) string {
 	return filepath.ToSlash(p)
 }
 
+const globCacheLimit = 1024
+
+type globCacheEntry struct {
+	glob *compiledGlob
+	err  error
+}
+
+type globCacheStore struct {
+	mu      sync.RWMutex
+	entries map[string]globCacheEntry
+	limit   int
+}
+
+func newGlobCache(limit int) *globCacheStore {
+	return &globCacheStore{
+		entries: make(map[string]globCacheEntry),
+		limit:   limit,
+	}
+}
+
+func (c *globCacheStore) lookup(pattern string) (globCacheEntry, bool) {
+	c.mu.RLock()
+	entry, ok := c.entries[pattern]
+	c.mu.RUnlock()
+	return entry, ok
+}
+
+func (c *globCacheStore) store(pattern string, entry globCacheEntry) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string]globCacheEntry)
+	}
+	if _, exists := c.entries[pattern]; !exists && c.limit > 0 && len(c.entries) >= c.limit {
+		// Bound memory with a simple coarse eviction: drop roughly half the
+		// cache so hot patterns survive for a while and misses remain amortized.
+		target := c.limit / 2
+		for k := range c.entries {
+			delete(c.entries, k)
+			if len(c.entries) <= target {
+				break
+			}
+		}
+	}
+	c.entries[pattern] = entry
+}
+
+func (c *globCacheStore) reset() {
+	c.mu.Lock()
+	c.entries = make(map[string]globCacheEntry)
+	c.mu.Unlock()
+}
+
+func (c *globCacheStore) size() int {
+	c.mu.RLock()
+	n := len(c.entries)
+	c.mu.RUnlock()
+	return n
+}
+
+var compiledGlobCache = newGlobCache(globCacheLimit)
+
+func cachedCompileGlob(pattern string) (*compiledGlob, error) {
+	if entry, ok := compiledGlobCache.lookup(pattern); ok {
+		return entry.glob, entry.err
+	}
+	glob, err := compileGlob(pattern)
+	compiledGlobCache.store(pattern, globCacheEntry{glob: glob, err: err})
+	return glob, err
+}
+
 // Match reports whether a POSIX-style relative path matches pattern.
 func Match(pattern, rel string) (bool, error) {
-	re, err := compileGlob(pattern)
+	re, err := cachedCompileGlob(pattern)
 	if err != nil {
 		return false, err
 	}
@@ -1041,7 +1113,7 @@ func Match(pattern, rel string) (bool, error) {
 func MatchAny(patterns []string, rel string) bool {
 	rel = strings.TrimPrefix(filepathToSlash(rel), "./")
 	for _, pat := range patterns {
-		if ok, err := Match(pat, rel); err == nil && ok {
+		if g, err := cachedCompileGlob(pat); err == nil && g.re.MatchString(rel) {
 			return true
 		}
 	}
@@ -1050,7 +1122,7 @@ func MatchAny(patterns []string, rel string) bool {
 
 // ParseGlob validates a glob pattern.
 func ParseGlob(pattern string) error {
-	_, err := compileGlob(pattern)
+	_, err := cachedCompileGlob(pattern)
 	return err
 }
 

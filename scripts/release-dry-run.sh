@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Local Phase 8 release dry run: validate GoReleaser config, build snapshot
+# Local release dry run: validate GoReleaser config, build snapshot
 # artifacts, verify archives/checksums/SBOM/host binary, exercise cosign with
 # an ephemeral local key, and verify clean-environment unpack + go install.
 # Tag creation and publishing are intentionally not performed.

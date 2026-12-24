@@ -77,7 +77,7 @@ end
 	res := s.initialize(root, []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF8}, false, false, false)
 	if res.Capabilities.CompletionProvider == nil || res.Capabilities.SignatureHelpProvider == nil ||
 		res.Capabilities.DefinitionProvider == nil || res.Capabilities.DocumentSymbolProvider == nil {
-		t.Fatalf("missing Phase 3 capabilities: %+v", res.Capabilities)
+		t.Fatalf("missing symbol capabilities: %+v", res.Capabilities)
 	}
 
 	// Completion in name position: pr -> print builtin.

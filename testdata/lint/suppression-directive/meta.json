@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "suppression-directive",
+  "code": "print-shorthand",
+  "description": "Lint suppression directives apply to lint codes and leave other diagnostics",
+  "tags": [
+    "lint",
+    "suppression"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Lint suppression directives apply to lint codes and leave other diagnostics"
+}

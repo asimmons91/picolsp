@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "unnecessary-string-escape",
+  "code": "unnecessary-string-escape",
+  "description": "unnecessary-string-escape lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "strict",
+    "diagnostic"
+  ],
+  "preset": "strict",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for unnecessary-string-escape; golden diagnostics include code, severity, message, span, and fix availability."
+}

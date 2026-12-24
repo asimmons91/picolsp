@@ -22,7 +22,7 @@ type Diagnostic struct {
 	Flat    bool // Span is flat even when URI is empty
 }
 
-// DefaultSeverity returns the Phase 4 default severity name for code.
+// DefaultSeverity returns the default severity name for code.
 func DefaultSeverity(code string) string {
 	switch code {
 	case "param-type-mismatch", "missing-parameter", "return-type-mismatch",
@@ -38,7 +38,7 @@ func DefaultSeverity(code string) string {
 	}
 }
 
-// IsTypeDiagnosticCode reports whether code belongs to Phase 4 type/annotation
+// IsTypeDiagnosticCode reports whether code belongs to type/annotation
 // diagnostics (the set suppressible via ---@diagnostic).
 func IsTypeDiagnosticCode(code string) bool {
 	return DefaultSeverity(code) != ""

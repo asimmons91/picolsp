@@ -2,9 +2,11 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -414,5 +416,146 @@ func TestLintConfigDefaultsMergeAndValidation(t *testing.T) {
 	effEnabled := Merge(d, enabled)
 	if effEnabled.Lint.Preset != "off" {
 		t.Fatalf("preset = %q", effEnabled.Lint.Preset)
+	}
+}
+
+func TestEmptySettingsAndEmptyGlobLists(t *testing.T) {
+	empty, err := ParseJSON([]byte(`{}`))
+	if err != nil || len(empty.Warnings) != 0 {
+		t.Fatalf("empty object = %+v, warnings=%v, err=%v", empty, empty.Warnings, err)
+	}
+	if empty.Files != nil || empty.Workspace != nil || empty.Budget != nil || empty.Diagnostics != nil ||
+		empty.InlayHints != nil || empty.Formatter != nil || empty.Lint != nil || empty.MetaFiles != nil || empty.Experimental != nil {
+		t.Fatalf("empty object produced non-nil layer sections: %+v", empty)
+	}
+	eff, warns := Effective()
+	if len(warns) != 0 {
+		t.Fatalf("Effective() warnings = %v", warns)
+	}
+	want := Default()
+	if eff.Budget != want.Budget || eff.InlayHints != want.InlayHints || eff.Formatter != want.Formatter ||
+		eff.Lint != want.Lint || eff.Experimental != want.Experimental || len(eff.Files.StandaloneLuaGlobs) != 0 ||
+		len(eff.Workspace.Exclude) != 0 || len(eff.MetaFiles) != 0 || len(eff.Diagnostics.Severities) != 0 {
+		t.Fatalf("Effective() defaults = %+v, want %+v", eff, want)
+	}
+	merged := Merge(Default(), empty)
+	if merged.Budget != want.Budget || merged.Lint != want.Lint || len(merged.Files.StandaloneLuaGlobs) != 0 || len(merged.Workspace.Exclude) != 0 {
+		t.Fatalf("Merge defaults with empty layer = %+v", merged)
+	}
+
+	sections := `{"files":{},"workspace":{},"budget":{},"diagnostics":{},"inlayHints":{},"formatter":{},"lint":{},"experimental":{}}`
+	l, err := ParseJSON([]byte(sections))
+	if err != nil || len(l.Warnings) != 0 {
+		t.Fatalf("empty sections = %+v, warnings=%v, err=%v", l, l.Warnings, err)
+	}
+	if l.Files != nil || l.Workspace != nil || l.Budget != nil || l.Diagnostics != nil ||
+		l.InlayHints != nil || l.Formatter != nil || l.Lint != nil || l.Experimental != nil {
+		t.Fatalf("empty sections produced non-nil layer sections: %+v", l)
+	}
+
+	// Explicit empty arrays replace lower layers with empty slices; empty
+	// severities leave the merged severity map intact.
+	explicit, err := ParseJSON([]byte(`{
+		"files":{"standaloneLuaGlobs":[]},
+		"workspace":{"exclude":[]},
+		"metaFiles":[],
+		"diagnostics":{"severities":{}}
+	}`))
+	if err != nil || len(explicit.Warnings) != 0 {
+		t.Fatalf("explicit empty collections = %+v, warnings=%v, err=%v", explicit, explicit.Warnings, err)
+	}
+	if explicit.Files == nil || explicit.Files.StandaloneLuaGlobs == nil || len(*explicit.Files.StandaloneLuaGlobs) != 0 ||
+		explicit.Workspace == nil || explicit.Workspace.Exclude == nil || len(*explicit.Workspace.Exclude) != 0 ||
+		explicit.MetaFiles == nil || len(*explicit.MetaFiles) != 0 || explicit.Diagnostics == nil || !explicit.Diagnostics.HasMap {
+		t.Fatalf("explicit empty collections did not populate layers: %+v", explicit)
+	}
+	eff = Merge(Default(), explicit)
+	if len(eff.Files.StandaloneLuaGlobs) != 0 || len(eff.Workspace.Exclude) != 0 || len(eff.MetaFiles) != 0 || len(eff.Diagnostics.Severities) != 0 {
+		t.Fatalf("explicit empty collections merged = %+v", eff)
+	}
+	if MatchAny(nil, "a.lua") || MatchAny([]string{}, "a.lua") {
+		t.Fatal("empty glob lists should never match")
+	}
+	if _, err := Match("", "a.lua"); err == nil {
+		t.Fatal("empty glob pattern should error")
+	}
+	if err := ParseGlob(""); err == nil {
+		t.Fatal("ParseGlob empty pattern should error")
+	}
+}
+
+func TestGlobCacheReuseBoundedAndConcurrent(t *testing.T) {
+	compiledGlobCache.reset()
+	t.Cleanup(compiledGlobCache.reset)
+
+	first, err := cachedCompileGlob("src/**/*.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := cachedCompileGlob("src/**/*.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("compiled glob was not reused from cache")
+	}
+	_, errInvalid1 := Match("[bad", "a.lua")
+	_, errInvalid2 := Match("[bad", "a.lua")
+	if errInvalid1 == nil || errInvalid2 == nil || errInvalid1.Error() != errInvalid2.Error() {
+		t.Fatalf("invalid pattern errors = %v, %v", errInvalid1, errInvalid2)
+	}
+	const concurrency = 8
+	var wg sync.WaitGroup
+	errCh := make(chan error, concurrency*4)
+	for worker := 0; worker < concurrency; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			patterns := []string{
+				"src/**/*.lua",
+				"*.p8",
+				"vendor/**",
+				"file[0-9].lua",
+				"[bad",
+				"café/*.lua",
+			}
+			for i := 0; i < 100; i++ {
+				pat := patterns[(worker+i)%len(patterns)]
+				ok, err := Match(pat, "src/sub/a.lua")
+				if pat == "src/**/*.lua" && (err != nil || !ok) {
+					errCh <- fmt.Errorf("Match(%q) = %v,%v", pat, ok, err)
+				}
+				if pat == "[bad" && err == nil {
+					errCh <- fmt.Errorf("Match(%q) unexpectedly succeeded", pat)
+				}
+				_ = MatchAny([]string{"[bad", "src/**/*.lua", "*.p8"}, "src/sub/a.lua")
+				if ParseGlob(pat) != nil && pat != "[bad" {
+					errCh <- fmt.Errorf("ParseGlob(%q) failed valid pattern", pat)
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Error(err)
+	}
+
+	// Filling with more unique patterns than the limit must keep the cache
+	// bounded while continuing to return correct matches.
+	compiledGlobCache.reset()
+	for i := 0; i < globCacheLimit*2; i++ {
+		pat := fmt.Sprintf("dir-%d/**/*.lua", i)
+		path := fmt.Sprintf("dir-%d/sub/a.lua", i)
+		ok, err := Match(pat, path)
+		if err != nil || !ok {
+			t.Fatalf("Match(%q,%q) = %v,%v", pat, path, ok, err)
+		}
+	}
+	if got := compiledGlobCache.size(); got > globCacheLimit {
+		t.Fatalf("glob cache size = %d, limit %d", got, globCacheLimit)
+	}
+	if ok, err := Match("dir-1/*.lua", "dir-1/a.lua"); err != nil || !ok {
+		t.Fatalf("post-eviction match = %v,%v", ok, err)
 	}
 }

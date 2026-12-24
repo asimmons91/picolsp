@@ -1,0 +1,12 @@
+[
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "multiple statements on one line",
+    "start": 9,
+    "end": 17,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

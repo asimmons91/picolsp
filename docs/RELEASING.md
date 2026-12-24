@@ -165,13 +165,14 @@ is required for the current release process.
   - `plugins`: Neovim headless tests; VS Code `npm ci`, unit tests/build,
     extension-host smoke under Xvfb, and one-target VSIX packaging/verification
     smoke (`linux-x64`).
-  - `benchmark`: pushes to `main` only (not pull requests); runs
+  - `benchmark`: manual `workflow_dispatch` only (not pull requests or
+    `main` pushes) to avoid consuming CI minutes on every merge; runs
     `go test -run '^$' -bench . -benchmem -count=10 ./internal/...`, fetches
     `latest.txt` from the `benchmarks` branch, compares with `benchstat` and
-    `scripts/benchmark-gate.mjs`, uploads artifacts, and updates the baseline
-    on `main` (creating the orphan `benchmarks` branch on first run). If the
-    branch does not exist yet, `main` warns and skips the gate until the
-    baseline is seeded.
+    `scripts/benchmark-gate.mjs`, and uploads artifacts. A dispatch on `main`
+    also updates the baseline (creating the orphan `benchmarks` branch on
+    first run); if the branch does not exist yet, it warns and skips the gate
+    until the baseline is seeded.
   - `fuzz-smoke`: only `main` pushes and `workflow_dispatch` (non-blocking on
     PRs), default 30s per target; crash artifacts uploaded on failure.
   - `govulncheck`: `mise run vuln` (`govulncheck ./...` pinned in `mise.toml`).
@@ -182,9 +183,9 @@ is required for the current release process.
 - `.github/dependabot.yml`: weekly updates for Go modules, GitHub Actions, and
   `editors/vscode` npm dependencies; no auto-merge.
 - Required status checks once branch protection is enabled: `fmt-vet`,
-  `lint`, `test`, `cross-build`, and `plugins`. Benchmark tracking runs on
-  `main` pushes (not PRs), so the benchmark gate protects `main` after merge
-  and updates the baseline there.
+  `lint`, `test`, `cross-build`, and `plugins`. Benchmark tracking is manual
+  (`workflow_dispatch`), not required for PRs or `main` pushes; dispatch it on
+  `main` when refreshing the baseline or checking performance.
 
 ### 4.2 Lint policy
 
@@ -207,7 +208,8 @@ code remain checked; CI never auto-commits fixes.
   formatting/semantic-token benchmarks on max-size carts.
 - Baseline format: raw `go test -bench . -benchmem -count=10 ./internal/...`
   output stored as `latest.txt` at the root of the orphan `benchmarks` branch
-  (with a short README), updated deliberately by CI on `main` pushes.
+  (with a short README), updated deliberately by a manual CI `benchmark`
+  dispatch on `main`.
 - Gate (`scripts/benchmark-gate.mjs`): fail on statistically significant
   (p ≤ 0.05) `sec/op` regression > 25%; 15–25% `sec/op` regressions are
   warnings; fail on significant `B/op` or `allocs/op` regression > 30%.
@@ -215,8 +217,8 @@ code remain checked; CI never auto-commits fixes.
   are reported as warnings for manual review. `benchstat -ignore cpu` is used
   so baseline/current pair across GitHub runner CPU models; when the runner
   `cpu:` differs from the baseline, `sec/op` timing checks are skipped with a
-  warning while `B/op`/`allocs/op` gates remain enforced. PR artifacts contain
-  current/baseline/comparison files.
+  warning while `B/op`/`allocs/op` gates remain enforced. Manual benchmark
+  dispatch artifacts contain current/baseline/comparison files.
 
 ### 4.4 Fuzz targets
 
@@ -314,8 +316,8 @@ On a new stable release:
 - `mise run check`, `mise run lint`, `mise run vuln`, `mise run cross`,
   `mise run test-scripts`, and `FUZZTIME=1s mise run fuzz-smoke` passed locally
   (CI defaults fuzz to 30s per target). Benchmark gate scripts are unit-tested;
-  the CI `benchmark` job auto-seeds the `benchmarks` branch on the first `main`
-  run and warns/skips comparison until it exists.
+  a manual CI `benchmark` dispatch on `main` auto-seeds the `benchmarks`
+  branch on its first run and warns/skips comparison until it exists.
 
 **Tag-triggered steps not exercised by the local dry run:** pushing tags,
 creating GitHub Releases, keyless OIDC signing, downloading a published server

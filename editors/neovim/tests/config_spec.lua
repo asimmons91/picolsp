@@ -36,6 +36,23 @@ t.test("default empty settings serialize as an object", function()
   t.eq(vim.json.encode({ picolsp = empty.settings }), '{"picolsp":{}}')
   local non_empty = config.resolve({ settings = { budget = { warningThreshold = 85 } } })
   t.eq(vim.json.encode({ picolsp = non_empty.settings }), '{"picolsp":{"budget":{"warningThreshold":85}}}')
+  local nested = config.resolve({
+    settings = {
+      budget = {},
+      diagnostics = { severities = {} },
+      lint = { options = {} },
+      files = { standaloneLuaGlobs = {} },
+      workspace = { exclude = {} },
+      metaFiles = {},
+    },
+  })
+  local encoded = vim.json.encode({ picolsp = nested.settings })
+  t.contains(encoded, '"budget":{}')
+  t.contains(encoded, '"severities":{}')
+  t.contains(encoded, '"options":{}')
+  t.contains(encoded, '"standaloneLuaGlobs":[]')
+  t.contains(encoded, '"exclude":[]')
+  t.contains(encoded, '"metaFiles":[]')
 end)
 
 t.test("config budget protocol setting", function()

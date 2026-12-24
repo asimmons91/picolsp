@@ -1,0 +1,445 @@
+[
+  {
+    "file": "main.lua",
+    "code": "cyclomatic-complexity",
+    "severity": "hint",
+    "message": "function complex has cyclomatic complexity 43 (maximum 40)",
+    "start": 0,
+    "end": 5,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 26,
+    "end": 50,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 51,
+    "end": 75,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 76,
+    "end": 100,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 101,
+    "end": 125,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 126,
+    "end": 150,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 151,
+    "end": 175,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 176,
+    "end": 200,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 201,
+    "end": 225,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 226,
+    "end": 250,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 251,
+    "end": 275,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 276,
+    "end": 302,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 303,
+    "end": 329,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 330,
+    "end": 356,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 357,
+    "end": 383,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 384,
+    "end": 410,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 411,
+    "end": 437,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 438,
+    "end": 464,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 465,
+    "end": 491,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 492,
+    "end": 518,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 519,
+    "end": 545,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 546,
+    "end": 572,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 573,
+    "end": 599,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 600,
+    "end": 626,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 627,
+    "end": 653,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 654,
+    "end": 680,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 681,
+    "end": 707,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 708,
+    "end": 734,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 735,
+    "end": 761,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 762,
+    "end": 788,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 789,
+    "end": 815,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 816,
+    "end": 842,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 843,
+    "end": 869,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 870,
+    "end": 896,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 897,
+    "end": 923,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 924,
+    "end": 950,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 951,
+    "end": 977,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 978,
+    "end": 1004,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 1005,
+    "end": 1031,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 1032,
+    "end": 1058,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 1059,
+    "end": 1085,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 1086,
+    "end": 1112,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "multiple-statements",
+    "severity": "hint",
+    "message": "one-line if statement is not allowed by the configured oneLineIf policy",
+    "start": 1113,
+    "end": 1139,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "print-shorthand",
+    "severity": "hint",
+    "message": "use ? print shorthand instead of print() (saves 1 token)",
+    "start": 1153,
+    "end": 1170,
+    "fixAvailable": true,
+    "autoFixable": true,
+    "tokenDelta": -1,
+    "fixEditCount": 1,
+    "fixTitle": "Use ? print shorthand (saves 1 token)"
+  }
+]

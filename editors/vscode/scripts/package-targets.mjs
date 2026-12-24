@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractArchive } from "../../../scripts/archive.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extensionRoot = path.resolve(here, "..");
@@ -38,6 +39,26 @@ Options:
   --help                   Show this help`);
 }
 
+function takeValue(argv, index, flag) {
+  const value = argv[index + 1];
+  if (value === undefined || value === "" || value.startsWith("-")) {
+    throw new Error(`missing value for ${flag}`);
+  }
+  return value;
+}
+
+function validateServerVersion(version) {
+  const match = /^(\d+\.\d+\.\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/.exec(version);
+  if (!match) {
+    throw new Error(`invalid server version: ${version}`);
+  }
+  for (const part of [match[2], match[3]]) {
+    if (part && (part.includes("..") || part.startsWith(".") || part.endsWith("."))) {
+      throw new Error(`invalid server version: ${version}`);
+    }
+  }
+}
+
 function parseArgs(argv) {
   const opts = {
     mode: "local",
@@ -57,13 +78,21 @@ function parseArgs(argv) {
         opts.mode = "release";
         break;
       case "--server-version":
-        opts.serverVersion = argv[++i];
+        opts.serverVersion = takeValue(argv, i, arg);
+        i++;
         break;
-      case "--targets":
-        opts.targets = argv[++i].split(",").filter(Boolean);
+      case "--targets": {
+        const value = takeValue(argv, i, arg);
+        i++;
+        opts.targets = value.split(",").filter(Boolean);
+        if (opts.targets.length === 0) {
+          throw new Error(`missing value for ${arg}`);
+        }
         break;
+      }
       case "--out-dir":
-        opts.outDir = path.resolve(process.cwd(), argv[++i]);
+        opts.outDir = path.resolve(process.cwd(), takeValue(argv, i, arg));
+        i++;
         break;
       case "--skip-extension-build":
         opts.skipExtensionBuild = true;
@@ -80,9 +109,7 @@ function parseArgs(argv) {
         throw new Error(`unknown option: ${arg}`);
     }
   }
-  if (!/^[0-9A-Za-z.-]+$/.test(opts.serverVersion) || opts.serverVersion.includes("..")) {
-    throw new Error(`invalid server version: ${opts.serverVersion}`);
-  }
+  validateServerVersion(opts.serverVersion);
   for (const target of opts.targets) {
     if (!ALL_TARGETS.some((t) => t.vsce === target)) {
       throw new Error(`unsupported target: ${target}`);
@@ -183,11 +210,7 @@ async function downloadReleaseServer(target, version, workDir) {
 
   const extractDir = path.join(workDir, `extract-${target.vsce}`);
   fs.mkdirSync(extractDir, { recursive: true });
-  if (target.goos === "windows") {
-    run("unzip", ["-q", archivePath, "-d", extractDir]);
-  } else {
-    run("tar", ["-xzf", archivePath, "-C", extractDir]);
-  }
+  extractArchive(archivePath, extractDir, target.goos === "windows" ? ".zip" : ".tar.gz");
   const exeName = target.goos === "windows" ? "picolsp.exe" : "picolsp";
   const extracted = path.join(extractDir, exeName);
   if (!fs.existsSync(extracted)) {
@@ -246,7 +269,18 @@ function stageExtension(target, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
   const vsixName = `picolsp-${extensionVersion}-${target.vsce}.vsix`;
   const outPath = path.join(outDir, vsixName);
-  const vsceBin = path.join(extensionRoot, "node_modules", ".bin", process.platform === "win32" ? "vsce.cmd" : "vsce");
+  const vscePackageRoot = path.join(extensionRoot, "node_modules", "@vscode", "vsce");
+  const vsceManifest = JSON.parse(
+    fs.readFileSync(path.join(vscePackageRoot, "package.json"), "utf8"),
+  );
+  const vsceBin =
+    typeof vsceManifest.bin === "string"
+      ? vsceManifest.bin
+      : vsceManifest.bin?.vsce;
+  if (!vsceBin) {
+    throw new Error("could not locate the @vscode/vsce CLI entrypoint");
+  }
+  const vsceEntrypoint = path.join(vscePackageRoot, vsceBin);
   const args = [
     "package",
     "--no-dependencies",
@@ -259,7 +293,7 @@ function stageExtension(target, outDir) {
   if (optsPreRelease) {
     args.push("--pre-release");
   }
-  run(vsceBin, args, { cwd: stageDir });
+  run(process.execPath, [vsceEntrypoint, ...args], { cwd: stageDir });
   fs.rmSync(stageDir, { recursive: true, force: true });
   console.log(`packaged ${vsixName}`);
   return outPath;

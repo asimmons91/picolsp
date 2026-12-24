@@ -16,8 +16,8 @@ function M.log()
   local i = init()
   local opts = i.get_options()
   local path = binary.log_path(opts, i._state.deps)
-  local dir = path:match("^(.*)/[^/]+$")
-  if dir and dir ~= "" then
+  local dir = vim.fs.dirname(path)
+  if dir and dir ~= "" and dir ~= "." then
     vim.fn.mkdir(dir, "p")
   end
   local f = io.open(path, "a")

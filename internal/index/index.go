@@ -195,6 +195,9 @@ func Build(in Input) *Index {
 		}
 		idx.buildUnitOccurrences(uc)
 		for uri := range uc.Unit.OriginSources {
+			if !unitMapsAnyCode(uc.Unit, uri) {
+				continue
+			}
 			idx.byDocument[uri] = append(idx.byDocument[uri], uc.Unit)
 		}
 	}
@@ -220,6 +223,25 @@ func unitRoot(u *analysis.Unit) string {
 		return ""
 	}
 	return u.RootURI
+}
+
+func unitMapsAnyCode(u *analysis.Unit, uri string) bool {
+	if u == nil || u.Assembled == nil || u.Assembled.Map == nil || uri == "" {
+		return false
+	}
+	return len(u.Assembled.Map.SegmentsForOrigin(uri)) > 0
+}
+
+func unitMapsOffset(u *analysis.Unit, uri string, offset int) bool {
+	if u == nil || u.Assembled == nil || u.Assembled.Map == nil || uri == "" {
+		return false
+	}
+	for _, seg := range u.Assembled.Map.SegmentsForOrigin(uri) {
+		if offset >= seg.OriginStart && offset < seg.OriginEnd {
+			return true
+		}
+	}
+	return false
 }
 
 func (idx *Index) folderForUnit(u *analysis.Unit) string {

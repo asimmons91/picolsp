@@ -1,0 +1,12 @@
+[
+  {
+    "file": "main.lua",
+    "code": "callback-typo",
+    "severity": "hint",
+    "message": "function '_updat' looks like callback '_update'",
+    "start": 9,
+    "end": 15,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

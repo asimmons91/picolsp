@@ -72,3 +72,32 @@ func TestRunIOReturnsWhenStdoutWriterStalls(t *testing.T) {
 		t.Fatal("RunIO hung with stalled stdout writer")
 	}
 }
+
+func TestRunTeardownCancelsSessionBackgroundWork(t *testing.T) {
+	var input bytes.Buffer
+	writeFrame := func(msg string) {
+		fmt.Fprintf(&input, "Content-Length: %d\r\n\r\n%s", len(msg), msg)
+	}
+	writeFrame(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"capabilities":{}}}`)
+	writeFrame(`{"jsonrpc":"2.0","method":"initialized","params":{}}`)
+	srv := NewServer(nil)
+	code := RunIO(context.Background(), &input, io.Discard, log.New(io.Discard, "", 0), srv)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1 on EOF", code)
+	}
+	srv.mu.Lock()
+	sess := srv.sessCtx
+	srv.mu.Unlock()
+	if sess == nil {
+		t.Fatal("session context was never initialized")
+	}
+	if sess.Err() == nil {
+		t.Fatal("Run teardown did not cancel session context")
+	}
+	srv.indexMu.Lock()
+	cancel := srv.indexCancel
+	srv.indexMu.Unlock()
+	if cancel != nil {
+		t.Fatal("Run teardown did not cancel background index")
+	}
+}

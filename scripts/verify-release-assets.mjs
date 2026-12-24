@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractArchive, readArchiveEntries } from "./archive.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -20,15 +21,37 @@ const TARGETS = [
   { goos: "windows", goarch: "arm64", ext: ".zip" },
 ];
 
+function takeValue(argv, index, flag) {
+  const value = argv[index + 1];
+  if (value === undefined || value === "" || value.startsWith("-")) {
+    throw new Error(`missing value for ${flag}`);
+  }
+  return value;
+}
+
+function validateVersion(version) {
+  const match = /^(\d+\.\d+\.\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/.exec(version);
+  if (!match) {
+    throw new Error(`invalid version: ${version}`);
+  }
+  for (const part of [match[2], match[3]]) {
+    if (part && (part.includes("..") || part.startsWith(".") || part.endsWith("."))) {
+      throw new Error(`invalid version: ${version}`);
+    }
+  }
+}
+
 function parseArgs(argv) {
   const opts = { dist: path.join(repoRoot, "dist"), version: undefined };
   for (let i = 0; i < argv.length; i++) {
     switch (argv[i]) {
       case "--dist":
-        opts.dist = path.resolve(process.cwd(), argv[++i]);
+        opts.dist = path.resolve(process.cwd(), takeValue(argv, i, argv[i]));
+        i++;
         break;
       case "--version":
-        opts.version = argv[++i];
+        opts.version = takeValue(argv, i, argv[i]);
+        i++;
         break;
       case "--help":
         console.log("usage: verify-release-assets.mjs [--dist dist] [--version version]");
@@ -45,6 +68,7 @@ function parseArgs(argv) {
     }
     opts.version = JSON.parse(fs.readFileSync(metadataPath, "utf8")).version;
   }
+  validateVersion(opts.version);
   return opts;
 }
 
@@ -72,10 +96,7 @@ function parseChecksums(file) {
 }
 
 function archiveEntries(archivePath, ext) {
-  if (ext === ".zip") {
-    return run("unzip", ["-Z1", archivePath]).stdout.split(/\r?\n/).filter(Boolean);
-  }
-  return run("tar", ["-tzf", archivePath]).stdout.split(/\r?\n/).filter(Boolean);
+  return readArchiveEntries(archivePath, ext).map((entry) => entry.name);
 }
 
 function hostTarget() {
@@ -140,11 +161,7 @@ function verify(version, dist) {
       const asset = `picolsp_${version}_${target.goos}_${target.goarch}${target.ext}`;
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "picolsp-release-verify-"));
       try {
-        if (target.ext === ".zip") {
-          run("unzip", ["-q", path.join(dist, asset), "-d", tmp]);
-        } else {
-          run("tar", ["-xzf", path.join(dist, asset), "-C", tmp]);
-        }
+        extractArchive(path.join(dist, asset), tmp, target.ext);
         const binaryName = target.goos === "windows" ? "picolsp.exe" : "picolsp";
         const binary = path.join(tmp, binaryName);
         if (target.goos !== "windows") {

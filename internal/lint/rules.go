@@ -188,10 +188,10 @@ func scanAssignment(ctx *Context, n *parser.Node) assignScan {
 	if n == nil || (n.Kind != parser.NodeLocalDeclStmt && n.Kind != parser.NodeAssignStmt) {
 		return sc
 	}
-	targetPhase := true
+	inTargets := true
 	for i, p := range n.Parts {
 		if p.Node != nil {
-			if targetPhase {
+			if inTargets {
 				if n.Kind == parser.NodeLocalDeclStmt && p.Node.Kind != parser.NodeNameExpr {
 					continue
 				}
@@ -209,9 +209,9 @@ func scanAssignment(ctx *Context, n *parser.Node) assignScan {
 			}
 			continue
 		}
-		if p.Token >= 0 && p.Token < len(ctx.Tree.Tokens) && ctx.Tree.Tokens[p.Token].Text == "=" && targetPhase {
+		if p.Token >= 0 && p.Token < len(ctx.Tree.Tokens) && ctx.Tree.Tokens[p.Token].Text == "=" && inTargets {
 			sc.eqPart = i
-			targetPhase = false
+			inTargets = false
 		}
 	}
 	sc.ok = sc.eqPart >= 0
@@ -344,6 +344,35 @@ func factsBindingByID(f *Facts) map[int]BindingFact {
 	return out
 }
 
+// functionStmtGlobalTarget reports whether a simple `function name()` statement
+// resolves to a top-level global (not shadowed by a local binding).
+func functionStmtGlobalTarget(ctx *Context, nameNode *parser.Node) (bool, string) {
+	if ctx == nil || nameNode == nil {
+		return false, ""
+	}
+	idx := firstTokenIndex(ctx, nameNode)
+	if idx < 0 || idx >= len(ctx.Tree.Tokens) {
+		return false, ""
+	}
+	tok := ctx.Tree.Tokens[idx]
+	byID := factsBindingByID(factsOrEmpty(ctx))
+	for _, ri := range ctx.refsByStart[nameNode.Span.Start] {
+		r := ctx.Facts.Refs[ri]
+		if !r.Write || r.Span != nameNode.Span || r.BindingID == 0 {
+			continue
+		}
+		b, ok := byID[r.BindingID]
+		if !ok {
+			continue
+		}
+		if b.IsGlobal && !b.IsLocal && !b.IsMember && !b.IsType {
+			return true, tok.Text
+		}
+		return false, tok.Text
+	}
+	return false, tok.Text
+}
+
 func globalFunctionDecls(ctx *Context) map[string][]source.Span {
 	out := map[string][]source.Span{}
 	walkParent(ctx, func(n, parent *parser.Node) {
@@ -376,34 +405,13 @@ func globalFunctionDecls(ctx *Context) map[string][]source.Span {
 		if !sawFunction || qualified || len(names) != 1 {
 			return
 		}
-		idx := firstTokenIndex(ctx, names[0])
-		if idx < 0 {
+		isGlobal, name := functionStmtGlobalTarget(ctx, names[0])
+		if !isGlobal || name == "" {
 			return
 		}
-		name := ctx.Tree.Tokens[idx].Text
 		out[name] = append(out[name], names[0].Span)
 	})
 	return out
-}
-
-func isUnshadowedBuiltin(ctx *Context, name string) bool {
-	if ctx == nil {
-		return false
-	}
-	if ctx.Types != nil {
-		// Any user binding/ref resolution is checked through Facts; a user
-		// local/global with the same name shadows the catalog builtin.
-	}
-	if ctx.bindingNames == nil {
-		for _, b := range factsOrEmpty(ctx).Bindings {
-			if b.Name == name && (b.IsLocal || b.IsGlobal) {
-				return false
-			}
-		}
-	} else if ctx.bindingNames[name] {
-		return false
-	}
-	return ctx.Catalog != nil && ctx.Catalog.Lookup(name) != nil
 }
 
 // --- rules ---
@@ -471,7 +479,7 @@ func staticKeyForExpr(ctx *Context, n *parser.Node) staticKey {
 		if len(ch) == 1 {
 			return staticKeyForExpr(ctx, ch[0])
 		}
-	case parser.NodeStringExpr:
+	case parser.NodeStringExpr, parser.NodeLongStringExpr:
 		if raw := trimSpanText(ctx, n.Span); raw != "" {
 			if v, ok := types.DecodeStringLiteral(raw); ok {
 				return staticKey{kind: "string", val: v, ok: true}
@@ -484,12 +492,80 @@ func staticKeyForExpr(ctx *Context, n *parser.Node) staticKey {
 				return staticKey{kind: "number", val: v, ok: true}
 			}
 		}
+	case parser.NodeUnaryExpr:
+		toks := directTokenIndices(n)
+		kids := n.Children()
+		if len(toks) == 1 && len(kids) == 1 {
+			op := tokenTextAt(ctx, toks[0])
+			if op == "-" || op == "~" {
+				if r, ok := constNumber(ctx, n); ok {
+					return staticKey{kind: "number", val: ratCanonicalKey(r), ok: true}
+				}
+			}
+		}
 	case parser.NodeTrueExpr:
 		return staticKey{kind: "bool", val: "true", ok: true}
 	case parser.NodeFalseExpr:
 		return staticKey{kind: "bool", val: "false", ok: true}
 	}
 	return staticKey{}
+}
+
+func ratCanonicalKey(r *big.Rat) string {
+	if r == nil {
+		return "0"
+	}
+	if r.IsInt() {
+		return r.Num().String()
+	}
+	den := new(big.Int).Set(r.Denom())
+	two := big.NewInt(2)
+	five := big.NewInt(5)
+	zeros2, zeros5 := 0, 0
+	mod := new(big.Int)
+	for {
+		mod.Mod(den, two)
+		if mod.Sign() != 0 {
+			break
+		}
+		den.Quo(den, two)
+		zeros2++
+	}
+	for {
+		mod.Mod(den, five)
+		if mod.Sign() != 0 {
+			break
+		}
+		den.Quo(den, five)
+		zeros5++
+	}
+	if den.Cmp(big.NewInt(1)) != 0 {
+		return strings.TrimRight(strings.TrimRight(r.FloatString(12), "0"), ".")
+	}
+	digits := zeros2
+	if zeros5 > digits {
+		digits = zeros5
+	}
+	scaled := new(big.Int).Mul(r.Num(), new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(digits)), nil))
+	scaled.Quo(scaled, r.Denom())
+	neg := scaled.Sign() < 0
+	if neg {
+		scaled.Abs(scaled)
+	}
+	s := scaled.String()
+	if len(s) <= digits {
+		s = strings.Repeat("0", digits-len(s)+1) + s
+	}
+	intPart := s[:len(s)-digits]
+	fracPart := strings.TrimRight(s[len(s)-digits:], "0")
+	out := intPart
+	if fracPart != "" {
+		out += "." + fracPart
+	}
+	if neg && out != "0" {
+		out = "-" + out
+	}
+	return out
 }
 
 func ruleDuplicateKeys(ctx *Context) []rawDiag {
@@ -691,12 +767,7 @@ func ruleTypeCheckInsideCall(ctx *Context) []rawDiag {
 		if idx < 0 {
 			return
 		}
-		if ctx.Types != nil {
-			info := ctx.Types.TypeAt(ctx.Tree.Tokens[idx].Span.Start)
-			if info == nil || !info.Builtin || info.CatalogEntry != "type" {
-				return
-			}
-		} else if !isUnshadowedBuiltin(ctx, "type") {
+		if !ctx.builtinAtToken("type", ctx.Tree.Tokens[idx].Span.Start) {
 			return
 		}
 		arg := kids[1]
@@ -1100,7 +1171,7 @@ func callbackGlobalSpans(ctx *Context, name string, decls map[string][]source.Sp
 	}
 	var out []source.Span
 	for _, b := range factsOrEmpty(ctx).Bindings {
-		if b.Name == name && b.IsGlobal && !b.IsLocal && b.NameSpan.Start != b.NameSpan.End {
+		if b.Name == name && b.IsGlobal && !b.IsLocal && !b.IsMember && !b.IsType && b.OwnerID == 0 && b.NameSpan.Start != b.NameSpan.End {
 			out = append(out, b.NameSpan)
 		}
 	}
@@ -1128,26 +1199,37 @@ func ruleConflictingCallbacks(ctx *Context) []rawDiag {
 
 func ruleNonGlobalCallback(ctx *Context) []rawDiag {
 	var out []rawDiag
+	seenSpan := map[source.Span]bool{}
 	f := factsOrEmpty(ctx)
 	for _, b := range f.Bindings {
-		if !callbackNameSet[b.Name] {
+		if !callbackNameSet[b.Name] || b.AnnotationParam || b.IsType || b.ImplicitSelf {
+			continue
+		}
+		// Only function-valued bindings can act as PICO-8 callbacks.
+		if !b.IsFunction && !b.IsMethod {
 			continue
 		}
 		// A callback is callable by the engine only as a top-level global.
-		if b.IsGlobal && !b.IsLocal && (b.Kind == "function" || b.Kind == "global") {
-			// Table fields can be recorded as global members; exclude those
-			// unless the binding itself is a direct global.
+		if b.IsGlobal && !b.IsLocal && !b.IsMember && b.OwnerID == 0 &&
+			b.BaseKind != "table-member" && b.BaseKind != "method" {
 			continue
 		}
-		if b.Kind == "table-member" || b.Kind == "method" || b.IsLocal || b.Kind == "parameter" || b.Kind == "loop-variable" {
-			out = append(out, rawDiag{
-				code: "non-global-callback", message: "callback '" + b.Name + "' is not a top-level global function; PICO-8 will not call it",
-				span: b.NameSpan,
-			})
+		isMember := b.IsMember || b.OwnerID != 0 || b.BaseKind == "table-member" || b.BaseKind == "method" ||
+			b.Kind == "table-member" || b.Kind == "method"
+		if isMember || b.IsLocal || b.IsParameter || b.IsLoopVariable {
+			if seenSpan[b.NameSpan] {
+				continue
+			}
+			seenSpan[b.NameSpan] = true
+			msg := "callback '" + b.Name + "' is not a top-level global function; PICO-8 will not call it"
+			if isMember {
+				msg = "callback '" + b.Name + "' is a table/method function, not a top-level global; PICO-8 will not call it"
+			}
+			out = append(out, rawDiag{code: "non-global-callback", message: msg, span: b.NameSpan})
 		}
 	}
-	// Handle table/method definitions where symbols may not create a binding
-	// for the callback name.
+	// Fallback for qualified function definitions that could not create a
+	// member binding (for example when the base is a catalog builtin).
 	walkParent(ctx, func(n, parent *parser.Node) {
 		if n.Kind != parser.NodeFunctionStmt || !safeNode(ctx, n) {
 			return
@@ -1177,37 +1259,9 @@ func ruleNonGlobalCallback(ctx *Context) []rawDiag {
 		}
 		if saw && qualified && last != nil {
 			name := trimSpanText(ctx, last.Span)
-			if callbackNameSet[name] {
-				// Avoid duplicate if facts already flagged a binding at same span.
-				for _, d := range out {
-					if d.span == last.Span {
-						return
-					}
-				}
+			if callbackNameSet[name] && !seenSpan[last.Span] {
+				seenSpan[last.Span] = true
 				out = append(out, rawDiag{code: "non-global-callback", message: "callback '" + name + "' is a table/method function, not a top-level global; PICO-8 will not call it", span: last.Span})
-			}
-		}
-	})
-	// Local function declarations may not have a binding in Facts for every
-	// shape; detect directly as well.
-	walkParent(ctx, func(n, parent *parser.Node) {
-		if (n.Kind != parser.NodeLocalFunctionStmt && n.Kind != parser.NodeLocalDeclStmt) || !safeNode(ctx, n) {
-			return
-		}
-		for _, ch := range n.Children() {
-			if ch.Kind == parser.NodeNameExpr {
-				name := trimSpanText(ctx, ch.Span)
-				if callbackNameSet[name] {
-					for _, d := range out {
-						if d.span == ch.Span {
-							return
-						}
-					}
-					out = append(out, rawDiag{code: "non-global-callback", message: "callback '" + name + "' is declared local; PICO-8 will not call it", span: ch.Span})
-				}
-				if n.Kind == parser.NodeLocalDeclStmt && name != "" {
-					break
-				}
 			}
 		}
 	})
@@ -1239,12 +1293,7 @@ func ruleMustUseCall(ctx *Context) []rawDiag {
 		if entry == nil || !entry.MustUse {
 			return
 		}
-		if ctx.Types != nil {
-			info := ctx.Types.TypeAt(ctx.Tree.Tokens[idx].Span.Start)
-			if info == nil || !info.Builtin {
-				return
-			}
-		} else if !isUnshadowedBuiltin(ctx, name) {
+		if !ctx.builtinAtToken(name, ctx.Tree.Tokens[idx].Span.Start) {
 			return
 		}
 		out = append(out, rawDiag{code: "must-use-call", message: "return value of '" + name + "' is unused", span: call.Span})
@@ -1259,10 +1308,15 @@ func regexpFor(ctx *Context, pattern, fallback string) *regexp.Regexp {
 func bindingHasRead(ctx *Context, b BindingFact) bool {
 	for _, idx := range ctx.refsByBinding[b.ID] {
 		r := ctx.Facts.Refs[idx]
-		if r.Write || r.InDoc || r.Span == b.NameSpan {
+		if r.InDoc || r.Span == b.NameSpan {
 			continue
 		}
-		return true
+		if r.Write && !r.Read {
+			continue
+		}
+		if r.Read {
+			return true
+		}
 	}
 	return false
 }
@@ -1306,10 +1360,12 @@ func ruleUnusedLocal(ctx *Context) []rawDiag {
 	f := factsOrEmpty(ctx)
 	re := regexpFor(ctx, ctx.Config.Lint.UnusedLocalIgnorePattern, "^_")
 	for _, b := range f.Bindings {
-		if b.IsParameter || b.Kind == "parameter" || b.AnnotationParam || b.Kind == "annotation-param" {
+		if b.IsParameter || b.Kind == "parameter" || b.BaseKind == "parameter" ||
+			b.AnnotationParam || b.Kind == "annotation-param" || b.IsType || b.IsMember {
 			continue
 		}
-		if b.Kind != "local" && b.Kind != "loop-variable" && !(b.IsLocal && !b.IsParameter) {
+		if b.Kind != "local" && b.Kind != "loop-variable" && b.BaseKind != "local" && b.BaseKind != "loop-variable" &&
+			!(b.IsLocal && !b.IsParameter) {
 			continue
 		}
 		if b.Name == "" || b.Name == "..." || re.MatchString(b.Name) {
@@ -1331,7 +1387,7 @@ func ruleUnusedParameter(ctx *Context) []rawDiag {
 	re := regexpFor(ctx, ctx.Config.Lint.UnusedParameterIgnorePattern, "^_")
 	allowSelf := ctx.Config.Lint.UnusedParameterAllowUnusedSelf
 	for _, b := range f.Bindings {
-		if b.Kind != "parameter" && !b.IsParameter {
+		if b.Kind != "parameter" && b.BaseKind != "parameter" && !b.IsParameter {
 			continue
 		}
 		if b.AnnotationParam || b.Kind == "annotation-param" {
@@ -1357,12 +1413,17 @@ func ruleShadowedLocal(ctx *Context) []rawDiag {
 	var out []rawDiag
 	f := factsOrEmpty(ctx)
 	re := regexpFor(ctx, ctx.Config.Lint.ShadowedLocalIgnorePattern, "^_")
+	isShadowable := func(b BindingFact) bool {
+		if b.Name == "" || b.Name == "..." || b.AnnotationParam || b.IsType || b.IsMember || re.MatchString(b.Name) {
+			return false
+		}
+		return b.Kind == "local" || b.Kind == "parameter" || b.Kind == "loop-variable" ||
+			b.BaseKind == "local" || b.BaseKind == "parameter" || b.BaseKind == "loop-variable" ||
+			b.IsLocal || b.IsParameter || b.IsLoopVariable
+	}
 	scopeBinding := map[int][]BindingFact{}
 	for _, b := range f.Bindings {
-		if b.Name == "" || b.Name == "..." || b.AnnotationParam || re.MatchString(b.Name) {
-			continue
-		}
-		if b.Kind == "local" || b.Kind == "parameter" || b.Kind == "loop-variable" || b.IsLocal || b.IsParameter {
+		if isShadowable(b) {
 			scopeBinding[b.ScopeID] = append(scopeBinding[b.ScopeID], b)
 		}
 	}
@@ -1371,10 +1432,32 @@ func ruleShadowedLocal(ctx *Context) []rawDiag {
 		scopeParent[id] = sc.ParentID
 	}
 	for _, b := range f.Bindings {
-		if b.Name == "" || b.Name == "..." || b.AnnotationParam || re.MatchString(b.Name) {
+		if !isShadowable(b) {
 			continue
 		}
-		if !(b.Kind == "local" || b.Kind == "parameter" || b.Kind == "loop-variable" || b.IsLocal || b.IsParameter) {
+		isOuterOfSameScope := func(outer BindingFact) bool {
+			return outer.IsParameter || outer.IsLoopVariable || outer.Kind == "parameter" ||
+				outer.Kind == "loop-variable" || outer.BaseKind == "parameter" || outer.BaseKind == "loop-variable"
+		}
+		reported := false
+		// Parameters and loop variables share their body scope in the symbol
+		// builder; a local declared in the body still shadows them.
+		if !b.IsParameter && !b.IsLoopVariable {
+			for _, outer := range scopeBinding[b.ScopeID] {
+				if outer.ID == b.ID || outer.Name != b.Name || !isOuterOfSameScope(outer) {
+					continue
+				}
+				if outer.VisibleFrom >= 0 && outer.VisibleFrom <= b.NameSpan.Start {
+					out = append(out, rawDiag{
+						code: "shadowed-local", message: "'" + b.Name + "' shadows an outer declaration",
+						span: b.NameSpan, related: []rawRelated{{span: outer.NameSpan, message: "outer declaration is here"}},
+					})
+					reported = true
+					break
+				}
+			}
+		}
+		if reported {
 			continue
 		}
 		pid := b.ParentScopeID
@@ -1457,13 +1540,43 @@ func ruleCompoundAssignment(ctx *Context) []rawDiag {
 	return out
 }
 
-func ruleListAppendIdiom(ctx *Context) []rawDiag {
-	if !isUnshadowedBuiltin(ctx, "add") {
-		return nil
+// exprSingleValuedSideEffectFree reports whether expr in RHS position is
+// guaranteed to produce exactly one value without calls or other side effects,
+// so rewriting t[#t+1] = expr to add(t, expr) preserves semantics.
+func exprSingleValuedSideEffectFree(n *parser.Node) bool {
+	if n == nil {
+		return false
 	}
+	switch n.Kind {
+	case parser.NodeCallExpr, parser.NodeMethodCallExpr, parser.NodeVarargExpr:
+		return false
+	}
+	var noSideEffects func(x *parser.Node) bool
+	noSideEffects = func(x *parser.Node) bool {
+		if x == nil {
+			return true
+		}
+		switch x.Kind {
+		case parser.NodeCallExpr, parser.NodeMethodCallExpr, parser.NodeError, parser.NodeMissingToken:
+			return false
+		}
+		for _, ch := range x.Children() {
+			if !noSideEffects(ch) {
+				return false
+			}
+		}
+		return true
+	}
+	return noSideEffects(n)
+}
+
+func ruleListAppendIdiom(ctx *Context) []rawDiag {
 	var out []rawDiag
 	walkParent(ctx, func(n, parent *parser.Node) {
 		if n.Kind != parser.NodeAssignStmt || !safeNode(ctx, n) {
+			return
+		}
+		if !ctx.builtinUnshadowedAt("add", n.Span.Start) {
 			return
 		}
 		sc := scanAssignment(ctx, n)
@@ -1511,14 +1624,17 @@ func ruleListAppendIdiom(ctx *Context) []rawDiag {
 		if vText == "" {
 			return
 		}
-		out = append(out, rawDiag{
+		diag := rawDiag{
 			code: "list-append-idiom", message: "use add(t, v) for a list append",
 			span: span,
-			fix: &rawFix{
+		}
+		if exprSingleValuedSideEffectFree(val) {
+			diag.fix = &rawFix{
 				action: "Use add(t, v) list append", preferred: true,
 				edits: []flatEdit{{span: span, newText: "add(" + tName + ", " + vText + ")"}},
-			},
-		})
+			}
+		}
+		out = append(out, diag)
 	})
 	return out
 }
@@ -1547,9 +1663,6 @@ func soleStatementOnLine(ctx *Context, n *parser.Node) bool {
 }
 
 func rulePrintShorthand(ctx *Context) []rawDiag {
-	if !isUnshadowedBuiltin(ctx, "print") {
-		return nil
-	}
 	var out []rawDiag
 	walkParent(ctx, func(n, parent *parser.Node) {
 		if n.Kind != parser.NodeCallStmt || !safeNode(ctx, n) {
@@ -1568,11 +1681,8 @@ func rulePrintShorthand(ctx *Context) []rawDiag {
 		if idx < 0 {
 			return
 		}
-		if ctx.Types != nil {
-			info := ctx.Types.TypeAt(ctx.Tree.Tokens[idx].Span.Start)
-			if info == nil || !info.Builtin {
-				return
-			}
+		if !ctx.builtinAtToken("print", ctx.Tree.Tokens[idx].Span.Start) {
+			return
 		}
 		if nodeHasComment(ctx, n) || !soleStatementOnLine(ctx, n) {
 			return
@@ -1741,10 +1851,10 @@ func ruleUnscopedGlobalWrite(ctx *Context) []rawDiag {
 			continue
 		}
 		b, ok := byID[r.BindingID]
-		if !ok || !b.IsGlobal || b.IsLocal {
+		if !ok || !b.IsGlobal || b.IsLocal || b.IsMember || b.IsType {
 			continue
 		}
-		if callbackNameSet[b.Name] || b.Name == "" || re.MatchString(b.Name) {
+		if callbackNameSet[b.Name] || b.Name == "" || re.MatchString(b.Name) || ctx.isMetaGlobal(b.Name) {
 			continue
 		}
 		out = append(out, rawDiag{code: "unscoped-global-write", message: "global '" + b.Name + "' is assigned without a local declaration", span: r.Span})
@@ -1755,37 +1865,45 @@ func ruleUnscopedGlobalWrite(ctx *Context) []rawDiag {
 func ruleMisspelledGlobal(ctx *Context) []rawDiag {
 	var out []rawDiag
 	f := factsOrEmpty(ctx)
-	known := map[string]bool{}
+	metaGlobals := map[string]bool{}
+	for _, name := range f.MetaGlobals {
+		if name != "" {
+			metaGlobals[name] = true
+		}
+	}
+	globalNames := map[string]bool{}
+	baseNames := map[string]bool{}
+	addBase := func(name string) {
+		if name == "" || len(name) < 3 || baseNames[name] {
+			return
+		}
+		baseNames[name] = true
+	}
 	if ctx.Catalog != nil {
 		for name := range ctx.Catalog.Symbols {
-			known[name] = true
+			addBase(name)
 		}
+	}
+	for name := range metaGlobals {
+		addBase(name)
 	}
 	for _, b := range f.Bindings {
-		if b.Name != "" {
-			known[b.Name] = true
-		}
-	}
-	var candidates []string
-	for k := range known {
-		if len(k) >= 3 {
-			candidates = append(candidates, k)
-		}
-	}
-	sort.Strings(candidates)
-	refSpans := map[int]bool{}
-	for _, r := range f.Refs {
-		if r.Span.Start == r.Span.End {
+		if b.Name == "" || b.IsType || b.IsMember || b.OwnerID != 0 || b.AnnotationParam || b.IsLocal {
 			continue
 		}
-		refSpans[r.Span.Start] = true
-	}
-	declSpans := map[int]bool{}
-	for _, b := range f.Bindings {
-		if b.NameSpan.Start != b.NameSpan.End {
-			declSpans[b.NameSpan.Start] = true
+		if b.IsGlobal {
+			globalNames[b.Name] = true
+			addBase(b.Name)
 		}
 	}
+	baseByLen := map[int][]string{}
+	for name := range baseNames {
+		baseByLen[len(name)] = append(baseByLen[len(name)], name)
+	}
+	for l := range baseByLen {
+		sort.Strings(baseByLen[l])
+	}
+	byID := factsBindingByID(f)
 	seen := map[int]bool{}
 	walkParent(ctx, func(n, parent *parser.Node) {
 		if n.Kind != parser.NodeNameExpr || !safeNode(ctx, n) {
@@ -1796,10 +1914,7 @@ func ruleMisspelledGlobal(ctx *Context) []rawDiag {
 			return
 		}
 		tok := ctx.Tree.Tokens[toks[0]]
-		if tok.Kind != lexer.TokenIdentifier {
-			return
-		}
-		if refSpans[tok.Span.Start] || declSpans[tok.Span.Start] || seen[tok.Span.Start] {
+		if tok.Kind != lexer.TokenIdentifier || seen[tok.Span.Start] {
 			return
 		}
 		if parent != nil {
@@ -1829,16 +1944,89 @@ func ruleMisspelledGlobal(ctx *Context) []rawDiag {
 		if len(name) < 3 {
 			return
 		}
+		var ref *RefFact
+		for _, ri := range ctx.refsByStart[tok.Span.Start] {
+			rr := ctx.Facts.Refs[ri]
+			if rr.Span == tok.Span && !rr.InDoc {
+				cp := rr
+				ref = &cp
+				break
+			}
+		}
+		isWriteCandidate := false
+		if ref != nil {
+			if ref.Builtin != "" {
+				return
+			}
+			if ref.BindingID != 0 {
+				b, ok := byID[ref.BindingID]
+				if !ok {
+					return
+				}
+				if ref.Write {
+					if !b.IsGlobal || b.IsLocal || b.IsMember || b.IsType || b.AnnotationParam {
+						return
+					}
+					// Reassignments to an already-declared global are known.
+					if b.NameSpan.Start != tok.Span.Start {
+						return
+					}
+					if globalNames[name] && (b.NameSpan.Start == tok.Span.Start) {
+						// This write is the binding's own first definition; it
+						// remains a candidate even though the binding exists in
+						// Facts (do not treat the typo target itself as known).
+						isWriteCandidate = true
+					}
+				} else {
+					return
+				}
+			} else if ref.Write {
+				isWriteCandidate = true
+			} else {
+				return
+			}
+		}
+		if !isWriteCandidate {
+			if _, ok := ctx.visibleLocalBinding(name, tok.Span.Start); ok {
+				return
+			}
+			if globalNames[name] || metaGlobals[name] || ctx.isMetaGlobal(name) {
+				return
+			}
+			if ctx.Catalog != nil && ctx.Catalog.Lookup(name) != nil {
+				return
+			}
+		}
+		if metaGlobals[name] {
+			return
+		}
+		if ctx.Catalog != nil && ctx.Catalog.Lookup(name) != nil {
+			return
+		}
 		best := ""
 		bestD := 2
-		for _, cand := range candidates {
-			if cand == name {
-				continue
+		visibleLocals := ctx.visibleLocalNames(tok.Span.Start)
+		consider := func(cand string) {
+			if cand == name || len(cand) < 3 {
+				return
 			}
 			d := damerauLevenshtein(name, cand)
 			if d < bestD || (d == bestD && (best == "" || cand < best)) {
 				bestD = d
 				best = cand
+			}
+		}
+		for _, l := range []int{len(name) - 1, len(name), len(name) + 1} {
+			if l < 3 {
+				continue
+			}
+			for _, cand := range baseByLen[l] {
+				consider(cand)
+			}
+		}
+		for cand := range visibleLocals {
+			if len(cand) == len(name)-1 || len(cand) == len(name) || len(cand) == len(name)+1 {
+				consider(cand)
 			}
 		}
 		if best != "" && bestD == 1 {
@@ -1898,14 +2086,25 @@ func ruleShadowedBuiltin(ctx *Context) []rawDiag {
 	f := factsOrEmpty(ctx)
 	exempt := map[string]bool{"t": true, "ls": true, "self": true, "_": true}
 	for _, b := range f.Bindings {
-		if b.Name == "" || exempt[b.Name] || b.Builtin || b.AnnotationParam || b.ImplicitSelf {
+		if b.Name == "" || exempt[b.Name] || b.Builtin || b.AnnotationParam || b.ImplicitSelf ||
+			b.IsType || b.IsMember || b.OwnerID != 0 {
+			continue
+		}
+		if b.Kind == "table-member" || b.Kind == "method" || b.BaseKind == "table-member" || b.BaseKind == "method" {
 			continue
 		}
 		e := ctx.Catalog.Lookup(b.Name)
 		if e == nil || e.Callback {
 			continue
 		}
-		if !(b.IsLocal || b.IsParameter || b.IsGlobal || b.IsFunction) {
+		// Restrict to lexical/global value bindings; table members, methods,
+		// owner-qualified bindings, and type names are not global shadows.
+		if !(b.IsLocal || b.IsParameter || b.IsLoopVariable || b.IsGlobal) {
+			continue
+		}
+		base := b.BaseKind
+		if base != "" && base != "local" && base != "parameter" && base != "loop-variable" &&
+			base != "global" && base != "function" && base != "annotation-param" {
 			continue
 		}
 		out = append(out, rawDiag{code: "shadowed-builtin", message: "'" + b.Name + "' shadows the PICO-8 catalog name '" + b.Name + "'", span: b.NameSpan})
@@ -1946,12 +2145,13 @@ func ruleSelfComparison(ctx *Context) []rawDiag {
 			return
 		}
 		l, op, opTok, r, ok := binaryParts(ctx, n)
-		if !ok || (op != "==" && op != "~=") {
+		if !ok || op != "==" {
+			// x ~= x is an intentional NaN guard.
 			return
 		}
 		if l.Kind == parser.NodeNameExpr && r.Kind == parser.NodeNameExpr && trimSpanText(ctx, l.Span) == trimSpanText(ctx, r.Span) {
 			name := trimSpanText(ctx, l.Span)
-			out = append(out, rawDiag{code: "self-comparison", message: "comparison of '" + name + "' with itself is always " + map[bool]string{true: "true", false: "false"}[op == "=="], span: ctx.Tree.Tokens[opTok].Span})
+			out = append(out, rawDiag{code: "self-comparison", message: "comparison of '" + name + "' with itself is always true except NaN", span: ctx.Tree.Tokens[opTok].Span})
 		}
 	})
 	return out
@@ -2119,6 +2319,31 @@ func functionName(ctx *Context, n *parser.Node) string {
 	if n == nil {
 		return "<anonymous>"
 	}
+	if n.Kind == parser.NodeFunctionStmt {
+		var sb strings.Builder
+		pendingSep := ""
+		for _, p := range n.Parts {
+			if p.Node != nil {
+				if p.Node.Kind == parser.NodeFunctionParams || p.Node.Kind == parser.NodeBlock {
+					break
+				}
+				if p.Node.Kind == parser.NodeNameExpr {
+					sb.WriteString(pendingSep)
+					sb.WriteString(trimSpanText(ctx, p.Node.Span))
+					pendingSep = ""
+				}
+				continue
+			}
+			if p.Token >= 0 && p.Token < len(ctx.Tree.Tokens) {
+				if sep := ctx.Tree.Tokens[p.Token].Text; sep == "." || sep == ":" {
+					pendingSep = sep
+				}
+			}
+		}
+		if sb.Len() > 0 {
+			return sb.String()
+		}
+	}
 	for _, ch := range n.Children() {
 		if ch.Kind == parser.NodeNameExpr {
 			if t := trimSpanText(ctx, ch.Span); t != "" {
@@ -2215,12 +2440,13 @@ func ruleMultipleStatements(ctx *Context) []rawDiag {
 							}
 						}
 					}
-					if allowed {
-						exemptLine[line] = true
-					} else {
+					if !allowed {
 						out = append(out, rawDiag{code: "multiple-statements", message: "one-line if statement is not allowed by the configured oneLineIf policy", span: st.Span})
 						exemptLine[line] = true
 					}
+					// An allowed one-line if is exempt only as a policy
+					// violation; it still counts as a statement so trailing
+					// statements on the same line are diagnosed.
 				}
 			}
 			line := lineOfOffset(ctx, st.Span.Start)

@@ -1,0 +1,37 @@
+[
+  {
+    "file": "main.lua",
+    "code": "unused-local",
+    "severity": "hint",
+    "message": "local 'x' is never used",
+    "start": 6,
+    "end": 7,
+    "fixAvailable": true,
+    "autoFixable": false,
+    "fixEditCount": 1,
+    "fixTitle": "Prefix 'x' with '_' to mark unused"
+  },
+  {
+    "file": "main.lua",
+    "code": "same-scope-redeclaration",
+    "severity": "warning",
+    "message": "local 'x' redeclared in the same scope",
+    "start": 16,
+    "end": 17,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "print-shorthand",
+    "severity": "hint",
+    "message": "use ? print shorthand instead of print() (saves 1 token)",
+    "start": 20,
+    "end": 28,
+    "fixAvailable": true,
+    "autoFixable": true,
+    "tokenDelta": -1,
+    "fixEditCount": 1,
+    "fixTitle": "Use ? print shorthand (saves 1 token)"
+  }
+]

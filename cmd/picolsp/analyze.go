@@ -32,6 +32,9 @@ type cliConfigContext struct {
 	warnings  []string
 	metaPaths []string
 	metaSrcs  []types.MetaSource
+	metaBuilt bool
+	metaEnv   *types.Env
+	metaDiags []types.Diagnostic
 }
 
 func findCLIConfigRoot(absFile string) string {
@@ -131,7 +134,25 @@ func (c *cliConfigContext) buildMeta() (*types.Env, []types.Diagnostic) {
 	if c == nil || len(c.metaSrcs) == 0 {
 		return nil, nil
 	}
-	return types.BuildEnvironment(catalog.Default(), c.metaSrcs)
+	if c.metaBuilt {
+		return c.metaEnv, c.metaDiags
+	}
+	c.metaBuilt = true
+	c.metaEnv, c.metaDiags = types.BuildEnvironment(catalog.Default(), c.metaSrcs)
+	return c.metaEnv, c.metaDiags
+}
+
+func cachedCLIConfigContext(cache map[string]*cliConfigContext, absFile string) *cliConfigContext {
+	if absFile != "" {
+		root := findCLIConfigRoot(absFile)
+		if ctx, ok := cache[root]; ok {
+			return ctx
+		}
+		ctx := newCLIConfigContext(absFile)
+		cache[root] = ctx
+		return ctx
+	}
+	return newCLIConfigContext(absFile)
 }
 
 type cliResolver struct {
@@ -170,14 +191,7 @@ func (r cliResolver) IsMetaPath(path string) bool {
 	return false
 }
 
-func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
-	abs := canonicalCLIPath(path)
-	uri := source.FileURI(abs)
-	if path == "-" {
-		uri = "stdin"
-		abs = ""
-	}
-	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
+func analyzeCLIRoot(root assembly.Root, ctx *cliConfigContext) *analysis.Unit {
 	cfg := config.Default()
 	var metaEnv *types.Env
 	var resolver assembly.Resolver = assembly.OSResolver{}
@@ -196,8 +210,30 @@ func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliCo
 			resolver = cliResolver{metaPaths: metaSet}
 		}
 	}
-	unit := analysis.AnalyzeWithOptions(root, resolver, cfg, analysis.Options{MetaEnv: metaEnv})
-	return unit, uri
+	return analysis.AnalyzeWithOptions(root, resolver, cfg, analysis.Options{MetaEnv: metaEnv})
+}
+
+func analyzeCLIFile(path string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
+	abs := canonicalCLIPath(path)
+	uri := source.FileURI(abs)
+	if path == "-" {
+		uri = "stdin"
+		abs = ""
+	}
+	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
+	return analyzeCLIRoot(root, ctx), uri
+}
+
+// analyzeCLIStdinWithPath analyzes stdin bytes as if they were rooted at abs,
+// preserving relative include resolution for budget checks with --stdin-filepath.
+func analyzeCLIStdinWithPath(abs string, data []byte, kind assembly.RootKind, ctx *cliConfigContext) (*analysis.Unit, string) {
+	if abs == "" {
+		return analyzeCLIFile("-", data, kind, ctx)
+	}
+	abs = canonicalCLIPath(abs)
+	uri := source.FileURI(abs)
+	root := assembly.Root{Kind: kind, URI: uri, Path: abs, Data: data}
+	return analyzeCLIRoot(root, ctx), uri
 }
 
 func analyzeCLIMetaFile(ctx *cliConfigContext, abs string, data []byte) *analysis.Unit {
@@ -330,18 +366,26 @@ func originDisplayPath(uri, rootPath string, rootURI string) string {
 	return uri
 }
 
-func lineColFor(src []byte, offset int) (int, int) {
+func lineColForIndex(idx source.LineIndex, srcLen, offset int) (int, int) {
 	if offset < 0 {
 		offset = 0
 	}
-	if offset > len(src) {
-		offset = len(src)
+	if offset > srcLen {
+		offset = srcLen
 	}
-	idx := source.NewLineIndex(src)
 	line := idx.Line(offset)
 	col := offset - idx.Starts[line] + 1
 	if col < 1 {
 		col = 1
 	}
 	return line + 1, col
+}
+
+func cachedLineCol(cache map[string]source.LineIndex, uri string, src []byte, offset int) (int, int) {
+	idx, ok := cache[uri]
+	if !ok {
+		idx = source.NewLineIndex(src)
+		cache[uri] = idx
+	}
+	return lineColForIndex(idx, len(src), offset)
 }

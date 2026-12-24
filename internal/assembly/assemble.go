@@ -452,7 +452,6 @@ func (b *builder) processDirective(site DirectiveSite, lineSpan, filenameSpan so
 	if uri == "" {
 		uri = source.FileURI(targetPath)
 	}
-	b.sources[uri] = append([]byte(nil), data...)
 	label := filepath.Base(targetPath)
 	if b.rootDir != "" {
 		if rel, err := filepath.Rel(b.rootDir, targetPath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -464,6 +463,8 @@ func (b *builder) processDirective(site DirectiveSite, lineSpan, filenameSpan so
 	if target.isP8 {
 		ok, targetSpan, hasTarget := b.includeP8(site, lineSpan, target, targetPath, uri, label, data)
 		if ok {
+			// Retain the source only after the include actually expands.
+			b.sources[uri] = append([]byte(nil), data...)
 			b.includes = append(b.includes, IncludeInfo{
 				DirectiveSpan: lineSpan, FilenameSpan: filenameSpan,
 				TargetURI: uri, TargetSpan: targetSpan, HasTarget: hasTarget,
@@ -471,6 +472,7 @@ func (b *builder) processDirective(site DirectiveSite, lineSpan, filenameSpan so
 		}
 		return
 	}
+	b.sources[uri] = append([]byte(nil), data...)
 	b.includes = append(b.includes, IncludeInfo{
 		DirectiveSpan: lineSpan, FilenameSpan: filenameSpan,
 		TargetURI: uri, TargetSpan: source.Span{}, HasTarget: true,

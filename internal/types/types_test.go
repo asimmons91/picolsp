@@ -640,3 +640,189 @@ end
 		t.Fatalf("else-branch narrowing diagnostics = %+v", res.Diagnostics)
 	}
 }
+
+func TestFunctionExpressionDocsDoNotLeakIntoNestedFunctions(t *testing.T) {
+	res := checkCode(t, `local function identity(f) return f end
+---@return number
+local wrappedReturn = identity(function() return "not a number" end)
+---@param x string
+local wrappedParam = identity(function(x)
+  local bad = x + 1
+end)
+local fields = {
+  ---@return number
+  ret = identity(function() return "not a number" end),
+  ---@param x string
+  param = identity(function(x)
+    local bad = x + 1
+  end),
+}
+---@return number
+local viaTable = { f = function() return "not a number" end }
+`)
+	if len(res.Diagnostics) != 0 {
+		t.Fatalf("nested function expressions inherited enclosing docs: %+v", res.Diagnostics)
+	}
+
+	res = checkCode(t, `---@return number
+local direct = function() return "bad" end
+---@return number
+local parenthesized = (function() return "bad" end)
+local fields = {
+  ---@return number
+  fn = function() return "bad" end,
+  ---@param x string
+  badParam = function(x) return x + 1 end,
+}
+`)
+	if got := countDiag(res, "return-type-mismatch", "expected number"); got != 3 {
+		t.Fatalf("direct function annotations diagnostics = %d, want 3: %+v", got, res.Diagnostics)
+	}
+	if got := countDiag(res, "operator-type-mismatch", ""); got != 1 {
+		t.Fatalf("direct table field @param diagnostics = %d, want 1: %+v", got, res.Diagnostics)
+	}
+}
+
+func TestMetamethodFieldsRequireCallableFunctions(t *testing.T) {
+	res := checkCode(t, `local mtAdd = {__add = 5}
+local add = setmetatable({}, mtAdd)
+local badAdd = add + 1
+local mtUnm = {__unm = "nope"}
+local unm = setmetatable({}, mtUnm)
+local badUnm = -unm
+local mtLen = {__len = 5}
+local len = setmetatable({}, mtLen)
+local badLen = #len
+local mtLt = {__lt = 5}
+local lt = setmetatable({}, mtLt)
+local badLt = lt < lt
+local mtLe = {__le = "nope"}
+local le = setmetatable({}, mtLe)
+local badLe = le <= le
+local mtCall = {__call = 5}
+local call = setmetatable({}, mtCall)
+call()
+`)
+	if got := countDiag(res, "operator-type-mismatch", ""); got != 5 {
+		t.Fatalf("non-callable metamethod operator diagnostics = %d, want 5: %+v", got, res.Diagnostics)
+	}
+	if got := countDiag(res, "not-callable", ""); got != 1 {
+		t.Fatalf("non-callable __call diagnostics = %d, want 1: %+v", got, res.Diagnostics)
+	}
+
+	res = checkCode(t, `local mt = {
+  __add = function(a, b) return 1 end,
+  __len = function(a) return 2 end,
+  __lt = function(a, b) return true end,
+  __le = function(a, b) return true end,
+  __call = function(self, x) return x end,
+}
+local t = setmetatable({}, mt)
+local a = t + 1
+local b = #t
+local c = t < t
+local d = t <= t
+local e = t(5)
+`)
+	if len(res.Diagnostics) != 0 {
+		t.Fatalf("valid callable metamethods rejected: %+v", res.Diagnostics)
+	}
+}
+
+func TestBranchIsolationSharesMetaEnvWithoutLeakingMutations(t *testing.T) {
+	meta := `---@meta
+---@class Widget
+---@field hp number
+---@field nested {x: number}
+W = {}
+`
+	env, metaDiags := BuildEnvironment(catalog.Default(), []MetaSource{{
+		URI: "file:///widget.meta.lua", Source: []byte(meta),
+	}})
+	if len(metaDiags) != 0 {
+		t.Fatalf("meta diagnostics = %+v", metaDiags)
+	}
+	res := checkCodeWithEnv(t, `---@type Widget
+local w = { hp = 1, nested = { x = 1 } }
+local flag = true
+if flag then
+  function w.branchMethod() return 1 end
+  function w.nested.branchFn() return 1 end
+  local inside = w.branchMethod()
+  local insideNested = w.nested.branchFn()
+  local n = w.hp + 1
+end
+local outside = w.branchMethod
+local outsideNested = w.nested.branchFn
+`, env)
+	if got := countDiag(res, "unknown-field", "branchMethod"); got != 1 {
+		t.Fatalf("branch class field mutation diagnostics = %d, want 1: %+v", got, res.Diagnostics)
+	}
+	if got := countDiag(res, "unknown-field", "branchFn"); got != 1 {
+		t.Fatalf("branch nested field shape mutation diagnostics = %d, want 1: %+v", got, res.Diagnostics)
+	}
+	if got := countDiag(res, "unknown-field", "hp"); got != 0 {
+		t.Fatalf("shared class field lookup rejected inside branch: %+v", res.Diagnostics)
+	}
+	if env.Classes["Widget"] == nil || env.Classes["Widget"].Fields["branchMethod"] != nil {
+		t.Fatalf("shared meta class mutated by branch: %+v", env.Classes["Widget"])
+	}
+	if nested := env.Classes["Widget"].Fields["nested"]; nested == nil || nested.Type == nil || nested.Type.Shape == nil || nested.Type.Shape.Fields["branchFn"] != nil {
+		t.Fatalf("shared meta class nested shape mutated by branch: %+v", nested)
+	}
+
+	// Enum declarations in branches must also restore shared environment state.
+	code := `---@enum Mode
+local Mode = { on = 1 }
+local flag = true
+if flag then
+  ---@enum Mode
+  local Mode = { on = 1, off = 2 }
+  local inside = Mode.off
+end
+local outside = Mode.off
+`
+	res = checkCode(t, code)
+	var offDiags []Diagnostic
+	for _, d := range res.Diagnostics {
+		if d.Code == "unknown-field" && strings.Contains(d.Message, "off") {
+			offDiags = append(offDiags, d)
+		}
+	}
+	if len(offDiags) != 1 {
+		t.Fatalf("branch enum mutation unknown-field count = %d, want 1: %+v", len(offDiags), res.Diagnostics)
+	}
+	if offDiags[0].Span.Start < strings.Index(code, "local outside") {
+		t.Fatalf("branch enum mutation leaked inside branch or reported at wrong location: %+v", offDiags[0])
+	}
+}
+
+func TestCompoundAssignStringIndexUnknownFieldOnce(t *testing.T) {
+	code := `---@class P
+---@field x number
+---@type P
+local p = { x = 1 }
+p["missing"] += 1
+---@type {a: number}
+local t = { a = 1 }
+t["missing"] += 1
+`
+	res := checkCode(t, code)
+	if got := countDiag(res, "unknown-field", "missing"); got != 2 {
+		t.Fatalf("compound string-index unknown-field count = %d, want 2: %+v", got, res.Diagnostics)
+	}
+	seenLine := map[int]bool{}
+	for _, d := range res.Diagnostics {
+		if d.Code != "unknown-field" || !strings.Contains(d.Message, "missing") {
+			continue
+		}
+		if got := code[d.Span.Start:d.Span.End]; got != "missing" {
+			t.Errorf("unknown-field diagnostic span = %q, want missing content", got)
+		}
+		line := strings.Count(code[:d.Span.Start], "\n")
+		if seenLine[line] {
+			t.Errorf("duplicate unknown-field on line %d: %+v", line+1, res.Diagnostics)
+		}
+		seenLine[line] = true
+	}
+}

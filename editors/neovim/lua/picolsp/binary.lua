@@ -43,14 +43,14 @@ function M.resolve(opts, deps)
     end
     return opts.cmd, nil, "cmd"
   end
-  local on_path = deps.exepath("picolsp")
-  if on_path and on_path ~= "" and deps.executable(on_path) then
-    return on_path, nil, "path"
-  end
   local version = opts.server_version or config.PINNED_SERVER_VERSION
   local verr = download.validate_version(version)
   if verr then
     return nil, verr, "cache"
+  end
+  local on_path = deps.exepath("picolsp")
+  if on_path and on_path ~= "" and deps.executable(on_path) then
+    return on_path, nil, "path"
   end
   local cached = download.cache_path(version, deps)
   if deps.exists(cached) and deps.executable(cached) then
@@ -83,6 +83,9 @@ function M.version_info(path, deps)
   local result = deps.system({ path, "version", "--json" })
   if not result or result.code ~= 0 then
     local detail = result and result.stderr and result.stderr ~= "" and (": " .. result.stderr) or ""
+    if result and result.code == 124 then
+      detail = string.format(": timed out after %dms", download.SYSTEM_TIMEOUT_MS)
+    end
     return nil,
       string.format(
         "could not read PicoLSP server version from %s (exit %s)%s",
@@ -118,8 +121,8 @@ function M.log_path(opts, deps)
 end
 
 local function ensure_parent_dir(path, deps)
-  local dir = path:match("^(.*)/[^/]+$")
-  if dir and dir ~= "" then
+  local dir = vim.fs.dirname(path)
+  if dir and dir ~= "" and dir ~= "." then
     local ok, err = deps.mkdir(dir)
     if not ok then
       return nil, err

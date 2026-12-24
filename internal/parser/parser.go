@@ -365,12 +365,18 @@ func (p *parser) shorthandConditionOK(cond *Node) bool {
 	}
 	depth := 0
 	closedFirst := false
-	for i := range p.tokens {
+	lo := sort.Search(len(p.tokens), func(i int) bool {
+		return p.tokens[i].Span.Start >= cond.Span.Start
+	})
+	for i := lo; i < len(p.tokens); i++ {
 		tok := &p.tokens[i]
+		if tok.Span.Start >= cond.Span.End {
+			break
+		}
 		if tok.Kind.IsTrivia() {
 			continue
 		}
-		if tok.Span.Start < cond.Span.Start || tok.Span.End > cond.Span.End {
+		if tok.Span.End > cond.Span.End {
 			continue
 		}
 		if tok.Kind == lexer.TokenOperator && tok.Text == "(" {

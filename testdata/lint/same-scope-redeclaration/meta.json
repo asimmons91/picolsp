@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "same-scope-redeclaration",
+  "code": "same-scope-redeclaration",
+  "description": "same-scope-redeclaration lint rule positive and negative cases",
+  "tags": [
+    "lint",
+    "recommended",
+    "diagnostic"
+  ],
+  "preset": "recommended",
+  "expected": {
+    "golden": "diagnostics.golden.json",
+    "positive": "main.lua",
+    "negative": "negative.lua"
+  },
+  "notes": "Corpus entry for same-scope-redeclaration; golden diagnostics include code, severity, message, span, and fix availability."
+}

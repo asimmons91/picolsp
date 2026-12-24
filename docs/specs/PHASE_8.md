@@ -177,14 +177,14 @@ schedule):
     PRs): run each fuzz target for a short fixed duration (default 30s per
     target; overridable input) using `go test -fuzz=... -fuzztime=...`;
     upload crash artifacts on failure.
-  - `benchmark` (`main` pushes only; not PRs): run the benchmark suite
-    with `-count=10` on ubuntu-latest, compare against baseline from
-    `benchmarks` branch via `benchstat`. **Gate:** fail on statistically
-    significant (p ≤ 0.05) regression >25% in `sec/op` or >30% in `B/op`/
-    `allocs/op` for any tracked benchmark; 15–25% time regressions reported
-    as warnings; flaky/noisy results flagged for manual review. Main pushes
-    update the baseline file on the `benchmarks` branch after a successful
-    gate. No external dashboard.
+  - `benchmark` (manual `workflow_dispatch` only; not PRs or `main` pushes):
+    run the benchmark suite with `-count=10` on ubuntu-latest, compare against
+    baseline from `benchmarks` branch via `benchstat`. **Gate:** fail on
+    statistically significant (p ≤ 0.05) regression >25% in `sec/op` or >30%
+    in `B/op`/`allocs/op` for any tracked benchmark; 15–25% time regressions
+    reported as warnings; flaky/noisy results flagged for manual review. A
+    dispatch on `main` updates the baseline file on the `benchmarks` branch
+    after a successful gate. No external dashboard.
   - `govulncheck` (`golang.org/x/vuln/cmd/govulncheck`) and
     `.github/dependabot.yml` for Go modules/GitHub Actions/plugin deps
     (weekly schedule; no auto-merge).
@@ -345,7 +345,7 @@ Phase 8 is complete when:
    (both PATH and verified download), and VS Code VSIX install (bundled
    binary + `binaryPath` override); results recorded.
 3. **CI gates:** `ci.yml` jobs (`fmt-vet`, `lint`, `test` matrix,
-   `cross-build`, `plugins`, `benchmark` gate, scheduled fuzz/vuln) are
+   `cross-build`, `plugins`, manual `benchmark` job, scheduled fuzz/vuln) are
    enforced/documented; `.golangci.yml`, benchmark baseline branch, fuzz
    task script, Dependabot config exist and work.
 4. **PICO-8 update loop:** `docs/RELEASING.md` contains the update checklist
@@ -384,12 +384,13 @@ Phase 8 is complete when:
   vet/race tests), `lint`, `test` (ubuntu-latest race tests + build/CLI
   smoke), `cross-build`, `plugins`
   (Neovim headless; VS Code unit/build, Xvfb extension-host smoke, one-target
-  VSIX packaging/verification), `benchmark` (`main` pushes only, CPU-agnostic
-  `benchstat -ignore cpu` comparison via `scripts/benchmark-gate.mjs`,
-  skipping `sec/op` timing gates with a warning when the runner `cpu:` differs
-  from baseline while keeping allocation gates, artifact upload, main baseline
-  update to orphan `benchmarks` branch via
-  `scripts/publish-benchmark-baseline.sh`; warns/skips when baseline absent),
+  VSIX packaging/verification), `benchmark` (manual `workflow_dispatch` only,
+  CPU-agnostic `benchstat -ignore cpu` comparison via
+  `scripts/benchmark-gate.mjs`, skipping `sec/op` timing gates with a warning
+  when the runner `cpu:` differs from baseline while keeping allocation gates,
+  artifact upload, main-dispatch baseline update to orphan `benchmarks` branch
+  via `scripts/publish-benchmark-baseline.sh`; warns/skips when baseline
+  absent),
   main/dispatch `fuzz-smoke`, and `govulncheck`. `.github/workflows/schedule.yml`
   runs weekly/manual fuzz-smoke and govulncheck. `.github/dependabot.yml`
   covers Go modules, Actions, and `editors/vscode` npm dependencies.
@@ -414,9 +415,9 @@ Phase 8 is complete when:
   and plugin publishing are triggered separately by the maintainer; VS Code
   release assets are attached to GitHub Releases only (no Marketplace/Open VSX
   publishing steps); `CODE_OF_CONDUCT.md` contact is the maintainer GitHub
-  profile `@asimmons91` (no email); benchmark baseline is auto-seeded/updated
-  by CI on `main` with missing baseline warning/skip on PRs; local validation
-  tools pinned in `mise.toml` (`goreleaser 2.20.7`, `golangci-lint 2.16.0`,
+  profile `@asimmons91` (no email); benchmark baseline is seeded/updated by a
+  manual CI `workflow_dispatch` on `main`, with missing-baseline warning/skip;
+  local validation tools pinned in `mise.toml` (`goreleaser 2.20.7`, `golangci-lint 2.16.0`,
   `cosign 3.1.7`, `syft 1.58.0`, `actionlint 1.7.12`, `govulncheck v1.11.0`,
   `benchstat` pseudo-version, `neovim 0.13.0`); CI test execution is
   Linux-only (macOS/Windows test runners dropped to keep CI simple, while
@@ -437,5 +438,5 @@ Phase 8 is complete when:
 - **Deferred/not executed by decision:** immutable tags, GitHub Release
   creation, keyless OIDC signing in CI, published server assets for VSIX
   download, post-release verification from published artifacts, and
-  marketplace/Open VSX publishing. CI on `main` will seed the `benchmarks`
-  branch; PRs warn until it exists.
+  marketplace/Open VSX publishing. A manual CI `benchmark` dispatch on `main`
+  will seed the `benchmarks` branch; PRs and `main` pushes skip benchmarks.

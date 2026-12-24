@@ -1,0 +1,12 @@
+[
+  {
+    "file": "main.lua",
+    "code": "must-use-call",
+    "severity": "warning",
+    "message": "return value of 'btn' is unused",
+    "start": 0,
+    "end": 6,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

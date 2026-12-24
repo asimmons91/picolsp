@@ -1,0 +1,32 @@
+[
+  {
+    "file": "main.lua",
+    "code": "unused-local",
+    "severity": "hint",
+    "message": "local 'x' is never used",
+    "start": 6,
+    "end": 7,
+    "fixAvailable": false,
+    "autoFixable": false
+  },
+  {
+    "file": "main.lua",
+    "code": "print-shorthand",
+    "severity": "hint",
+    "message": "use ? print shorthand instead of print()",
+    "start": 10,
+    "end": 18,
+    "fixAvailable": false,
+    "autoFixable": true
+  },
+  {
+    "file": "main.lua",
+    "code": "unused-local",
+    "severity": "hint",
+    "message": "local 'y' is never used",
+    "start": 38,
+    "end": 39,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

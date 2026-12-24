@@ -23,14 +23,14 @@ type SemanticToken struct {
 	Modifiers []string
 }
 
-// SemanticTokenTypes is the fixed Phase 6 legend order.
+// SemanticTokenTypes is the fixed semantic-token legend order.
 var SemanticTokenTypes = []string{
 	"keyword", "comment", "string", "number", "operator", "function", "method",
 	"variable", "parameter", "property", "type", "class", "enum", "enumMember",
 	"typeParameter", "label", "macro",
 }
 
-// SemanticTokenModifiers is the fixed Phase 6 modifier order.
+// SemanticTokenModifiers is the fixed semantic-token modifier order.
 var SemanticTokenModifiers = []string{
 	"declaration", "defaultLibrary", "deprecated", "documentation",
 }

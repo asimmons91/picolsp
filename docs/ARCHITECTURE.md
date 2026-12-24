@@ -124,8 +124,8 @@ exception is editor file-rename rewriting of the filename portion of
 - Fuzz targets cover lexer, parser, counting, cart parsing, assembly, and
   LuaCATS; benchmarks cover max-size cart analysis and workspace operations.
 - CI runs formatting/vet, lint, race tests, plugin tests/packaging smoke,
-  benchmarks, fuzzing smoke (main/schedule), and vulnerability scanning; see
-  [`docs/RELEASING.md`](RELEASING.md) and `mise.toml`.
+  manual benchmarks, fuzzing smoke (main/schedule), and vulnerability
+  scanning; see [`docs/RELEASING.md`](RELEASING.md) and `mise.toml`.
 
 ## Contributor references
 

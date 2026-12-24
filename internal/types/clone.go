@@ -13,6 +13,20 @@ type envCloneState struct {
 	types      map[*Type]*Type
 	sigs       map[*Signature]*Signature
 	typeParams map[*TypeParam]*TypeParam
+	branch     bool
+	guard      *branchGuard
+}
+
+// newBranchCloneState builds a lightweight clone state for one control-flow
+// branch. Structural types that can be mutated are cloned, while immutable
+// catalog/meta class, alias, enum, and global definitions stay shared and are
+// protected on mutation by the branch guard.
+func newBranchCloneState(e *Env, guard *branchGuard) *envCloneState {
+	return &envCloneState{
+		env:    e,
+		branch: true,
+		guard:  guard,
+	}
 }
 
 func (e *Env) cloneState() *envCloneState {
@@ -186,6 +200,9 @@ func (ec *envCloneState) cloneTypeParam(tp *TypeParam) *TypeParam {
 		return cp
 	}
 	cp := &TypeParam{Name: tp.Name}
+	if ec.typeParams == nil {
+		ec.typeParams = map[*TypeParam]*TypeParam{}
+	}
 	ec.typeParams[tp] = cp
 	cp.Constraint = ec.cloneType(tp.Constraint)
 	return cp
@@ -194,6 +211,17 @@ func (ec *envCloneState) cloneTypeParam(tp *TypeParam) *TypeParam {
 func (ec *envCloneState) cloneType(t *Type) *Type {
 	if t == nil {
 		return nil
+	}
+	if ec.branch {
+		switch t.Kind {
+		case KindNil, KindBoolean, KindNumber, KindString, KindThread, KindAny, KindUnknown, KindError, KindLiteral, KindInvalid:
+			// Immutable scalar types can be shared safely; checker mutations
+			// clone or replace them before changing any fields.
+			return t
+		}
+	}
+	if ec.types == nil {
+		ec.types = map[*Type]*Type{}
 	}
 	if cp, ok := ec.types[t]; ok {
 		return cp
@@ -206,14 +234,26 @@ func (ec *envCloneState) cloneType(t *Type) *Type {
 	switch t.Kind {
 	case KindClass:
 		if t.Class != nil {
-			cp.Class = ec.cloneClassDef(t.Class)
+			if ec.branch {
+				cp.Class = t.Class
+			} else {
+				cp.Class = ec.cloneClassDef(t.Class)
+			}
 		}
 		cp.TypeArgs = ec.cloneTypes(t.TypeArgs)
 	case KindAlias:
-		cp.Alias = ec.cloneAlias(t.Alias)
+		if ec.branch {
+			cp.Alias = t.Alias
+		} else {
+			cp.Alias = ec.cloneAlias(t.Alias)
+		}
 		cp.TypeArgs = ec.cloneTypes(t.TypeArgs)
 	case KindEnum:
-		cp.Enum = ec.cloneEnum(t.Enum)
+		if ec.branch {
+			cp.Enum = t.Enum
+		} else {
+			cp.Enum = ec.cloneEnum(t.Enum)
+		}
 		cp.TypeArgs = ec.cloneTypes(t.TypeArgs)
 	case KindTypeParam:
 		cp.TypeParam = ec.cloneTypeParam(t.TypeParam)
@@ -227,7 +267,11 @@ func (ec *envCloneState) cloneType(t *Type) *Type {
 				Open:       t.Shape.Open, Array: t.Shape.Array,
 			}
 			if t.Shape.Class != nil {
-				s.Class = ec.cloneClassDef(t.Shape.Class)
+				if ec.branch {
+					s.Class = t.Shape.Class
+				} else {
+					s.Class = ec.cloneClassDef(t.Shape.Class)
+				}
 			}
 			for k, f := range t.Shape.Fields {
 				s.Fields[k] = ec.cloneField(f)
@@ -237,6 +281,9 @@ func (ec *envCloneState) cloneType(t *Type) *Type {
 			}
 			s.Elem = ec.cloneType(t.Shape.Elem)
 			cp.Shape = s
+			if ec.branch && ec.guard != nil {
+				ec.guard.ownShape(s)
+			}
 		}
 	case KindFunction:
 		if t.Func != nil {
@@ -331,6 +378,9 @@ func (ec *envCloneState) cloneSignature(sig *Signature) *Signature {
 		return cp
 	}
 	cp := *sig
+	if ec.sigs == nil {
+		ec.sigs = map[*Signature]*Signature{}
+	}
 	ec.sigs[sig] = &cp
 	cp.Params = nil
 	for _, p := range sig.Params {

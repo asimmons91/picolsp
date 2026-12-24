@@ -30,7 +30,8 @@ embedded PICO-8 0.2.7 API catalog.
   default, unary sign-folding invariant), lint quick fixes and save-time
   auto-fix, semantic tokens, inlay hints, folding ranges, and workspace
   file-rename `#include` rewrites.
-- **CLI tools:** `picolsp tokens` and `picolsp check` for scripts and CI.
+- **CLI tools:** `picolsp tokens`, `picolsp check`, and `picolsp format` for
+  scripts and CI.
 
 ## Supported versions and platforms
 
@@ -192,6 +193,7 @@ examples, and severity codes are in
 picolsp version [--json]          # server and supported PICO-8 versions
 picolsp tokens [--json] FILE...   # count tokens/chars; .p8 carts use includes
 picolsp check [--json] FILE...    # cart/include/syntax/budget/type/lint diagnostics
+picolsp format [OPTIONS] PATH...  # format .p8 carts and .lua files
 picolsp                           # LSP server over stdio (same as --stdio)
 ```
 
@@ -241,8 +243,8 @@ and [docs/specs/linting.md](docs/specs/linting.md).
   editor settings reference, globs, meta files, severity codes
 - [`docs/specs/linting.md`](docs/specs/linting.md) — lint rule catalog,
   presets, quick fixes, and token-saving/formatter interaction
-- [`docs/CLI.md`](docs/CLI.md) — `tokens`, `check`, `version`, server flags,
-  JSON outputs, exit codes
+- [`docs/CLI.md`](docs/CLI.md) — `tokens`, `check`, `format`, `version`,
+  server flags, JSON/diff outputs, exit codes
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) — common problems and
   diagnostics collection
 - [`editors/neovim/README.md`](editors/neovim/README.md) — Neovim plugin

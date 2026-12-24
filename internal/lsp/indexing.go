@@ -114,6 +114,10 @@ func (s *Server) WorkDoneProgressCancel(_ context.Context, params *protocol.Work
 	s.cancelBackgroundIndex()
 	s.mu.Lock()
 	s.indexPending = false
+	// Cancelling an in-flight scan leaves the previous snapshot stale relative
+	// to any config/folder changes that triggered it; force the next request to
+	// rebuild synchronously.
+	s.snap = nil
 	if s.snapCh != nil {
 		close(s.snapCh)
 	}
@@ -130,12 +134,27 @@ func (s *Server) markIndexPending() {
 
 func (s *Server) cancelBackgroundIndex() {
 	s.indexMu.Lock()
-	s.indexGen++
 	if s.indexCancel != nil {
 		s.indexCancel()
 		s.indexCancel = nil
 	}
 	s.indexMu.Unlock()
+}
+
+func (s *Server) cancelSessionWork() {
+	s.cancelBackgroundIndex()
+	s.mu.Lock()
+	cancel := s.sessCancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.watchMu.Lock()
+	if s.watchTimer != nil {
+		s.watchTimer.Stop()
+		s.watchTimer = nil
+	}
+	s.watchMu.Unlock()
 }
 
 func stringPtr(s string) *string { return &s }
@@ -154,12 +173,48 @@ func (s *Server) supportsProgress() bool {
 	return s.supportsWorkDoneProgress
 }
 
-func (s *Server) sendIndexProgress(ctx context.Context, value any) {
-	if _, ok := protocol.ClientFromContext(ctx); !ok {
+func (s *Server) beginIndexProgress(ctx, bgCtx context.Context, gen int, client protocol.Client) {
+	// Serialize WorkDoneProgressCreate and Begin with progress writes from
+	// other generations while keeping cancellation paths lock-free.
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
+	s.indexMu.Lock()
+	current := s.indexGen == gen
+	s.indexMu.Unlock()
+	if !current {
 		return
 	}
+	_ = client.WorkDoneProgressCreate(bgCtx, &protocol.WorkDoneProgressCreateParams{
+		Token: protocol.String(IndexProgressToken),
+	})
+	s.indexMu.Lock()
+	current = s.indexGen == gen
+	s.indexMu.Unlock()
+	if !current {
+		return
+	}
+	cancellable := true
+	params := &protocol.ProgressParams{
+		Token: protocol.String(IndexProgressToken),
+		Value: progressValue(protocol.WorkDoneProgressBegin{
+			Kind: "begin", Title: "Indexing PICO-8 workspace",
+			Cancellable: &cancellable, Message: stringPtr("starting"),
+		}),
+	}
+	_ = client.Progress(ctx, params)
+}
+
+func (s *Server) sendIndexProgress(ctx context.Context, gen int, value any) {
 	client, ok := protocol.ClientFromContext(ctx)
 	if !ok || client == nil {
+		return
+	}
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
+	s.indexMu.Lock()
+	current := s.indexGen == gen
+	s.indexMu.Unlock()
+	if !current {
 		return
 	}
 	params := &protocol.ProgressParams{
@@ -190,35 +245,28 @@ func (s *Server) startBackgroundIndex(handlerCtx context.Context, after func(con
 		client, _ = protocol.ClientFromContext(ctx)
 	}
 	if reportProgress && client != nil {
-		_ = client.WorkDoneProgressCreate(bgCtx, &protocol.WorkDoneProgressCreateParams{
-			Token: protocol.String(IndexProgressToken),
-		})
-		cancellable := true
-		s.sendIndexProgress(ctx, protocol.WorkDoneProgressBegin{
-			Kind: "begin", Title: "Indexing PICO-8 workspace",
-			Cancellable: &cancellable, Message: stringPtr("starting"),
-		})
+		s.beginIndexProgress(ctx, bgCtx, gen, client)
 	}
 	go func() {
 		defer cancel()
 		snap, err := s.wm.SnapshotWithProgress(bgCtx, func(done, total int) {
-			if !reportProgress || client == nil {
+			if !reportProgress || client == nil || bgCtx.Err() != nil {
 				return
 			}
-			s.sendIndexProgress(ctx, protocol.WorkDoneProgressReport{
+			s.sendIndexProgress(ctx, gen, protocol.WorkDoneProgressReport{
 				Kind: "report", Message: stringPtr(fmt.Sprintf("%d/%d units", done, total)),
 			})
 		})
-		if err != nil {
+		if err != nil || bgCtx.Err() != nil || ctx.Err() != nil {
 			if reportProgress && client != nil {
-				s.sendIndexProgress(ctx, protocol.WorkDoneProgressEnd{
+				s.sendIndexProgress(ctx, gen, protocol.WorkDoneProgressEnd{
 					Kind: "end", Message: stringPtr("indexing cancelled"),
 				})
 			}
 			return
 		}
 		if reportProgress && client != nil {
-			s.sendIndexProgress(ctx, protocol.WorkDoneProgressEnd{
+			s.sendIndexProgress(ctx, gen, protocol.WorkDoneProgressEnd{
 				Kind: "end", Message: stringPtr("workspace indexed"),
 			})
 		}
@@ -226,7 +274,7 @@ func (s *Server) startBackgroundIndex(handlerCtx context.Context, after func(con
 		s.indexMu.Lock()
 		current := s.indexGen == gen
 		s.indexMu.Unlock()
-		if !current || s.isShutdownRequested() {
+		if !current || bgCtx.Err() != nil || ctx.Err() != nil || s.isShutdownRequested() {
 			s.opMu.Unlock()
 			return
 		}

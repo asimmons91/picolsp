@@ -229,7 +229,7 @@ func (u *Unit) originSpanForFlat(flat source.Span) (string, source.Span, bool) {
 	return u.Assembled.Map.MapSpan(flat)
 }
 
-// CompleteAt computes Phase 3 completions for an origin document position.
+// CompleteAt computes completions for an origin document position.
 func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	empty := &CompletionResult{IsIncomplete: false, Items: []CompletionItem{}}
 	if u == nil || u.Symbols == nil {
@@ -587,7 +587,7 @@ func sortCompletionItems(items []CompletionItem) {
 func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerChar byte, prefix, replaceURI string, replaceSpan source.Span) []CompletionItem {
 	tokens := idx.Unit.Tree.Tokens
 	// Typed/annotated receivers (classes, closed table shapes, string, meta
-	// definitions) use Phase 4 member resolution directly.
+	// definitions) use member resolution directly.
 	var typedReceiver *types.Type
 	if idx.Unit != nil && idx.Unit.TypeInfo != nil {
 		typedReceiver = idx.Unit.TypeInfo.ReceiverType(triggerPos)
@@ -603,7 +603,7 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 					return nil
 				}
 				// Dynamic escape on a static table prefix still falls back to
-				// Phase 3 source-order member snapshots.
+				// source-order member snapshots.
 			} else if !receiverIsOpenInferredTable(typedReceiver) {
 				members, known := types.EnumerateMembers(typedReceiver, idx.Unit.TypeEnv)
 				if !known {
@@ -620,7 +620,7 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 			}
 		}
 	}
-	// Phase 3 static member resolution is source-order aware for inferred/open
+	// Static member resolution is source-order aware for inferred/open
 	// tables and string receivers.
 	receiver, isString, ok := idx.resolveReceiverBefore(tokens, triggerPos)
 	if !ok {
@@ -1005,7 +1005,7 @@ func (idx *SymbolIndex) resolveLocalAt(scope *Scope, name string, offset int) *B
 
 // --- hover ---
 
-// HoverAt returns the Phase 3 symbol hover for an origin document position.
+// HoverAt returns the symbol hover for an origin document position.
 func (u *Unit) HoverAt(uri string, offset int) *HoverResult {
 	if u == nil || u.Symbols == nil {
 		return nil

@@ -1,0 +1,12 @@
+[
+  {
+    "file": "main.lua",
+    "code": "conflicting-callbacks",
+    "severity": "warning",
+    "message": "_update is ignored because _update60 is defined",
+    "start": 9,
+    "end": 16,
+    "fixAvailable": false,
+    "autoFixable": false
+  }
+]

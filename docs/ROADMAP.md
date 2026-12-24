@@ -962,7 +962,7 @@ support.
   results, `testdata/workspace/` golden fixtures, watcher/file-lifecycle and
   progress/cancellation integration tests, cache eviction/content hashes,
   150 ms debounce, one shared `picolsp/index` progress token, and
-  `BenchmarkPhase5*` baselines.
+  `internal/refactor` workspace/rename benchmarks.
 
 ---
 
@@ -1426,8 +1426,9 @@ sustainable as a hobby project across Pico-8 and editor changes.
 - Not executed by maintainer decision: creating immutable tags/GitHub
   Releases, keyless cosign signing in CI, published-artifact clean-install
   verification, and marketplace/Open VSX publishing (VS Code VSIX assets are
-  attached to GitHub Releases only). CI on `main` will seed the `benchmarks`
-  branch; pull requests warn/skip until it exists.
+  attached to GitHub Releases only). A manual CI `benchmark` dispatch on
+  `main` will seed the `benchmarks` branch; pushes and pull requests skip
+  benchmarks until it exists.
 - Deferred candidates live in [BACKLOG.md](BACKLOG.md); historical PICO-8
   profiles, binary cart import/write, and richer optional plugins remain
   deferred as documented.

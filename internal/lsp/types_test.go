@@ -244,7 +244,7 @@ func TestLSPTypeSeverityOverridesDeprecatedAndDirectiveSuppression(t *testing.T)
 	}
 }
 
-func TestRound2LSPMetaDiskEventRefreshAndDiagnosticClearing(t *testing.T) {
+func TestLSPMetaDiskEventRefreshAndDiagnosticClearing(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, ".picolsp.json"), `{"metaFiles":["*.meta.lua"],"lint":{"preset":"off"}}`)
 	metaPath := filepath.Join(root, "game.meta.lua")

@@ -1,0 +1,14 @@
+[
+  {
+    "file": "main.lua",
+    "code": "type-check-inside-call",
+    "severity": "warning",
+    "message": "comparison is evaluated inside type(); did you mean type(...) == \"number\"?",
+    "start": 18,
+    "end": 31,
+    "fixAvailable": true,
+    "autoFixable": true,
+    "fixEditCount": 1,
+    "fixTitle": "Move comparison outside type()"
+  }
+]

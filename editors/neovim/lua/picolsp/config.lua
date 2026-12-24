@@ -24,6 +24,33 @@ local function is_string(v)
   return type(v) == "string"
 end
 
+local ARRAY_SETTING_KEYS = {
+  standaloneLuaGlobs = true,
+  exclude = true,
+  metaFiles = true,
+}
+
+-- Neovim encodes empty Lua tables as JSON arrays. Server settings contain
+-- nested objects (budget, diagnostics.severities, lint.options, ...), so mark
+-- empty object tables recursively while leaving known array settings as arrays.
+local function mark_empty_objects(value, key)
+  if type(value) ~= "table" then
+    return value
+  end
+  if next(value) == nil then
+    if ARRAY_SETTING_KEYS[key] then
+      return value
+    end
+    return vim.empty_dict()
+  end
+  for k, v in pairs(value) do
+    if type(v) == "table" then
+      value[k] = mark_empty_objects(v, k)
+    end
+  end
+  return value
+end
+
 --- Merge and validate setup options with defaults.
 function M.resolve(opts)
   opts = opts or {}
@@ -43,11 +70,7 @@ function M.resolve(opts)
     end
     out.settings = vim.deepcopy(opts.settings)
   end
-  -- Neovim encodes an empty Lua table as an array; ensure the top-level
-  -- picolsp settings object is sent as `{}` rather than `[]`.
-  if next(out.settings) == nil then
-    out.settings = vim.empty_dict()
-  end
+  out.settings = mark_empty_objects(out.settings, "settings")
   if opts.auto_download ~= nil then
     if type(opts.auto_download) ~= "boolean" then
       error("picolsp.setup: auto_download must be a boolean")

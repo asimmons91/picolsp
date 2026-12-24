@@ -66,7 +66,7 @@ type OriginDiagnostic struct {
 }
 
 // IncludeInfo records a resolved top-level include directive for optional
-// include-filename go-to-definition (Phase 3).
+// include-filename go-to-definition.
 type IncludeInfo struct {
 	DirectiveSpan source.Span // origin root span of the directive line content
 	FilenameSpan  source.Span // origin root span of the filename portion

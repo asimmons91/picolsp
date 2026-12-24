@@ -60,7 +60,7 @@ const (
 )
 
 // Options controls formatting. Indentation comes from TabSize/InsertSpaces;
-// zero-valued formatting options receive Phase 9 defaults.
+// zero-valued formatting options receive built-in defaults.
 type Options struct {
 	TabSize                 int
 	InsertSpaces            bool
@@ -74,7 +74,7 @@ type Options struct {
 	SortRequires            bool
 }
 
-// DefaultOptions returns the Phase 9 built-in formatter defaults.
+// DefaultOptions returns the built-in formatter defaults.
 func DefaultOptions() Options {
 	return Options{
 		TabSize:                 2,
