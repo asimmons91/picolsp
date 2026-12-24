@@ -2,9 +2,17 @@
 
 ## Unreleased
 
+## 0.5.0
+
+- Bundles PicoLSP server 0.5.0.
+- Added `picolsp.lint.preset`/`picolsp.lint.options` settings, documented
+  built-in quick-fix UI, and contributed language-scoped
+  `editor.codeActionsOnSave` defaults enabling `source.fixAll.picolsp`
+  (`"explicit"`) for `[pico8]`/`[pico8-lua]` (overridable/disableable with
+  language-scoped VS Code settings).
 - Added `picolsp.formatter.*` settings bridged to the server's `formatter`
   configuration section with client-side validation and explicit override
-  semantics.
+  semantics. Updated `formatter.callParentheses` default to `none`.
 - Documented and tested standard LSP document/range formatting and VS Code's
   built-in `editor.formatOnSave` support for PicoLSP languages.
 

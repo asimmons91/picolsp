@@ -93,8 +93,8 @@ async function run() {
   // Version info command returns extension/server/PICO-8/protocol versions.
   const versionLines = await vscode.commands.executeCommand("picolsp.showVersionInfo");
   const versionText = Array.isArray(versionLines) ? versionLines.join("\n") : String(versionLines ?? "");
-  assert(versionText.includes("PicoLSP extension version: 0.4.0"), "version info missing extension version");
-  assert(versionText.includes("Server version: 0.4.0"), "version info missing server version");
+  assert(versionText.includes("PicoLSP extension version: 0.5.0"), "version info missing extension version");
+  assert(versionText.includes("Server version: 0.5.0"), "version info missing server version");
   assert(versionText.includes("Target PICO-8 version: 0.2.7"), "version info missing target PICO-8 version");
   assert(versionText.includes("extension [1], server [1]"), "version info missing protocol versions");
 
@@ -418,7 +418,7 @@ async function run() {
       api.compatibility &&
       api.compatibility.reason === "server-too-old" &&
       api.compatibility.customEnabled === false &&
-      api.compatibility.serverVersion === "0.3.0"
+      api.compatibility.serverVersion === "0.4.0"
     );
   });
   const oldGame = await vscode.workspace.openTextDocument(gameUri);

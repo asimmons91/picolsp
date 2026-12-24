@@ -286,7 +286,7 @@ changes to seed state; push notifications keep it updated.
   plugin version checks:
 
 ```json
-{"schemaVersion":1,"serverVersion":"0.4.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}
+{"schemaVersion":1,"serverVersion":"0.5.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}
 ```
 
 - 2026-12-18: Initial Phase 0 outline from roadmap decisions.

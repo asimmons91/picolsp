@@ -1,6 +1,6 @@
-export const EXTENSION_VERSION = "0.4.0";
-export const MIN_SERVER_VERSION = "0.4.0";
-export const PINNED_SERVER_VERSION = "0.4.0";
+export const EXTENSION_VERSION = "0.5.0";
+export const MIN_SERVER_VERSION = "0.5.0";
+export const PINNED_SERVER_VERSION = "0.5.0";
 export const SUPPORTED_BUDGET_PROTOCOL_VERSIONS = [1];
 export const TARGET_PICO8_VERSION = "0.2.7";
 export const DEFAULT_WARNING_THRESHOLD = 90;

@@ -8,6 +8,8 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Server
 
 - Added the Phase 10 PICO-8-aware linter (`lint.preset` default
@@ -27,6 +29,12 @@ for `1.0.0`.
   options, `-- picolsp: ignore` directives, malformed-input sibling
   formatting, verification/idempotence checks, whole-statement range
   formatting, and token+character budget refusal messages.
+- Added the `picolsp format` CLI with file/directory/stdin inputs,
+  `.picolsp.json`/EditorConfig resolution, ignore/glob traversal,
+  `--check`/diff/JSON/summary output, byte-range complete-statement
+  formatting, and verification/budget refusal handling.
+- Fixed `mise run release-dry-run` snapshot version selection when namespaced
+  plugin tags share a commit with server tags.
 
 ### Neovim
 
@@ -103,5 +111,6 @@ for `1.0.0`.
   `typescript`, `@vscode/test-electron`, `@vscode/vsce`) and raised the
   minimum supported VS Code version to 1.150 (`engines.vscode: ^1.150.0`).
 
-[Unreleased]: https://github.com/asimmons91/picolsp/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/asimmons91/picolsp/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/asimmons91/picolsp/releases/tag/v0.5.0
 [0.4.0]: https://github.com/asimmons91/picolsp/releases/tag/v0.4.0

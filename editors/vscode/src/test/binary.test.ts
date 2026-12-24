@@ -31,11 +31,11 @@ describe("binary resolution", () => {
   it("parses and validates version --json output", () => {
     expect(
       parseVersionInfo(
-        '{"schemaVersion":1,"serverVersion":"0.4.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}\n',
+        '{"schemaVersion":1,"serverVersion":"0.5.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}\n',
       ),
     ).toEqual({
       schemaVersion: 1,
-      serverVersion: "0.4.0",
+      serverVersion: "0.5.0",
       pico8Version: "0.2.7",
       budgetProtocolVersions: [1],
     });
@@ -51,12 +51,12 @@ describe("binary resolution", () => {
       { binaryPath: override, extensionPath: dir, platform: "linux", arch: "x64" },
       {
         runVersionSync: () =>
-          '{"schemaVersion":1,"serverVersion":"0.4.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
+          '{"schemaVersion":1,"serverVersion":"0.5.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
       },
     );
     expect(resolution.source).toBe("override");
     expect(resolution.path).toBe(override);
-    expect(resolution.versionInfo?.serverVersion).toBe("0.4.0");
+    expect(resolution.versionInfo?.serverVersion).toBe("0.5.0");
     expect(resolution.versionError).toBeUndefined();
   });
 
@@ -80,7 +80,7 @@ describe("binary resolution", () => {
       { binaryPath: "", extensionPath: dir, platform: "linux", arch: "x64" },
       {
         runVersionSync: () =>
-          '{"schemaVersion":1,"serverVersion":"0.4.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
+          '{"schemaVersion":1,"serverVersion":"0.5.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
       },
     );
     expect(resolution.source).toBe("bundled");
@@ -119,10 +119,10 @@ describe("binary resolution", () => {
     const script = path.join(dir, "fake-picolsp");
     fs.writeFileSync(
       script,
-      '#!/bin/sh\nprintf \'%s\\n\' \'{"schemaVersion":1,"serverVersion":"0.4.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}\'\n',
+      '#!/bin/sh\nprintf \'%s\\n\' \'{"schemaVersion":1,"serverVersion":"0.5.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}\'\n',
     );
     fs.chmodSync(script, 0o755);
     const info = inspectBinary(script);
-    expect(info.serverVersion).toBe("0.4.0");
+    expect(info.serverVersion).toBe("0.5.0");
   });
 });

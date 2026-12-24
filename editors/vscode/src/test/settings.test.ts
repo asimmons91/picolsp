@@ -202,7 +202,7 @@ describe("settings mapping", () => {
 
 describe("version checks", () => {
   it("parses and compares SemVer values", () => {
-    expect(parseSemver("0.4.0")).toEqual({ major: 0, minor: 4, patch: 0, prerelease: undefined });
+    expect(parseSemver("0.5.0")).toEqual({ major: 0, minor: 5, patch: 0, prerelease: undefined });
     expect(parseSemver("v1.2.3-rc.1+build")).toEqual({
       major: 1,
       minor: 2,
@@ -212,14 +212,14 @@ describe("version checks", () => {
     expect(parseSemver("dev")).toBeUndefined();
     expect(parseSemver("1.2")).toBeUndefined();
     expect(parseSemver("1.2.3.4")).toBeUndefined();
-    expect(compareVersions("0.4.0", "0.4.0")).toBe(0);
+    expect(compareVersions("0.5.0", "0.5.0")).toBe(0);
     expect(compareVersions("0.10.0", "0.9.0")).toBe(1);
-    expect(compareVersions("0.4.0-rc.1", "0.4.0")).toBe(-1);
-    expect(compareVersions("0.4.0-rc.1", "0.4.0-rc.2")).toBe(-1);
+    expect(compareVersions("0.5.0-rc.1", "0.5.0")).toBe(-1);
+    expect(compareVersions("0.5.0-rc.1", "0.5.0-rc.2")).toBe(-1);
     expect(compareVersions("bad", "1.0.0")).toBeUndefined();
-    expect(versionAtLeast("0.4.0", MIN_SERVER_VERSION)).toBe(true);
     expect(versionAtLeast("0.5.0", MIN_SERVER_VERSION)).toBe(true);
-    expect(versionAtLeast("0.3.9", MIN_SERVER_VERSION)).toBe(false);
+    expect(versionAtLeast("0.6.0", MIN_SERVER_VERSION)).toBe(true);
+    expect(versionAtLeast("0.4.9", MIN_SERVER_VERSION)).toBe(false);
     expect(versionAtLeast("dev", MIN_SERVER_VERSION)).toBeUndefined();
     expect(
       highestCommonProtocolVersion(SUPPORTED_BUDGET_PROTOCOL_VERSIONS, [2, 1]),
@@ -235,14 +235,14 @@ describe("version checks", () => {
 
     let result = evaluateServerCompatibility(
       {
-        serverInfo: { name: "picolsp", version: "0.4.0" },
+        serverInfo: { name: "picolsp", version: "0.5.0" },
         capabilities: { experimental: { picolsp: { budget: { versions: [1] } } } },
       },
       config,
       notify,
     );
     expect(result).toMatchObject({
-      serverVersion: "0.4.0",
+      serverVersion: "0.5.0",
       customEnabled: true,
       protocolVersion: 1,
       reason: "negotiated",
@@ -251,7 +251,7 @@ describe("version checks", () => {
 
     result = evaluateServerCompatibility(
       {
-        serverInfo: { version: "0.5.0" },
+        serverInfo: { version: "0.6.0" },
         capabilities: { experimental: { picolsp: { budget: { versions: [1, 2] } } } },
       },
       config,
@@ -263,7 +263,7 @@ describe("version checks", () => {
     notifications.length = 0;
     result = evaluateServerCompatibility(
       {
-        serverInfo: { version: "0.3.0" },
+        serverInfo: { version: "0.4.0" },
         capabilities: { experimental: { picolsp: { budget: { versions: [1] } } } },
       },
       config,
@@ -271,9 +271,9 @@ describe("version checks", () => {
     );
     expect(result).toMatchObject({ customEnabled: false, reason: "server-too-old" });
     expect(notifications[0].level).toBe("error");
-    expect(notifications[0].message).toContain("0.3.0");
     expect(notifications[0].message).toContain("0.4.0");
-    expect(notifications[0].message).toContain("VS Code extension 0.4.0");
+    expect(notifications[0].message).toContain("0.5.0");
+    expect(notifications[0].message).toContain("VS Code extension 0.5.0");
     expect(notifications[0].message).toContain("standard LSP features remain available");
 
     notifications.length = 0;
@@ -311,7 +311,7 @@ describe("version checks", () => {
     notifications.length = 0;
     result = evaluateServerCompatibility(
       {
-        serverInfo: { version: "0.4.0" },
+        serverInfo: { version: "0.5.0" },
         capabilities: {},
       },
       config,
@@ -326,7 +326,7 @@ describe("version checks", () => {
     });
     result = evaluateServerCompatibility(
       {
-        serverInfo: { version: "0.4.0" },
+        serverInfo: { version: "0.5.0" },
         capabilities: { experimental: { picolsp: { budget: { versions: [2] } } } },
       },
       disabled,

@@ -5,8 +5,8 @@ pure-Go Language Server Protocol (LSP) server. PicoLSP understands PICO-8
 Lua's dialect, `.p8` carts, `#include`s, token/character budgets, and the
 embedded PICO-8 0.2.7 API catalog.
 
-> **Initial release:** server **v0.4.0**, VS Code extension
-> **`vscode/v0.4.0`**, and Neovim plugin **`nvim/v0.4.0`**.
+> **Current release:** server **v0.5.0**, VS Code extension
+> **`vscode/v0.5.0`**, and Neovim plugin **`nvim/v0.5.0`**.
 
 ## What PicoLSP gives you
 
@@ -108,20 +108,20 @@ manual-LSP details.
   [LazyVim/lazy.nvim recipe](editors/neovim/README.md#lazyvim-and-lazynvim)
   for LazyVim setup.
 - **VS Code 1.150+:** download the platform-specific VSIX
-  (`picolsp-0.4.0-<target>.vsix`) attached to the `vscode/v0.4.0`
+  (`picolsp-0.5.0-<target>.vsix`) attached to the `vscode/v0.5.0`
   release and install it with VS Code, or build/package locally from
   [`editors/vscode/`](editors/vscode/README.md). The VSIX bundles the matching
   static server binary; `picolsp.binaryPath` overrides it.
   Marketplace/Open VSX publishing is not configured.
 - **Manual server binary:** download
-  `picolsp_0.4.0_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
+  `picolsp_0.5.0_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
   (Windows) from the server GitHub Releases, verify it against
   `checksums.txt`, unpack `picolsp`/`picolsp.exe`, and check
   `picolsp version --json`.
 - **`go install`:**
 
   ```sh
-  go install github.com/asimmons91/picolsp/cmd/picolsp@v0.4.0
+  go install github.com/asimmons91/picolsp/cmd/picolsp@v0.5.0
   ```
 
 - **From source:** `go build ./cmd/picolsp` (requires the Go toolchain in
@@ -210,7 +210,7 @@ stdin handling, and examples.
   explicit `pico8-lua`) language mode and that the server starts cleanly.
 - **Server not found / wrong version:** check `picolsp version --json`, the
   plugin binary resolution order, and the PicoLSP log output. Bundled plugins
-  require server version `0.4.0` or newer for optional custom budget features;
+  require server version `0.5.0` or newer for optional custom budget features;
   standard LSP features still work when custom budget features are disabled.
 - **Standalone `.lua` is inert:** outside a `.p8` workspace plain `lua` files
   need `pico8-lua`, **Enable for this Lua File** / `:PicoLSPEnableLua`, or

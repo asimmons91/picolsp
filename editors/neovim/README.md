@@ -20,7 +20,7 @@ example a local `editors/neovim` path package), then call `setup()`:
 require('picolsp').setup({
   -- cmd = '/absolute/path/to/picolsp', -- optional explicit override
   -- auto_download = false,              -- opt-in GitHub release download
-  -- server_version = '0.4.0',           -- pinned release version
+  -- server_version = '0.5.0',           -- pinned release version
   -- lua_attachment = 'auto',            -- auto | always | never
   -- format_on_save = true,              -- format attached buffers before write
   -- fix_on_save = true,                 -- apply safe lint auto-fixes before formatting
@@ -144,7 +144,7 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 
 1. `opts.cmd` explicit server binary path.
 2. `picolsp` executable on `PATH` (covers Mason or system installs).
-3. Cached `stdpath('data')/picolsp/0.4.0/picolsp[.exe]`.
+3. Cached `stdpath('data')/picolsp/0.5.0/picolsp[.exe]`.
 4. If `auto_download = true`, download and verify the pinned/configured
    version from GitHub Releases (see below); otherwise show an error with
    install instructions. Discovery/download failure never prevents Neovim
@@ -153,9 +153,9 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 ### Download contract and security
 
 Downloads use HTTPS from
-`https://github.com/asimmons91/picolsp/releases/download/v0.4.0/`:
+`https://github.com/asimmons91/picolsp/releases/download/v0.5.0/`:
 
-- `picolsp_0.4.0_<goos>_<goarch>.tar.gz` on Linux/Darwin, `.zip` on
+- `picolsp_0.5.0_<goos>_<goarch>.tar.gz` on Linux/Darwin, `.zip` on
   Windows (`goos` = `linux|darwin|windows`, `goarch` = `amd64|arm64`).
 - `checksums.txt` lists `<64-hex-sha256>  <asset-filename>` lines.
 - The archive SHA-256 is verified with `vim.fn.sha256` against `checksums.txt`
@@ -164,7 +164,7 @@ Downloads use HTTPS from
 - The archive is extracted into a temporary directory under the cache with
   `tar`/`unzip`; the extracted `picolsp[.exe]` is optionally checked against a
   published binary checksum line, marked executable, and atomically swapped
-  into `<cache>/0.4.0/picolsp[.exe]`. A failed check or extraction leaves
+  into `<cache>/0.5.0/picolsp[.exe]`. A failed check or extraction leaves
   any previous binary intact.
 - Other cached versions and unrelated temporary directories are left intact;
   only this install's temporary download/extract directory and lock are cleaned.
@@ -352,7 +352,7 @@ included files. Breakdown data comes from stored protocol snapshots only.
 On server initialization the plugin checks `serverInfo.version` and the
 server's `experimental.picolsp.budget.versions` capability:
 
-- A server older than `MIN_SERVER_VERSION` (`0.4.0`) or with no common
+- A server older than `MIN_SERVER_VERSION` (`0.5.0`) or with no common
   budget protocol version shows a clear error naming the plugin version,
   required minimum server version, and detected version, and disables custom
   budget features. Standard LSP features (code lens, diagnostics, hover)

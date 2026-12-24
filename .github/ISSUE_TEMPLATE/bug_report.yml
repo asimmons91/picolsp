@@ -23,7 +23,7 @@ body:
     attributes:
       label: PicoLSP server version
       description: Output of `picolsp version --json` or `picolsp version`.
-      placeholder: "0.4.0"
+      placeholder: "0.5.0"
     validations:
       required: true
   - type: input
@@ -31,7 +31,7 @@ body:
     attributes:
       label: Plugin/editor versions
       description: Neovim/plugin version and/or VS Code/extension version, or "CLI only"/"manual LSP".
-      placeholder: "Neovim 0.13.0 / picolsp.nvim 0.4.0; VS Code 1.100 / extension 0.4.0"
+      placeholder: "Neovim 0.13.0 / picolsp.nvim 0.5.0; VS Code 1.150+ / extension 0.5.0"
     validations:
       required: true
   - type: input
