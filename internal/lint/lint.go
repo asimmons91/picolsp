@@ -617,7 +617,20 @@ func (c *Context) combineFixAll(items []fixAllItem, origTokens, origChars int) m
 			return a.code < b.code
 		})
 		// Prefer token-saving/neutral fixes over token-increasing fixes; sort
-		// deterministic by span while dropping overlaps.
+		// deterministic by span while dropping overlaps. The only current
+		// token-increasing auto-fix is suspicious-reverse-loop, so validate it
+		// last and drop it first if the combined result fails verification.
+		ordered := make([]fixAllItem, 0, len(group))
+		for _, it := range group {
+			if it.d.code != "suspicious-reverse-loop" {
+				ordered = append(ordered, it)
+			}
+		}
+		for _, it := range group {
+			if it.d.code == "suspicious-reverse-loop" {
+				ordered = append(ordered, it)
+			}
+		}
 		var chosen []flatEdit
 		used := make([]source.Span, 0, len(group))
 		overlap := func(sp source.Span) bool {
@@ -628,7 +641,7 @@ func (c *Context) combineFixAll(items []fixAllItem, origTokens, origChars int) m
 			}
 			return false
 		}
-		for _, it := range group {
+		for _, it := range ordered {
 			if it.d.fix == nil {
 				continue
 			}
