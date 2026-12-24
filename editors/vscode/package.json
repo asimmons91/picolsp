@@ -2,7 +2,7 @@
   "name": "picolsp",
   "displayName": "PicoLSP",
   "description": "PICO-8 Lua language support powered by the PicoLSP language server.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "asimmons91",
   "license": "MIT",
   "repository": {

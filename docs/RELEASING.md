@@ -141,8 +141,10 @@ is required for the current release process.
 7. **Dry run:** before/at first release and after pipeline changes, run
    `mise run release-dry-run` (local snapshot artifacts + clean unpack +
    cosign local-key smoke + local `go install`), package/verify VSIXs, and
-   record results below. Actual tag/release/publish steps are triggered only
-   by the maintainer.
+   record results below. The dry-run script passes the latest server tag to
+   GoReleaser explicitly so namespaced plugin tags sharing a commit do not
+   produce an invalid snapshot version. Actual tag/release/publish steps are
+   triggered only by the maintainer.
 
 ## 4. CI, quality gates, benchmarks, and fuzzing
 

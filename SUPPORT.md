@@ -19,8 +19,8 @@ expectations.
   over stdio. Server binaries and VSIXs target Linux, macOS, and Windows on
   `amd64`/`arm64`.
 
-> **Current release:** server `v0.4.0`, VS Code extension `vscode/v0.4.0`,
-> and Neovim plugin `nvim/v0.4.0`.
+> **Current release:** server `v0.5.0`, VS Code extension `vscode/v0.5.0`,
+> and Neovim plugin `nvim/v0.5.0`.
 
 ## Where to get help
 

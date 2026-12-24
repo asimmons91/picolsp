@@ -13,7 +13,16 @@ goreleaser check
 
 echo "== Building snapshot release artifacts" >&2
 rm -rf dist
-goreleaser release --snapshot --clean --skip=publish,sign
+# Plugin tags use namespaced names (vscode/vX.Y.Z, nvim/vX.Y.Z) that share
+# commits with server tags. git describe may pick one of those, which
+# GoReleaser rejects as a version, so pass the latest valid server tag
+# explicitly for snapshot builds (falling back to a synthetic tag before the
+# first server release).
+dry_run_tag="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)"
+if [ -z "$dry_run_tag" ]; then
+  dry_run_tag="v0.0.0-dry-run"
+fi
+GORELEASER_CURRENT_TAG="$dry_run_tag" goreleaser release --snapshot --clean --skip=publish,sign
 
 version="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("dist/metadata.json","utf8")).version)')"
 echo "== Verifying release assets for ${version}" >&2

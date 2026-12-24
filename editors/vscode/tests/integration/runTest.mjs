@@ -44,8 +44,8 @@ async function main() {
   const serverPath = path.join(workDir, process.platform === "win32" ? "picolsp.exe" : "picolsp");
   const oldServerPath = path.join(workDir, process.platform === "win32" ? "picolsp-old.exe" : "picolsp-old");
   for (const [out, version] of [
-    [serverPath, "0.4.0"],
-    [oldServerPath, "0.3.0"],
+    [serverPath, "0.5.0"],
+    [oldServerPath, "0.4.0"],
   ]) {
     console.log(`building real PicoLSP server ${version} for extension-host smoke test`);
     run(

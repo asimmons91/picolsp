@@ -85,19 +85,19 @@ t.test("compatibility checks for unparseable, no-common, and disabled modes", fu
   t.eq(ok.protocol_version, 1)
   t.eq(notes[1].level, vim.log.levels.WARN)
   t.match(notes[1].msg, "could not determine server version", "unparseable warning")
-  t.match(notes[1].msg, "0%.4%.0", "minimum in warning")
+  t.match(notes[1].msg, "0%.5%.0", "minimum in warning")
 
   notes = {}
   ok = init.evaluate_compatibility({
-    serverInfo = { version = "0.3.0" },
+    serverInfo = { version = "0.4.0" },
     capabilities = { experimental = { picolsp = { budget = { versions = { 1 } } } } },
   }, opts, capture)
   t.eq(ok.custom_enabled, false)
   t.eq(ok.reason, "server-too-old")
   t.eq(notes[1].level, vim.log.levels.ERROR)
-  t.contains(notes[1].msg, "0.3.0")
   t.contains(notes[1].msg, "0.4.0")
-  t.contains(notes[1].msg, "Neovim plugin 0.4.0")
+  t.contains(notes[1].msg, "0.5.0")
+  t.contains(notes[1].msg, "Neovim plugin 0.5.0")
   t.contains(notes[1].msg, "standard LSP features remain available")
 
   notes = {}
@@ -115,7 +115,7 @@ t.test("compatibility checks for unparseable, no-common, and disabled modes", fu
   notes = {}
   local disabled_opts = config.resolve({ settings = { experimental = { budgetNotifications = false } } })
   ok = init.evaluate_compatibility({
-    serverInfo = { version = "0.4.0" },
+    serverInfo = { version = "0.5.0" },
     capabilities = { experimental = { picolsp = { budget = { versions = { 2 } } } } },
   }, disabled_opts, capture)
   t.eq(ok.custom_enabled, false)
@@ -124,7 +124,7 @@ t.test("compatibility checks for unparseable, no-common, and disabled modes", fu
 end)
 
 t.test("real server integration: attach, settings, statusline, commands, opt-in", function()
-  local bin = build_server("0.4.0")
+  local bin = build_server("0.5.0")
   local project = vim.fn.tempname()
   vim.fn.mkdir(project, "p")
   local game = project .. "/game.p8"
@@ -178,7 +178,7 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
     end
     local data = f:read("*a")
     f:close()
-    return data:find("PicoLSP Neovim plugin 0.4.0", 1, true) ~= nil
+    return data:find("PicoLSP Neovim plugin 0.5.0", 1, true) ~= nil
   end, "log header")
   -- :PicoLSPBudget creates a Markdown scratch buffer with canonical content.
   local budget_buf, md = require("picolsp.commands").budget()
@@ -203,8 +203,8 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   end
   -- Info includes plugin/server/PICO-8/protocol versions.
   local lines = table.concat(pico.info_lines(), "\n")
-  t.contains(lines, "PicoLSP plugin version: 0.4.0")
-  t.contains(lines, "Server version: 0.4.0")
+  t.contains(lines, "PicoLSP plugin version: 0.5.0")
+  t.contains(lines, "Server version: 0.5.0")
   t.contains(lines, "Target PICO-8 version: 0.2.7")
   t.contains(lines, "plugin [1], server [1]")
   -- Health check reports filetype detection, LSP config/enabled state, and binary.
@@ -286,7 +286,7 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
 end)
 
 t.test("real server integration: default empty settings are sent as an object", function()
-  local bin = build_server("0.4.0")
+  local bin = build_server("0.5.0")
   local project = vim.fn.tempname()
   vim.fn.mkdir(project, "p")
   local game = project .. "/game.p8"
@@ -316,7 +316,7 @@ t.test("real server integration: default empty settings are sent as an object", 
 end)
 
 t.test("real server integration: old server version disables custom features", function()
-  local bin = build_server("0.3.0")
+  local bin = build_server("0.4.0")
   local project = vim.fn.tempname()
   vim.fn.mkdir(project, "p")
   local game = project .. "/game.p8"
@@ -348,9 +348,9 @@ t.test("real server integration: old server version disables custom features", f
   t.eq(compat.reason, "server-too-old")
   local found = false
   for _, n in ipairs(notifications) do
-    if n.level == vim.log.levels.ERROR and n.msg:find("older than required minimum 0.4.0", 1, true) then
-      t.contains(n.msg, "0.3.0")
-      t.contains(n.msg, "Neovim plugin 0.4.0")
+    if n.level == vim.log.levels.ERROR and n.msg:find("older than required minimum 0.5.0", 1, true) then
+      t.contains(n.msg, "0.4.0")
+      t.contains(n.msg, "Neovim plugin 0.5.0")
       t.contains(n.msg, "standard LSP features remain available")
       found = true
       break
@@ -371,7 +371,7 @@ t.test("real server integration: old server version disables custom features", f
 end)
 
 t.test("real server integration: custom hook disabled keeps standard LSP", function()
-  local bin = build_server("0.4.0")
+  local bin = build_server("0.5.0")
   local project = vim.fn.tempname()
   vim.fn.mkdir(project, "p")
   local game = project .. "/game.p8"
@@ -416,7 +416,7 @@ t.test("real server integration: custom hook disabled keeps standard LSP", funct
 end)
 
 t.test("real server integration: lua_attachment overrides pre-setup workspace lua detection", function()
-  local bin = build_server("0.4.0")
+  local bin = build_server("0.5.0")
   local project = vim.fn.tempname()
   vim.fn.mkdir(project, "p")
   local game = project .. "/game.p8"
@@ -440,7 +440,7 @@ t.test("real server integration: lua_attachment overrides pre-setup workspace lu
 end)
 
 t.test("real server integration: fix and format on save default, disable, and error abort", function()
-  local bin = build_server("0.4.0")
+  local bin = build_server("0.5.0")
   local project = vim.fn.tempname()
   vim.fn.mkdir(project, "p")
   local game = project .. "/game.p8"

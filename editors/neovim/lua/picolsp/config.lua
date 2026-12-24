@@ -1,9 +1,9 @@
 -- Shared constants, defaults, and SemVer helpers for the PicoLSP Neovim plugin.
 local M = {}
 
-M.PLUGIN_VERSION = "0.4.0"
-M.MIN_SERVER_VERSION = "0.4.0"
-M.PINNED_SERVER_VERSION = "0.4.0"
+M.PLUGIN_VERSION = "0.5.0"
+M.MIN_SERVER_VERSION = "0.5.0"
+M.PINNED_SERVER_VERSION = "0.5.0"
 M.SUPPORTED_BUDGET_PROTOCOL_VERSIONS = { 1 }
 M.TARGET_PICO8_VERSION = "0.2.7"
 
