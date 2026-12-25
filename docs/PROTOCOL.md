@@ -1,21 +1,30 @@
-# PicoLSP Custom Budget Protocol
+# PicoLSP Custom Protocols
 
-**Status:** Stable (protocol version 1; Phase 7)
+**Status:** Stable (budget protocol v1; Phase 7; editing helper protocol v1;
+Phase 11)
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](IDEA.md), [PHASE_2.md](specs/PHASE_2.md),
-[PHASE_7.md](specs/PHASE_7.md),
+[PHASE_7.md](specs/PHASE_7.md), [PHASE_11.md](specs/PHASE_11.md),
 [schemas/picolsp-budget.schema.json](schemas/picolsp-budget.schema.json)
 
 ## 1. Purpose
 
-The optional, capability-negotiated extension to the standard LSP surface
-lets editor plugins display structured PICO-8 token/character budget data in
-status bars and detail views. Standard LSP alone (code lens, diagnostics,
-hover) remains complete budget feedback; clients that do not negotiate this
-protocol receive no custom messages and lose no core functionality.
+PicoLSP exposes two optional, capability-negotiated extensions to the standard
+LSP surface:
 
-The protocol is read-only display data: there are no client → server budget
-mutations.
+- The **budget protocol** (§§2–7) lets editor plugins display structured
+  PICO-8 token/character budget data in status bars and detail views. Standard
+  LSP alone (code lens, diagnostics, hover) remains complete budget feedback;
+  clients that do not negotiate this protocol receive no custom messages and
+  lose no core functionality.
+- The **editing helper protocol** (§8, `picolsp/enter`) lets the owned editor
+  plugins obtain parser-exact smart-Enter edit plans for PICO-8 code while
+  retaining synchronous plugin-local fallbacks. It is independent of the
+  budget protocol and `experimental.budgetNotifications`.
+
+The budget protocol is read-only display data: there are no client → server
+budget mutations. The editing helper returns edit plans only; clients remain
+responsible for applying them atomically.
 
 ## 2. Names, versions, and capability negotiation
 
@@ -282,6 +291,8 @@ changes to seed state; push notifications keep it updated.
   capability/argument fields.
 - Breaking changes bump the protocol version list and
   `protocolVersion`/`serverInfo` budgets.
+- Editing helper protocol versions are negotiated independently under
+  `experimental.picolsp.editing.versions`; the current version is `1`.
 - Version `1` also adds server CLI `picolsp version --json` schema v1 for
   plugin version checks:
 
@@ -289,7 +300,124 @@ changes to seed state; push notifications keep it updated.
 {"schemaVersion":1,"serverVersion":"0.5.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}
 ```
 
+## 8. Editing helper protocol (`picolsp/enter`, optional v1)
+
+### 8.1 Capability negotiation
+
+Client capability in `initialize`:
+
+```json
+{
+  "capabilities": {
+    "experimental": {
+      "picolsp": {
+        "editing": { "versions": [1] }
+      }
+    }
+  }
+}
+```
+
+Server capability returned in `InitializeResult.capabilities.experimental`
+when negotiated:
+
+```json
+{
+  "experimental": {
+    "picolsp": {
+      "editing": { "versions": [1] }
+    }
+  }
+}
+```
+
+- `versions` is a non-empty list of unique positive integer versions. Duplicate,
+  non-integer, empty, or malformed lists negotiate no common version.
+- Negotiation uses the highest common version with the server's `[1]` list and
+  is independent of the budget protocol and
+  `experimental.budgetNotifications`.
+- Clients must not send `picolsp/enter` unless the capability was negotiated.
+  Unknown JSON keys are ignored; additive optional fields stay in version 1.
+
+### 8.2 Request
+
+Method: `picolsp/enter`.
+
+```json
+{
+  "textDocument": { "uri": "file:///work/game.p8", "version": 7 },
+  "position": { "line": 3, "character": 12 },
+  "options": { "tabSize": 2, "insertSpaces": true }
+}
+```
+
+- `textDocument.version` must match the server's open-document overlay
+  version; a mismatch returns `ContentModified` (-32801).
+- `position` uses the negotiated LSP position encoding and must be an
+  end-of-line cursor position. Non-EOL or ineligible positions return
+  `status: "pass"`.
+- `options` follows LSP formatting-options semantics (`tabSize` defaults to
+  `2` when zero/missing and is bounded; `insertSpaces: false` uses one `\t`
+  per level). Line endings are preserved from the document.
+
+### 8.3 Response
+
+```json
+{
+  "protocolVersion": 1,
+  "status": "apply",
+  "edits": [
+    {
+      "range": {
+        "start": { "line": 3, "character": 12 },
+        "end": { "line": 3, "character": 12 }
+      },
+      "newText": "\n  \nend"
+    }
+  ],
+  "cursor": { "line": 4, "character": 2 }
+}
+```
+
+- `status: "apply"`: non-empty sorted non-overlapping `TextEdit[]` within the
+  document and Lua code regions, plus a post-edit cursor position. Edits insert
+  appropriate PICO-8 indentation/closers: standard openers insert `end`
+  (`until` for `repeat`), clauses insert indented bodies without closers,
+  inline-body openers insert only the indented body, and PICO-8 shorthand
+  `if`/`while` lines keep the same indentation with no closer.
+- `status: "pass"`: no special handling; clients perform normal Enter. Used for
+  ineligible documents/sections, non-code text, long strings/comments,
+  non-EOL positions, and ordinary lines needing no custom edit.
+- Malformed params and out-of-range positions return `InvalidParams`;
+  unavailable documents and unnegotiated calls return `RequestFailed`; stale
+  versions return `ContentModified`. Interactive edits are not rejected for
+  PICO-8 budget limits; normal diagnostics/budget feedback reports the result.
+- The server computes plans from the lossless CST/origin bytes, never edits
+  cart headers, non-code sections, `#include` directives, `-->8` marker text,
+  or long-token interiors, and supports included/standalone `.lua` documents.
+
+### 8.4 Client behavior and fallback
+
+- Plugins ship a synchronous local classifier as the baseline and fallback.
+  They use `picolsp/enter` only when negotiated and fall back locally on
+  missing capability, request error, timeout (default 100 ms), stale version,
+  or malformed/out-of-range responses.
+- A valid `status: "pass"` response is authoritative: perform normal Enter and
+  do not run the local classifier.
+- Validate `protocolVersion`, status, edit ordering/ranges, and post-edit
+  cursor before applying; discard stale responses if the document version or
+  cursor changed while in flight. Apply edits atomically in one undo step and
+  set the cursor to the returned position.
+- Fallback events are silent (debug logging only); per-Enter user error
+  notifications are not shown.
+- Standard LSP-only clients ignore this protocol and keep existing behavior.
+
+## 9. Change log
+
 - 2026-12-18: Initial Phase 0 outline from roadmap decisions.
 - 2026-12-23: Finalized v1 protocol schema, negotiation/config gating,
   notification/pull lifecycle, additive `occurrences` field, and examples for
   Phase 7.
+- 2026-12-25: Added optional Phase 11 editing helper protocol v1
+  (`picolsp/enter`), independent of the budget protocol, with client
+  validation/fallback requirements.

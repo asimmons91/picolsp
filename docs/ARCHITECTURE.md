@@ -27,7 +27,7 @@ lexer -> lossless CST -> error-tolerant parser  counting (tokens/chars)
 workspace snapshots (folders, configs, include graph, index, overlays)
                            |
                            v
-LSP handlers (internal/lsp) + optional custom budget protocol
+LSP handlers (internal/lsp) + optional custom protocols (budget, editing)
         /                                      \
   editor plugins                         CLI commands (tokens/check/version)
 ```
@@ -45,7 +45,7 @@ exception is editor file-rename rewriting of the filename portion of
 | Package | Responsibility |
 |---|---|
 | `cmd/picolsp` | CLI entry point: `version [--json]`, `tokens [--json]`, `check [--json]`, stdio/TCP LSP server flags |
-| `internal/version` | Server version (`dev` default, injected via `-ldflags`), supported PICO-8 version (`0.2.7`), budget protocol version |
+| `internal/version` | Server version (`dev` default, injected via `-ldflags`), supported PICO-8 version (`0.2.7`), budget and editing protocol versions |
 | `internal/source` | File URI/path normalization, spans, line indexes, diagnostics primitives |
 | `internal/lexer` | PICO-8 Lua tokenizer preserving trivia/comments; lossless tokens |
 | `internal/cart` | Lossless `.p8` cart parser/model: header, sections, `__lua__` code regions, `-->8` tabs, structural diagnostics, byte-preserving helpers |
@@ -57,14 +57,15 @@ exception is editor file-rename rewriting of the filename portion of
 | `internal/types` | Type model, inference/checking, meta environments, diagnostic catalog |
 | `internal/lint` | PICO-8-aware lint rule catalog, presets/options, token-saving and quick-fix planning/verification |
 | `internal/analysis` | Pure per-unit analysis: assembled cart/standalone analysis snapshot, diagnostics/budget/breakdown, symbols, lint diagnostics, completion/hover/signatures/definitions/references, semantic tokens, inlay hints, folding, formatting/code-action models |
+| `internal/editing` | Pure PICO-8-aware Enter/indent planner over parser/CST/layout facts for the optional smart-Enter helper |
 | `internal/format` | Whitespace/indentation-only formatter, range planning, token-invariant and budget checks |
 | `internal/config` | `.picolsp.json`/LSP settings validation, precedence/layering, POSIX-style glob matching |
 | `internal/index` | Workspace-wide immutable symbol occurrence/reference index and queries (references, rename candidates, workspace symbols) |
 | `internal/refactor` | Workspace rename planning, conflict checks, `#include` path rewrite planning |
 | `internal/workspace` | Folders, discovery, overlays, include graph, immutable snapshots, caches, watchers, multi-root config |
-| `internal/lsp` | LSP framing/transport, capabilities, handlers for diagnostics, budget feedback, navigation, completion, formatting, code actions, semantic tokens, inlay hints, folding, file operations; optional custom budget protocol |
-| `editors/neovim` | Redirect README; the Neovim 0.11+ Lua plugin lives in the standalone [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim) repository (filetype detection, setup/commands/statusline/breakdown, binary resolution, verified downloader, health check) |
-| `editors/vscode` | Redirect README; the TypeScript VS Code 1.150+ extension lives in the standalone [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode) repository (settings bridge, status bar/breakdown, binary resolution, six-target VSIX packaging) |
+| `internal/lsp` | LSP framing/transport, capabilities, handlers for diagnostics, budget feedback, navigation, completion, formatting, code actions, semantic tokens, inlay hints, folding, file operations; optional custom budget and editing-helper protocols (`picolsp/budget`, `picolsp/enter`) |
+| `editors/neovim` | Redirect README; the Neovim 0.11+ Lua plugin lives in the standalone [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim) repository (filetype detection, setup/commands/statusline/breakdown, smart Enter/Indentation with local fallback, binary resolution, verified downloader, health check) |
+| `editors/vscode` | Redirect README; the TypeScript VS Code 1.150+ extension lives in the standalone [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode) repository (settings bridge, status bar/breakdown, smart Enter with local fallback, binary resolution, six-target VSIX packaging) |
 
 ## Key invariants
 
@@ -83,8 +84,10 @@ exception is editor file-rename rewriting of the filename portion of
   editor `picolsp` settings. Nested configs are not read.
 - **Standard LSP first:** diagnostics, budget code lens, hover, navigation,
   completion, formatting, semantic tokens, and related features work without
-  the optional custom budget protocol. Plugins negotiate that protocol by
-  capability; disabling it leaves standard LSP feedback intact.
+  the optional custom protocols. Plugins negotiate the budget and
+  editing-helper protocols by capability; disabling the budget protocol leaves
+  standard LSP feedback intact, and the editing helper is optional with a
+  synchronous local classifier fallback in the plugins.
 - **Cross-platform release:** release builds cross-compile static
   `CGO_ENABLED=0` binaries for Linux/macOS/Windows on amd64/arm64 from Linux
   CI; CI tests run on Linux and `cross-build` verifies all release targets.
@@ -106,6 +109,11 @@ exception is editor file-rename rewriting of the filename portion of
   stubs override it per folder, and inline cart annotations are highest.
   Shared `.lua` files are checked per parent cart context and diagnostics are
   aggregated on the `.lua` document.
+- **Smart Enter:** `internal/editing` computes PICO-8-aware Enter plans
+  (standard block closers `end`/`until`, clause indentation, shorthand
+  same-indent/no-closer) from parser/CST/layout facts; `picolsp/enter` exposes
+  an optional capability-negotiated helper for the plugins, which also ship
+  local classifiers for indentation/fallback.
 - **Linting/auto-fix:** `internal/lint` runs over the assembled unit using
   CST/symbol/type/catalog/counting facts; lint diagnostics join standard LSP
   and `picolsp check` (`lint.preset` defaults to `recommended`). Quick fixes

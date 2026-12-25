@@ -1,0 +1,1257 @@
+{
+  "schemaVersion": 1,
+  "description": "PICO-8 smart Enter decision fixtures (common = local fallback parity; server-only = parser-exact corpus).",
+  "cases": [
+    {
+      "name": "function-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "function f()\n",
+      "line": 0,
+      "character": 12,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 12,
+            "endLine": 0,
+            "endCharacter": 12,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "local-function-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "local function f(a)\n",
+      "line": 0,
+      "character": 19,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 19,
+            "endLine": 0,
+            "endCharacter": 19,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "method-function-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "function t:m(a)\n",
+      "line": 0,
+      "character": 15,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 15,
+            "endLine": 0,
+            "endCharacter": 15,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "function-expr-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "local f = function(a)\n",
+      "line": 0,
+      "character": 21,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 21,
+            "endLine": 0,
+            "endCharacter": 21,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "if-then-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then\n",
+      "line": 0,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 9,
+            "endLine": 0,
+            "endCharacter": 9,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "if-then-opener-trailing-comment",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then -- check\n",
+      "line": 0,
+      "character": 18,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 18,
+            "endLine": 0,
+            "endCharacter": 18,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "if-paren-do-standard",
+      "tags": [
+        "common"
+      ],
+      "text": "if (x) do\n",
+      "line": 0,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 9,
+            "endLine": 0,
+            "endCharacter": 9,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "while-do-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "while x do\n",
+      "line": 0,
+      "character": 10,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 10,
+            "endLine": 0,
+            "endCharacter": 10,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "while-paren-do-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "while (x) do\n",
+      "line": 0,
+      "character": 12,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 12,
+            "endLine": 0,
+            "endCharacter": 12,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "for-do-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "for i=1,10 do\n",
+      "line": 0,
+      "character": 13,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 13,
+            "endLine": 0,
+            "endCharacter": 13,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "do-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "do\n",
+      "line": 0,
+      "character": 2,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 2,
+            "endLine": 0,
+            "endCharacter": 2,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "repeat-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "repeat\n",
+      "line": 0,
+      "character": 6,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 6,
+            "endLine": 0,
+            "endCharacter": 6,
+            "newText": "\n  \nuntil"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "repeat-with-inline-body",
+      "tags": [
+        "server-only"
+      ],
+      "text": "repeat a = 1\n",
+      "line": 0,
+      "character": 12,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 12,
+            "endLine": 0,
+            "endCharacter": 12,
+            "newText": "\n  "
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "inline-body-no-closer",
+      "tags": [
+        "server-only"
+      ],
+      "text": "if x then y = 1\n",
+      "line": 0,
+      "character": 15,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 15,
+            "endLine": 0,
+            "endCharacter": 15,
+            "newText": "\n  "
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "closed-if-same-line",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then y = 1 end\n",
+      "line": 0,
+      "character": 19,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "closed-if-do-same-line",
+      "tags": [
+        "server-only"
+      ],
+      "text": "if (x) do a = 1 end\n",
+      "line": 0,
+      "character": 19,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "closed-function-same-line",
+      "tags": [
+        "common"
+      ],
+      "text": "function f() return 1 end\n",
+      "line": 0,
+      "character": 25,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "elseif-clause",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then\n  a=1\nelseif y then\n  b=2\nend\n",
+      "line": 2,
+      "character": 13,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 2,
+            "startCharacter": 13,
+            "endLine": 2,
+            "endCharacter": 13,
+            "newText": "\n  "
+          }
+        ],
+        "cursor": {
+          "line": 3,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "else-clause",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then\n  a=1\nelse\n  b=2\nend\n",
+      "line": 2,
+      "character": 4,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 2,
+            "startCharacter": 4,
+            "endLine": 2,
+            "endCharacter": 4,
+            "newText": "\n  "
+          }
+        ],
+        "cursor": {
+          "line": 3,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "elseif-do-clause",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then\n  a=1\nelseif y do\n  b=2\nend\n",
+      "line": 2,
+      "character": 11,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 2,
+            "startCharacter": 11,
+            "endLine": 2,
+            "endCharacter": 11,
+            "newText": "\n  "
+          }
+        ],
+        "cursor": {
+          "line": 3,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "else-closed-same-line",
+      "tags": [
+        "server-only"
+      ],
+      "text": "if x then\n  a=1\nelse b=2 end\n",
+      "line": 2,
+      "character": 12,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "shorthand-if-indented",
+      "tags": [
+        "common"
+      ],
+      "text": "function f()\n  if (x) y = 1\n  z = 2\nend\n",
+      "line": 1,
+      "character": 14,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 1,
+            "startCharacter": 14,
+            "endLine": 1,
+            "endCharacter": 14,
+            "newText": "\n  "
+          }
+        ],
+        "cursor": {
+          "line": 2,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "shorthand-while",
+      "tags": [
+        "common"
+      ],
+      "text": "while (x) y += 1\n",
+      "line": 0,
+      "character": 16,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 16,
+            "endLine": 0,
+            "endCharacter": 16,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "shorthand-string-then",
+      "tags": [
+        "common"
+      ],
+      "text": "if (x) print(\"then\")\n",
+      "line": 0,
+      "character": 20,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 20,
+            "endLine": 0,
+            "endCharacter": 20,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "shorthand-comment-do",
+      "tags": [
+        "common"
+      ],
+      "text": "if (x) y = 1 -- do\n",
+      "line": 0,
+      "character": 18,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 18,
+            "endLine": 0,
+            "endCharacter": 18,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "shorthand-same-line-else",
+      "tags": [
+        "common"
+      ],
+      "text": "if (x) y = 1 else y = 2\n",
+      "line": 0,
+      "character": 23,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 23,
+            "endLine": 0,
+            "endCharacter": 23,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "shorthand-nested-same-line",
+      "tags": [
+        "common"
+      ],
+      "text": "if (true) for i=1,2 do a=1 end\n",
+      "line": 0,
+      "character": 30,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 30,
+            "endLine": 0,
+            "endCharacter": 30,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "shorthand-operator-condition",
+      "tags": [
+        "server-only"
+      ],
+      "text": "if (true) and false a=1\n",
+      "line": 0,
+      "character": 23,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 23,
+            "endLine": 0,
+            "endCharacter": 23,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "bare-invalid-if-cond",
+      "tags": [
+        "common"
+      ],
+      "text": "if (x)\n",
+      "line": 0,
+      "character": 6,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 6,
+            "endLine": 0,
+            "endCharacter": 6,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "bare-invalid-while-cond",
+      "tags": [
+        "common"
+      ],
+      "text": "while (x)\n",
+      "line": 0,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 9,
+            "endLine": 0,
+            "endCharacter": 9,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "shorthand-question-print",
+      "tags": [
+        "common"
+      ],
+      "text": "if (x) ?y\n",
+      "line": 0,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 9,
+            "endLine": 0,
+            "endCharacter": 9,
+            "newText": "\n"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 0
+        },
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "ordinary-statement",
+      "tags": [
+        "common"
+      ],
+      "text": "  a = 1\n",
+      "line": 0,
+      "character": 7,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "ordinary-empty",
+      "tags": [
+        "common"
+      ],
+      "text": "\n",
+      "line": 0,
+      "character": 0,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "comment-only",
+      "tags": [
+        "common"
+      ],
+      "text": "  -- then\n",
+      "line": 0,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "end-line",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then\n  a=1\nend\n",
+      "line": 2,
+      "character": 3,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "until-line",
+      "tags": [
+        "common"
+      ],
+      "text": "repeat\n  a=1\nuntil x\n",
+      "line": 2,
+      "character": 7,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": [],
+        "indentAfter": ""
+      }
+    },
+    {
+      "name": "trailing-whitespace-cursor",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then  \n",
+      "line": 0,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 9,
+            "endLine": 0,
+            "endCharacter": 11,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "tabs-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "\tfunction f()\n",
+      "line": 0,
+      "character": 13,
+      "tabSize": 4,
+      "insertSpaces": false,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 13,
+            "endLine": 0,
+            "endCharacter": 13,
+            "newText": "\n\t\t\n\tend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "\t\t"
+      }
+    },
+    {
+      "name": "tabs-shorthand",
+      "tags": [
+        "common"
+      ],
+      "text": "\tif (x) y = 1\n",
+      "line": 0,
+      "character": 13,
+      "tabSize": 4,
+      "insertSpaces": false,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 13,
+            "endLine": 0,
+            "endCharacter": 13,
+            "newText": "\n\t"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 1
+        },
+        "indentAfter": "\t"
+      }
+    },
+    {
+      "name": "crlf-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then\r\n  a=1\r\nend\r\n",
+      "line": 0,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 9,
+            "endLine": 0,
+            "endCharacter": 9,
+            "newText": "\r\n  \r\nend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "bare-cr-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then\ra=1\r",
+      "line": 0,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 0,
+            "startCharacter": 9,
+            "endLine": 0,
+            "endCharacter": 9,
+            "newText": "\r  \rend"
+          }
+        ],
+        "cursor": {
+          "line": 1,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "long-comment-middle-line",
+      "tags": [
+        "common"
+      ],
+      "text": "--[[\nif x then\n]]\n",
+      "line": 1,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": []
+      }
+    },
+    {
+      "name": "long-string-middle-line",
+      "tags": [
+        "common"
+      ],
+      "text": "local s = [[\nif x then\n]]\n",
+      "line": 1,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": []
+      }
+    },
+    {
+      "name": "cart-header-pass",
+      "tags": [
+        "common"
+      ],
+      "text": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nif x then\n",
+      "line": 0,
+      "character": 41,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": true,
+      "expected": {
+        "status": "pass",
+        "edits": []
+      }
+    },
+    {
+      "name": "cart-lua-opener",
+      "tags": [
+        "common"
+      ],
+      "text": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nif x then\n",
+      "line": 3,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": true,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 3,
+            "startCharacter": 9,
+            "endLine": 3,
+            "endCharacter": 9,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 4,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "cart-non-code-section-pass",
+      "tags": [
+        "common"
+      ],
+      "text": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nif x then\n__gfx__\n00000000\n",
+      "line": 5,
+      "character": 8,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": true,
+      "expected": {
+        "status": "pass",
+        "edits": []
+      }
+    },
+    {
+      "name": "cart-include-pass",
+      "tags": [
+        "common"
+      ],
+      "text": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include lib.lua\nif x then\n",
+      "line": 3,
+      "character": 16,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": true,
+      "expected": {
+        "status": "pass",
+        "edits": []
+      }
+    },
+    {
+      "name": "cart-marker-pass",
+      "tags": [
+        "common"
+      ],
+      "text": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\n-->8\nif x then\n",
+      "line": 4,
+      "character": 4,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": true,
+      "expected": {
+        "status": "pass",
+        "edits": []
+      }
+    },
+    {
+      "name": "cart-opener-after-marker",
+      "tags": [
+        "common"
+      ],
+      "text": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\na=1\n-->8\nif x then\n",
+      "line": 5,
+      "character": 9,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": true,
+      "expected": {
+        "status": "apply",
+        "edits": [
+          {
+            "startLine": 5,
+            "startCharacter": 9,
+            "endLine": 5,
+            "endCharacter": 9,
+            "newText": "\n  \nend"
+          }
+        ],
+        "cursor": {
+          "line": 6,
+          "character": 2
+        },
+        "indentAfter": "  "
+      }
+    },
+    {
+      "name": "mid-line-cursor-pass",
+      "tags": [
+        "common"
+      ],
+      "text": "if x then y = 1\n",
+      "line": 0,
+      "character": 5,
+      "tabSize": 2,
+      "insertSpaces": true,
+      "isCart": false,
+      "expected": {
+        "status": "pass",
+        "edits": []
+      }
+    }
+  ]
+}

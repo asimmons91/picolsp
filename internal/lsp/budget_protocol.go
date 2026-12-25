@@ -173,17 +173,10 @@ func negotiateBudgetProtocol(clientCap protocol.LSPAny, folders []workspace.Fold
 
 func addBudgetCapabilities(capabilities *protocol.ServerCapabilities) {
 	capabilities.ExecuteCommandProvider.Commands = append(capabilities.ExecuteCommandProvider.Commands, CommandGetBudget)
-	payload := map[string]any{
-		"picolsp": map[string]any{
-			"budget": map[string]any{
-				"versions":      version.BudgetProtocolVersions(),
-				"notifications": true,
-			},
-		},
-	}
-	if raw, err := json.Marshal(payload); err == nil {
-		capabilities.Experimental = protocol.LSPAny(raw)
-	}
+	mergePicolspExperimentalCapability(capabilities, "budget", map[string]any{
+		"versions":      version.BudgetProtocolVersions(),
+		"notifications": true,
+	})
 }
 
 func metricFor(used, limit, warningThreshold int, warningsEnabled bool) *BudgetMetric {
