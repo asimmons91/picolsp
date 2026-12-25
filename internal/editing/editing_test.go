@@ -151,6 +151,35 @@ func TestEnterFixtures(t *testing.T) {
 	}
 }
 
+func TestPlanEnterPreservesBOM(t *testing.T) {
+	bom := "\xef\xbb\xbf"
+	for _, tc := range []struct {
+		name       string
+		text       string
+		offset     int
+		wantNew    string
+		wantIndent string
+	}{
+		{name: "col0", text: bom + "if x then\n", offset: len(bom) + 9, wantNew: "\n  \nend", wantIndent: "  "},
+		{name: "indented", text: bom + "  if x then\n", offset: len(bom) + 11, wantNew: "\n    \n  end", wantIndent: "    "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := []byte(tc.text)
+			plan := PlanEnter(text, false, tc.offset, Options{TabSize: 2, InsertSpaces: true})
+			if !plan.Apply || len(plan.Edits) != 1 || plan.Edits[0].NewText != tc.wantNew {
+				t.Fatalf("plan = %+v, want edit %q", plan, tc.wantNew)
+			}
+			if plan.Edits[0].Span.Start != tc.offset || plan.Edits[0].Span.End != len(tc.text)-1 {
+				t.Fatalf("edit span = %+v", plan.Edits[0].Span)
+			}
+			gotIndent, ok := IndentAfterLine(text, false, 0, Options{TabSize: 2, InsertSpaces: true})
+			if !ok || gotIndent != tc.wantIndent {
+				t.Fatalf("IndentAfterLine = %q,%v want %q,true", gotIndent, ok, tc.wantIndent)
+			}
+		})
+	}
+}
+
 func TestPlanEnterMalformedInputsAndBounds(t *testing.T) {
 	for _, src := range []string{
 		"",

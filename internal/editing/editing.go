@@ -273,17 +273,19 @@ func baseIndentForLine(layout *format.Layout, originLine int) string {
 	}
 	ol := layout.Lines[originLine]
 	content := layout.Text[ol.Start:ol.ContentEnd]
+	baseStart := 0
 	start := 0
 	if originLine == 0 && len(layout.BOM) > 0 && bytes.HasPrefix(content, layout.BOM) {
 		start = len(layout.BOM)
 		if start > len(content) {
 			start = len(content)
 		}
+		baseStart = start
 	}
 	for start < len(content) && (content[start] == ' ' || content[start] == '\t') {
 		start++
 	}
-	return string(content[0:start])
+	return string(content[baseStart:start])
 }
 
 func hasCodeTokensAfterSemicolons(tree *parser.Tree, lineTokens []int, afterIdx int) bool {
