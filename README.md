@@ -31,8 +31,10 @@ embedded PICO-8 0.2.7 API catalog.
   `strict` opt-in checks. See [docs/specs/linting.md](docs/specs/linting.md).
 - **Editor features:** opinionated formatter (token-saving call-parentheses
   default, unary sign-folding invariant), lint quick fixes and save-time
-  auto-fix, semantic tokens, inlay hints, folding ranges, and workspace
-  file-rename `#include` rewrites.
+  auto-fix, semantic tokens, inlay hints, folding ranges, workspace
+  file-rename `#include` rewrites, and smart Enter/PICO-8-aware indentation in
+  the Neovim and VS Code plugins (matching `end`/`until` insertion, shorthand
+  same-indent behavior, local fallback plus optional `picolsp/enter` helper).
 - **CLI tools:** `picolsp tokens`, `picolsp check`, and `picolsp format` for
   scripts and CI.
 

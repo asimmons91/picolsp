@@ -15,4 +15,10 @@ func TestDefaults(t *testing.T) {
 	if SUPPORTED_PICO8 != "0.2.7" {
 		t.Fatalf("SUPPORTED_PICO8 = %q, want %q", SUPPORTED_PICO8, "0.2.7")
 	}
+	if BudgetProtocolVersion != 1 || len(BudgetProtocolVersions()) != 1 || BudgetProtocolVersions()[0] != 1 {
+		t.Fatalf("budget protocol versions = %d/%v", BudgetProtocolVersion, BudgetProtocolVersions())
+	}
+	if EditingProtocolVersion != 1 || len(EditingProtocolVersions()) != 1 || EditingProtocolVersions()[0] != 1 {
+		t.Fatalf("editing protocol versions = %d/%v", EditingProtocolVersion, EditingProtocolVersions())
+	}
 }

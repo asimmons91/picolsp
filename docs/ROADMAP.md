@@ -36,6 +36,7 @@ may be pulled forward or deferred.
 | 8 | Release hardening, distribution, and maintenance | Release pipeline, install channels, quality gates, Pico-8 update loop |
 | 9 | Opinionated formatter (StyLua parity for PICO-8 Lua) | Width-aware pretty-printer, style options, ignore directives, verification |
 | 10 | PICO-8-aware linter and quick fixes | Default-recommended selene-adapted/PICO-8 rules, token-saving quick fixes and save-time auto-fix, editor/CLI integration, formatter conflict resolution |
+| 11 | Smart Enter and PICO-8 indentation | Parser-aware `picolsp/enter` helper, plugin-local classifiers/fallback, smart `end`/`until` insertion, shorthand same-indent behavior |
 
 ---
 
@@ -1637,6 +1638,52 @@ None; all decisions are resolved and implemented in
 floor-division/memory-operator/all-loop idioms), token-hotspot analytics,
 compressed-size feedback, and CLI/cross-document fixes remain deferred to
 [PHASE_10.md](specs/PHASE_10.md) §13 and [BACKLOG.md](BACKLOG.md).
+
+---
+
+## Phase 11 — Smart Enter and PICO-8 indentation
+
+**Status:** Implemented (server `internal/editing`, optional `picolsp/enter`
+helper protocol, shared fixtures, Neovim and VS Code local classifiers/smart
+Enter/indentexpr/language-config fallback, tests, and docs; see
+[PHASE_11.md](specs/PHASE_11.md) and [PROTOCOL.md](PROTOCOL.md) §8).
+
+**Goal:** Add endwise-style smart Enter and PICO-8-aware indentation in both
+owned editor plugins, backed by an optional capability-negotiated parser-aware
+server helper with mandatory synchronous plugin-local fallback.
+
+### Deliverables / scope
+- **Server editing model/protocol:** `internal/editing` CST-backed Enter/indent
+  planner, `internal/version` editing protocol v1, optional `picolsp/enter`
+  capability negotiation/request/response/error handling, independent of the
+  budget protocol, with no budget refusal on interactive edits.
+- **Shared fixtures/tests:** `testdata/editing/` common/server-only decision
+  corpus, server unit/fuzz tests, protocol negotiation/validation tests, and
+  plugin fixture parity plus editor integration tests.
+- **Neovim plugin:** local PICO-8 classifier, `indentexpr`/`indentkeys`,
+  `smart_enter` setting (default true), buffer-local `<CR>` mapping/guards,
+  atomic undo/cursor/EOL behavior, helper request/fallback, older-server
+  compatibility, plain-Lua exclusion, docs.
+- **VS Code extension:** local PICO-8 classifier/response validator,
+  `picolsp.smartEnter.enabled` setting (default true), command/keybinding,
+  guards, atomic undo/cursor/EOL behavior, helper request/fallback,
+  tightened `language-configuration.json` fallback, settings/docs/tests.
+- **Docs:** `docs/specs/PHASE_11.md`, `docs/PROTOCOL.md` §8,
+  `docs/ARCHITECTURE.md`, plugin READMEs/CHANGELOGs, root/plugin AGENTS docs.
+
+### Decisions recorded
+- **Hybrid architecture:** local classifier is mandatory baseline/fallback and
+  required for Neovim `indentexpr`; server helper is optional and
+  capability-negotiated independently of `experimental.budgetNotifications`;
+  plugins prefer valid helper responses and fall back locally on missing
+  capability/error/timeout/stale/malformed responses; authoritative
+  `status: "pass"` uses normal Enter without local fallback.
+- **PICO-8 semantics:** shorthand `if`/`while` lines stay same-indent with no
+  closer; standard openers insert `end`/`until`; clauses add no duplicate
+  closer; bare `if (cond)` is never converted; cart/include/`-->8`/long-token/
+  CRLF/BOM invariants and code-region-only edits are preserved.
+- **Scope:** single cursor/EOL only; no multi-cursor smart edits; plain `lua`
+  buffers keep normal Lua editing; no `.picolsp.json` keys.
 
 ---
 

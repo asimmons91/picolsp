@@ -95,6 +95,7 @@ type Server struct {
 	budgetNegotiated    bool
 	budgetNotifications bool
 	budgetSent          map[string]sentBudget
+	editingNegotiated   bool
 }
 
 // NewServer creates an LSP server with a fresh workspace manager.
@@ -198,10 +199,12 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 	s.logDebug("initialized with %d workspace folders, positionEncoding=%s", len(folders), s.positionEncoding)
 
 	budgetOK, budgetNotify := negotiateBudgetProtocol(params.Capabilities.Experimental, folders)
+	editingOK := negotiateEditingProtocol(params.Capabilities.Experimental)
 	s.mu.Lock()
 	s.budgetNegotiated = budgetOK
 	s.budgetNotifications = budgetOK && budgetNotify
 	s.budgetSent = make(map[string]sentBudget)
+	s.editingNegotiated = editingOK
 	s.mu.Unlock()
 
 	resolveProvider := false
@@ -258,6 +261,9 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 	}
 	if budgetOK {
 		addBudgetCapabilities(&capabilities)
+	}
+	if editingOK {
+		addEditingCapabilities(&capabilities)
 	}
 	return &protocol.InitializeResult{
 		Capabilities: capabilities,

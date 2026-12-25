@@ -23,3 +23,12 @@ const BudgetProtocolVersion = 1
 func BudgetProtocolVersions() []int {
 	return []int{BudgetProtocolVersion}
 }
+
+// EditingProtocolVersion is the optional smart-Enter helper protocol version.
+const EditingProtocolVersion = 1
+
+// EditingProtocolVersions returns the supported editing protocol versions in
+// ascending order.
+func EditingProtocolVersions() []int {
+	return []int{EditingProtocolVersion}
+}

@@ -1,6 +1,6 @@
 # Phase 11 — Smart Enter and PICO-8 Indentation
 
-**Status:** Draft (not implemented)
+**Status:** Stable (Phase 11 implemented)
 **Phase:** 11
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -698,3 +698,7 @@ existing diagnostics/formatting benchmarks when the helper is unused.
   local-fallback design as the implementation direction; expanded normative
   Neovim (`picolsp.nvim`) and VS Code (`picolsp-vscode`) plugin requirements,
   protocol/implementation details, work packages, and exit criteria.
+- 2026-12-25: Implemented Phase 11: server `internal/editing`,
+  `picolsp/enter` helper protocol, shared fixtures, Neovim and VS Code local
+  classifiers/smart Enter/indentexpr/language-config fallback, tests, and
+  docs.
