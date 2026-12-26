@@ -49,7 +49,7 @@ In editors:
 - Verify the binary directly: `picolsp version --json` (or run the path
   configured in the plugin with that argument).
 - **Neovim binary resolution order:** `opts.cmd` → `picolsp` on `PATH` →
-  cached `stdpath('data')/picolsp/0.5.0/picolsp[.exe]` → `auto_download =
+  cached `stdpath('data')/picolsp/0.6.0/picolsp[.exe]` → `auto_download =
   true` GitHub Release download (enabled by default; set `auto_download =
   false` to disable). If `opts.cmd` is set, `:PicoLSPUpdate` refuses to
   overwrite it. Check `:checkhealth picolsp`.
@@ -58,7 +58,7 @@ In editors:
   The extension does not download binaries at runtime; install the VSIX
   matching your OS/architecture or set `picolsp.binaryPath`.
 - **Version compatibility:** bundled plugins require server `MIN_SERVER_VERSION`
-  `0.5.0` and budget protocol `[1]`. A server older than the minimum or
+  `0.6.0` and budget protocol `[1]`. A server older than the minimum or
   without a common custom budget protocol version shows an error and disables
   custom budget/status-bar features; standard LSP features (diagnostics, code
   lens, hover, completion, etc.) remain available if initialization succeeds.
