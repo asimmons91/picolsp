@@ -4,7 +4,7 @@ package version
 // Version is the PicoLSP server SemVer version (without a leading "v").
 // It defaults to "dev" and can be set at build time with:
 //
-//	-ldflags "-X github.com/asimmons91/picolsp/internal/version.Version=0.6.1"
+//	-ldflags "-X github.com/asimmons91/picolsp/internal/version.Version=0.6.2"
 var Version = "dev"
 
 // PICO8Version is the PICO-8 release targeted by this build.
