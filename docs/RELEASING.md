@@ -392,6 +392,43 @@ for each publication.
 - Host verification was Linux `amd64`; all six server/VSIX targets were built
   and checksum-verified in the release workflows.
 
+**Release verification (2026-12-26, `v0.6.0`):**
+
+- Pre-release dry run: `mise run release-dry-run` passed with snapshot
+  `0.5.0-SNAPSHOT-4489fd5` before tagging (all six archives, checksums,
+  CycloneDX 1.7 SBOM, asset verification, ephemeral-key cosign smoke, clean
+  unpack, and local `go install`). Server release-prep PR #38 passed all
+  required CI checks (fmt-vet, lint, test, cross-build, govulncheck; manual
+  benchmark/fuzz skipped). Standalone Neovim release-prep PR #4 and VS Code
+  release-prep PR #6 passed CI against published server `0.6.0` and `0.4.0`;
+  locally Neovim headless tests (57) and VS Code typecheck/build/unit tests
+  (26) plus extension-host smoke passed against the `0.6.0` server binary.
+- Published server `v0.6.0` (six archives, `checksums.txt`, CycloneDX SBOM,
+  and keyless cosign bundle). Downloaded all release assets;
+  `sha256sum -c checksums.txt` and keyless `cosign verify-blob` against
+  `checksums.txt.sigstore.json` passed. The host `linux_amd64` archive binary
+  reports `picolsp 0.6.0 (PICO-8 0.2.7)` and `version --json` schema v1 with
+  budget protocol `[1]`.
+- `go install github.com/asimmons91/picolsp/cmd/picolsp@v0.6.0` succeeded into
+  fresh Go caches; as expected for an unstamped source build it reports `dev`.
+- Published standalone `asimmons91/picolsp-vscode` tag `v0.6.0` (six VSIXs
+  plus `checksums.txt`; the first release-workflow run hit a transient
+  extension-host format-on-save timeout, and rerunning the failed job on the
+  same immutable tag succeeded). Downloaded and verified all VSIX checksums;
+  the `linux-x64` VSIX bundled binary reports server `0.6.0`
+  (`version --json`), and `code --install-extension` with temporary
+  `--extensions-dir`/`--user-data-dir` installed `asimmons91.picolsp@0.6.0`
+  from `picolsp-0.6.0-linux-x64.vsix`.
+- Published standalone `asimmons91/picolsp.nvim` source tag Release `v0.6.0`.
+  Extracted the tagged plugin into fresh runtime/XDG directories and opened
+  the quickstart cart with default `auto_download = true`: the plugin
+  downloaded and checksum-verified the server archive from `v0.6.0`, launched
+  the client, rendered `PICO-8 55/8192 tok · 351/65535 ch`, and reported
+  plugin/server `0.6.0`, minimum/pinned server `0.6.0`, and budget protocol
+  `[1]`.
+- Host verification was Linux `amd64`; all six server/VSIX targets were built
+  and checksum-verified in the release workflows.
+
 ## 7. Support expectations and maintenance
 
 - PicoLSP is a hobby project: issues/PRs are handled best-effort with no SLA,
