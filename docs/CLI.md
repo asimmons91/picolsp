@@ -34,7 +34,7 @@ picolsp --version --json
 Human output:
 
 ```text
-picolsp 0.5.0 (PICO-8 0.2.7)
+picolsp 0.6.0 (PICO-8 0.2.7)
 ```
 
 `dev` appears instead of a release version for unstamped development builds.
@@ -44,7 +44,7 @@ picolsp 0.5.0 (PICO-8 0.2.7)
 ```json
 {
   "schemaVersion": 1,
-  "serverVersion": "0.5.0",
+  "serverVersion": "0.6.0",
   "pico8Version": "0.2.7",
   "budgetProtocolVersions": [1]
 }
