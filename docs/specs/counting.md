@@ -122,7 +122,10 @@ Count characters of the flat source independently of tokens:
   **1 byte/character** (`é` and `π` count 2 bytes each). Fixtures:
   `testdata/counting/unicode/` (82 chars) and `unicode-glyphs/` (all 157
   multibyte glyph sequences in a long comment, INFO = 163 chars: 6 comment
-  delimiter chars + 157 glyphs).
+  delimiter chars + 157 glyphs). The named glyph metadata in
+  `internal/p8scii` is cross-checked against this canonical table; inserting
+  a glyph via a Phase 12 completion alias still counts as one character
+  (`PHASE_12.md`).
 - **Invalid/NUL bytes (`CHAR-008`):** Phase 1 counts every byte of invalid
   UTF-8 (for example `0xFF`) as one character (`testdata/counting/invalid-bytes/`)
   and preserves/counts raw NUL bytes without panic (covered by counting unit

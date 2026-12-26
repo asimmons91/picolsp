@@ -53,6 +53,10 @@ are `@alias` literal unions namespaced with `pico8.` (`pico8.color`,
 `pico8.button`, `pico8.stat`, `pico8.extcmd`); code meanings live in manifest
 `notes` and alias docs. Callbacks are fixed to the four probe/manual-confirmed
 names and may be defined/overridden by users without diagnostics.
+Probe-confirmed built-in P8SCII glyph constants (`ID-005`/`ID-006`, Phase 12)
+are runtime language glyph metadata in `internal/p8scii`, not API catalog
+entries or manifest records; `pico8.button` remains the catalog alias used by
+the six button glyph constants.
 
 `testdata/catalog-coverage.txt` is the hand-maintained golden checklist derived
 from the manual's API sections and sub-lists (stat codes, `extcmd` commands,

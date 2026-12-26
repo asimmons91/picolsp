@@ -76,6 +76,31 @@ function describe(p) end
 	_ = os.Remove(cart)
 }
 
+func TestCheckGlyphConstants(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "glyphs.lua")
+	writeCLIFile(t, good, "btn(⬆️, 0)\nbtnp(🅾️)\nlocal h = ♥ + 1\n")
+	var stdout, stderr bytes.Buffer
+	code := runIO([]string{"check", "--json", good}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("glyph check exit = %d, stderr=%q stdout=%s", code, stderr.String(), stdout.String())
+	}
+	if strings.Contains(stdout.String(), "undefined-global") {
+		t.Fatalf("glyph check produced undefined-global: %s", stdout.String())
+	}
+	bad := filepath.Join(dir, "bad_glyph.lua")
+	writeCLIFile(t, bad, "x = ○\n")
+	stdout.Reset()
+	stderr.Reset()
+	code = runIO([]string{"check", "--json", bad}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("unprobed glyph warning check exit = %d, stderr=%q stdout=%s", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "undefined-global") {
+		t.Fatalf("unprobed glyph did not warn: %s", stdout.String())
+	}
+}
+
 func TestCLIConfigUsesOutermostWorkspaceRoot(t *testing.T) {
 	root := t.TempDir()
 	writeCLIFile(t, filepath.Join(root, ".picolsp.json"), `{"diagnostics":{"severities":{"assign-type-mismatch":"off"}}}`)

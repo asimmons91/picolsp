@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "completions": [
+    {
+      "file": "main.p8",
+      "line": 3,
+      "character": 15,
+      "replaceStart": 72,
+      "replaceEnd": 76,
+      "exactLabels": true,
+      "items": [
+        {
+          "label": "⬆️ Up button",
+          "kind": "snippet",
+          "sortPrefix": "6:",
+          "detailContains": "P8SCII 148 · button 2",
+          "filterText": "p8-up",
+          "insertText": "⬆️",
+          "insertTextFormat": "plaintext",
+          "documentationContains": [
+            "P8SCII glyph",
+            "`p8-up`",
+            "`chr(148)`",
+            "Button 2",
+            "pico-8_manual.html#BTN"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "main.p8",
+      "line": 4,
+      "character": 7,
+      "replaceStart": 81,
+      "replaceEnd": 85,
+      "exactLabels": true,
+      "items": [
+        {
+          "label": "⬆️ Up button",
+          "kind": "snippet",
+          "sortPrefix": "6:",
+          "detailContains": "P8SCII 148",
+          "filterText": "p8-up",
+          "insertText": "⬆️",
+          "insertTextFormat": "plaintext"
+        }
+      ]
+    },
+    {
+      "file": "main.p8",
+      "line": 5,
+      "character": 8,
+      "replaceStart": 90,
+      "replaceEnd": 94,
+      "exactLabels": true,
+      "items": [
+        {
+          "label": "⬆️ Up button",
+          "kind": "snippet",
+          "sortPrefix": "6:",
+          "detailContains": "P8SCII 148",
+          "filterText": "p8-up",
+          "insertText": "⬆️",
+          "insertTextFormat": "plaintext"
+        }
+      ]
+    },
+    {
+      "file": "main.p8",
+      "line": 7,
+      "character": 5,
+      "expectedEmpty": true
+    }
+  ]
+}

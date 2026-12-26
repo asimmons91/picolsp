@@ -243,6 +243,10 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	if len(flatOffsets) == 0 {
 		return empty
 	}
+	afterFinalNewline := u.afterStrippedFinalNewline(uri, offset)
+	if trigger, ok := findGlyphTrigger(origin, offset); ok {
+		return u.completeGlyphAlias(uri, trigger, flatOffsets, afterFinalNewline)
+	}
 	prefixStart := offset
 	for prefixStart > 0 && isIdentifierByte(origin[prefixStart-1]) {
 		prefixStart--
@@ -252,7 +256,6 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 	}
 	prefix := string(origin[prefixStart:offset])
 	replaceSpan := source.Span{Start: prefixStart, End: offset}
-	afterFinalNewline := u.afterStrippedFinalNewline(uri, offset)
 	var merged []CompletionItem
 	seen := map[string]bool{}
 	for _, flatOff := range flatOffsets {

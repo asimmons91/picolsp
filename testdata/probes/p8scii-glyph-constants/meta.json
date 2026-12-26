@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "p8scii-glyph-constants",
+  "description": "Headless PICO-8 0.2.7 probe for P8SCII glyph constants in code: Shift+A..Z glyph values/types, button glyph arguments, string-form button glyph, and user reassignment.",
+  "tags": [
+    "quirks",
+    "phase12",
+    "p8scii",
+    "glyph-probe"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "rawOutput": "RUNNING: main.lua\nrect number 0.5\ncheckerboard number 23130.5\njelpi number 20767.5\ndown number 3\ndot number 32125.5\nstar number -18402.5\nball number -1632.5\nheart number 20927.5\neye number -19008.5\nman number -26208.5\nhouse number -20192.5\nleft number 0\nface number -24351.5\nnote number -25792.5\no number 4\ndiamond number -20032.5\nellipsis number -2560.5\nright number 1\nstar5 number -20128.5\nhourglass number 6943.5\nup number 2\nbirds number -2624.5\nsawtooth number 31455.5\nx number 5\nhoriz number 3855.5\nvert number 21845.5\nbtn_left false\nbtnp_o false\nbtn_str_up false\nassign_heart 7\nassign_button_before 2\nassign_button_set 9\nassign_button_after 9"
+  },
+  "notes": "Captured with official desktop PICO-8 0.2.7 linux-amd64 in headless mode: pico8 -home <temp> -x main.lua from the fixture directory. Covers ID-005 (button glyphs) and ID-006 (other Shift+A..Z glyphs)."
+}

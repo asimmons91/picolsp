@@ -177,6 +177,28 @@ func TestCoreDiagnostics(t *testing.T) {
 	}
 }
 
+func TestGlyphButtonAndShiftConstants(t *testing.T) {
+	res := checkCode(t, "btn(⬆️, 0)\nlocal x = ♥ + 1\nlocal y = 🐱\n")
+	for _, d := range res.Diagnostics {
+		t.Errorf("unexpected diagnostic for glyph constants: %+v", d)
+	}
+	// Non-canonical glyph token is not a built-in.
+	bad := checkCode(t, "x = ⬆\n")
+	if !hasDiag(bad, "undefined-global", "⬆") {
+		t.Fatalf("non-canonical glyph diagnostics = %+v", bad.Diagnostics)
+	}
+	// Unprobed insertion-only glyph remains an ordinary identifier.
+	unprobed := checkCode(t, "x = ○\n")
+	if !hasDiag(unprobed, "undefined-global", "○") {
+		t.Fatalf("unprobed glyph diagnostics = %+v", unprobed.Diagnostics)
+	}
+	// User assignment still shadows a built-in glyph constant.
+	shadow := checkCode(t, "♥ = 7\nlocal x = ♥\n")
+	if diagCodes(shadow) != nil && hasDiag(shadow, "undefined-global", "") {
+		t.Fatalf("user glyph shadow diagnostics = %+v", shadow.Diagnostics)
+	}
+}
+
 func TestClassesInferenceAndGenerics(t *testing.T) {
 	code := `---@class Base
 ---@field id number
