@@ -280,8 +280,8 @@ Normative recognition at a `textDocument/completion` request position:
    glyph completion items. It never mixes locals, globals, API functions,
    keywords, or existing curated snippets, and it does not fall back to normal
    name completion when no alias matches (unknown trigger → empty
-   `CompletionList`). Existing completion behavior for non-trigger prefixes is
-   unchanged.
+   `CompletionList`). Existing completion items and ranking for non-trigger
+   prefixes are unchanged (apart from the `isIncomplete` signaling in item 7).
 5. **No new trigger characters:** `CompletionProvider.triggerCharacters` stays
    `[".", ":"]`; `-` is not advertised as a global trigger character. Clients
    surface glyph items through normal completion requests (for example while
