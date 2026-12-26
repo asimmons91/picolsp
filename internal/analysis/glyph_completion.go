@@ -34,6 +34,10 @@ func isTabMarkerLine(origin []byte, offset int) bool {
 	return bytes.HasPrefix(origin[lineStart:lineEnd], []byte("-->8"))
 }
 
+func isGlyphAliasProperPrefix(prefix string) bool {
+	return len(prefix) > 0 && len(prefix) < len("p8-") && strings.HasPrefix("p8-", prefix)
+}
+
 func findGlyphTrigger(origin []byte, offset int) (glyphTriggerMatch, bool) {
 	if offset <= 0 || offset > len(origin) {
 		return glyphTriggerMatch{}, false

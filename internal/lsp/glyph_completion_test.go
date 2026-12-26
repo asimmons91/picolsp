@@ -121,6 +121,63 @@ func TestLSPGlyphCompletionUTF8AndUTF16IncludedDocument(t *testing.T) {
 	}
 }
 
+func TestLSPGlyphCompletionIncompletePrefixSignaling(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "main.lua")
+	text := "x = p\nx = p8\nx = p8-\nx = p8-u\n"
+	writeTestFile(t, path, text)
+	docURI := source.FileURI(path)
+	s := startSession(t)
+	s.initialize(root, []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF8}, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(docURI), LanguageID: "pico8-lua", Version: 1, Text: text,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(docURI, 1)
+
+	cases := []struct {
+		name           string
+		needle         string
+		wantIncomplete bool
+		wantItems      int
+	}{
+		{"p prefix", "x = p", true, -1},
+		{"p8 prefix", "x = p8", true, 0},
+		{"p8- trigger", "x = p8-", false, 45},
+		{"p8-u trigger", "x = p8-u", false, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			comp, err := s.srv.Completion(s.ctx, &protocol.CompletionParams{
+				TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(docURI)},
+					Position:     positionAfter(text, tc.needle),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cl, ok := comp.(*protocol.CompletionList)
+			if !ok {
+				t.Fatalf("completion = %T %#v", comp, comp)
+			}
+			if cl.IsIncomplete != tc.wantIncomplete {
+				t.Fatalf("IsIncomplete = %v, want %v (items=%d)", cl.IsIncomplete, tc.wantIncomplete, len(cl.Items))
+			}
+			if tc.wantItems >= 0 && len(cl.Items) != tc.wantItems {
+				t.Fatalf("items = %d, want %d", len(cl.Items), tc.wantItems)
+			}
+			if tc.name == "p8-u trigger" && cl.Items[0].Label != "⬆️ Up button" {
+				t.Fatalf("p8-u item = %+v", cl.Items[0])
+			}
+		})
+	}
+	if code := s.close(); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}
+
 func TestLSPGlyphConstantHoverAndDefinition(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "main.lua")

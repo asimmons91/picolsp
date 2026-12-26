@@ -274,7 +274,11 @@ Documentation comments (shared scanner):
   leading digit? identifiers only). Byte offsets converted to LSP positions;
   UTF-8/UTF-16 aware; empty range insertion at trigger when no prefix.
 - `CompletionList{isIncomplete:false, items:[...]}`; full item data returned
-  directly (no resolve).
+  directly (no resolve). Exception: while the typed prefix is a non-empty
+  proper prefix of a Phase 12 `p8-` glyph alias (`p`, `p8`), ordinary
+  completion returns `isIncomplete:true` so clients re-request completion as
+  the token grows through the hyphen; active `p8-*` glyph responses remain
+  `isIncomplete:false` (see [PHASE_12.md](PHASE_12.md) §4.1).
 
 ### 5.3 Ranking and item content
 
@@ -461,7 +465,8 @@ Documentation comments (shared scanner):
     stock Lua library globals absent.
   - Implementation details: completion is case-sensitive prefix matching with
     replacement `TextEdit` ranges, full items returned directly
-    (`isIncomplete:false`), fixed ranking groups 1–6, curated eight-snippet set
+    (`isIncomplete:false`, except Phase 12 `p`/`p8` alias-prefix signaling),
+    fixed ranking groups 1–6, curated eight-snippet set
     (`if`, `if-else`, `for`, `while`, `repeat`, `function`, `local function`,
     `? print`); hover Markdown format with signature code block, kind/location,
     doc prose/tags; optional `#include` filename go-to-definition implemented.

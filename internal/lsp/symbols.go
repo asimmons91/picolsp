@@ -67,10 +67,14 @@ func (s *Server) Completion(ctx context.Context, params *protocol.CompletionPara
 	units := s.unitsForDocument(snap, docURI)
 	var merged []analysis.CompletionItem
 	seen := map[string]bool{}
+	isIncomplete := false
 	for _, u := range units {
 		res := u.CompleteAt(docURI, offset)
 		if res == nil {
 			continue
+		}
+		if res.IsIncomplete {
+			isIncomplete = true
 		}
 		for _, item := range res.Items {
 			key := item.Label + "\x00" + item.Kind + "\x00" + item.SortText + "\x00" + item.Detail
@@ -110,7 +114,7 @@ func (s *Server) Completion(ctx context.Context, params *protocol.CompletionPara
 		rng := itemCodec.RangeForSpan(item.ReplaceSpan.Start, item.ReplaceSpan.End)
 		items = append(items, protocolCompletionItem(item, rng))
 	}
-	return &protocol.CompletionList{IsIncomplete: false, Items: items}, nil
+	return &protocol.CompletionList{IsIncomplete: isIncomplete, Items: items}, nil
 }
 
 func protocolCompletionItem(item analysis.CompletionItem, rng protocol.Range) protocol.CompletionItem {

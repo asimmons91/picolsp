@@ -255,6 +255,7 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 		prefixStart--
 	}
 	prefix := string(origin[prefixStart:offset])
+	incomplete := isGlyphAliasProperPrefix(prefix)
 	replaceSpan := source.Span{Start: prefixStart, End: offset}
 	var merged []CompletionItem
 	seen := map[string]bool{}
@@ -270,10 +271,10 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 		}
 	}
 	if len(merged) == 0 {
-		return empty
+		return &CompletionResult{IsIncomplete: incomplete, Items: []CompletionItem{}}
 	}
 	sortCompletionItems(merged)
-	return &CompletionResult{IsIncomplete: false, Items: merged}
+	return &CompletionResult{IsIncomplete: incomplete, Items: merged}
 }
 
 func (idx *SymbolIndex) completeAt(flatOffset int, uri, prefix string, replaceSpan source.Span, afterFinalNewline bool) *CompletionResult {
