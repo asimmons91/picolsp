@@ -22,16 +22,19 @@ Phase 12 adds P8SCII glyph support to the language server:
 
 The feature is **server-side and standard-LSP-only**. Both owned editor
 plugins receive the new completion items and diagnostics through their
-existing language clients; plugin-repository changes in this phase are
-documentation only (§7).
+existing language clients; VS Code adds language-scoped completion
+presentation polish and Neovim adds a default-off native completion fallback
+with targeted triggering (§7), without custom plugin protocols or duplicated
+server metadata.
 
 Resolved decisions:
 
 - **Standard LSP only:** glyph aliases are returned through the existing
   `textDocument/completion` provider as additional completion items. No new
-  `picolsp/*` request, capability negotiation, protocol version, or server
-  version constant is added. No new `.picolsp.json` key, editor setting,
-  command, or keybinding is added.
+  `picolsp/*` request, capability negotiation, LSP protocol version, or
+  server version bump is added. No new `.picolsp.json` key or VS Code
+  `picolsp.*` setting is added; Neovim's optional `native_completion` setup
+  option is the only new client option (§7.4).
 - **One cross-editor implementation:** the authoritative alias metadata and
   completion items live in the server. VS Code and Neovim do not need local
   snippet files, snippet-engine integration, or plugin mappings.
