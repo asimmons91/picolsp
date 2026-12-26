@@ -1752,8 +1752,9 @@ glyph constants, with small editor-specific polish in both plugins.
 
 ## Phase 13 — Automatic Bugfix Server Updates for Editor Plugins
 
-**Status:** Provisional spec ([PHASE_13.md](specs/PHASE_13.md) §2 decisions
-resolved; not implemented).
+**Status:** Implemented (Phase 13 spec decisions resolved and implemented
+across the standalone Neovim/VS Code plugins and release policy/docs; see
+[PHASE_13.md](specs/PHASE_13.md)).
 
 **Goal:** After a one-time plugin release introducing the behavior, the
 standalone Neovim and VS Code plugins declare a compatible PicoLSP server
