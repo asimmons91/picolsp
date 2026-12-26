@@ -23,7 +23,7 @@ body:
     attributes:
       label: PicoLSP server version
       description: Output of `picolsp version --json` or `picolsp version`.
-      placeholder: "0.6.0"
+      placeholder: "0.6.1"
     validations:
       required: true
   - type: input
