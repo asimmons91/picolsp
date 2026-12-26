@@ -429,6 +429,34 @@ for each publication.
 - Host verification was Linux `amd64`; all six server/VSIX targets were built
   and checksum-verified in the release workflows.
 
+**Release verification (2026-12-26, `v0.6.1`):**
+
+- Pre-release dry run: `mise run release-dry-run` passed with snapshot
+  `0.6.0-SNAPSHOT-2e22e00` before tagging (all six archives, checksums,
+  CycloneDX 1.7 SBOM, asset verification, ephemeral-key cosign smoke, clean
+  unpack, and local `go install`). Server release-prep PR #42 passed all
+  required CI checks (fmt-vet, lint, test, cross-build, govulncheck; manual
+  benchmark/fuzz skipped), and `main` CI passed on tag commit `095c8c7`.
+- Published server `v0.6.1` (six archives, `checksums.txt`, CycloneDX SBOM,
+  and keyless cosign bundle). Downloaded all release assets;
+  `sha256sum -c checksums.txt` and keyless `cosign verify-blob` against
+  `checksums.txt.sigstore.json` passed. The host `linux_amd64` archive binary
+  reports `picolsp 0.6.1 (PICO-8 0.2.7)` and `version --json` schema v1 with
+  budget protocol `[1]`, and `tokens`/`check` on the quickstart cart matched
+  expected output.
+- `go install github.com/asimmons91/picolsp/cmd/picolsp@v0.6.1` succeeded into
+  fresh Go caches; as expected for an unstamped source build it reports `dev`.
+- Standalone plugins were not re-released for this server patch:
+  `picolsp-vscode` and `picolsp.nvim` remain at `v0.6.0` with
+  `MIN_SERVER_VERSION`/`PINNED_SERVER_VERSION` at `0.6.0`. Server `0.6.1` is
+  compatible with both; Neovim users can opt in with
+  `server_version = "0.6.1"` and `:PicoLSPUpdate`, and VS Code users can set
+  `picolsp.binaryPath`, while default plugin downloads/VSIXs stay on `0.6.0`
+  until plugin pin bumps and releases. Plugin clean-install verification
+  remains covered by the `v0.6.0` record above.
+- Host verification was Linux `amd64`; all six server targets were built and
+  checksum-verified in the release workflow.
+
 ## 7. Support expectations and maintenance
 
 - PicoLSP is a hobby project: issues/PRs are handled best-effort with no SLA,
