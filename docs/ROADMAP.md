@@ -37,6 +37,8 @@ may be pulled forward or deferred.
 | 9 | Opinionated formatter (StyLua parity for PICO-8 Lua) | Width-aware pretty-printer, style options, ignore directives, verification |
 | 10 | PICO-8-aware linter and quick fixes | Default-recommended selene-adapted/PICO-8 rules, token-saving quick fixes and save-time auto-fix, editor/CLI integration, formatter conflict resolution |
 | 11 | Smart Enter and PICO-8 indentation | Parser-aware `picolsp/enter` helper, plugin-local classifiers/fallback, smart `end`/`until` insertion, shorthand same-indent behavior |
+| 12 | P8SCII glyph snippets and built-in constants | Standard-LSP `p8-*` glyph completion, probe-confirmed built-in glyph constants, editor polish |
+| 13 | Automatic bugfix server updates for editor plugins | Plugin-declared compatible server series auto-resolves the latest same-series bugfix release; server feature/minor and major releases require a plugin release |
 
 ---
 
@@ -1745,6 +1747,50 @@ glyph constants, with small editor-specific polish in both plugins.
   default-off opt-in native completion for bare/minimal setups with targeted
   triggering/convert shim and explicit LazyVim/blink.cmp/nvim-cmp guidance to
   leave it off; no default plugin keymaps, dependencies, or version/pin bumps.
+
+---
+
+## Phase 13 — Automatic Bugfix Server Updates for Editor Plugins
+
+**Status:** Provisional spec ([PHASE_13.md](specs/PHASE_13.md) §2 decisions
+resolved; not implemented).
+
+**Goal:** After a one-time plugin release introducing the behavior, the
+standalone Neovim and VS Code plugins declare a compatible PicoLSP server
+series and automatically check, verify, download, and cache the latest stable
+bugfix server release in that series without a plugin release per server
+patch. Server feature/minor and major releases remain excluded and still
+require a new plugin release that adopts the new series.
+
+### Deliverables / scope
+- **Compatibility/version policy:** per-plugin declared compatible server
+  series, same-series stable patch selection, feature/minor/major exclusion,
+  and preserved exact pin/binary override semantics.
+- **Neovim plugin:** series-aware latest-patch discovery, verification, cache,
+  and update lifecycle integrated with the existing verified downloader,
+  resolution order, and `:PicoLSPUpdate`; offline/failure fallback; tests and
+  docs.
+- **VS Code extension (conditional on OD-4):** runtime patch downloader,
+  verified cache under global storage, bundled baseline fallback, settings,
+  commands/status, tests, and docs; requires explicitly reversing the current
+  no-runtime-download contract.
+- **Server/release docs:** release-process policy updates (no plugin pin
+  bump/release per server patch; plugin release required for series changes),
+  optional release manifest if chosen, bootstrap verification records; no
+  server runtime, protocol, schema, or PICO-8 behavior changes.
+
+### Decisions recorded
+OD-1 through OD-10 in [PHASE_13.md](specs/PHASE_13.md) §2 are resolved:
+explicit `COMPATIBLE_SERVER_SERIES` with `MIN_SERVER_VERSION` floor;
+default-on patch following with exact-pin/opt-out semantics; async startup
+checks with next-restart activation plus immediate explicit update command;
+VS Code verified runtime downloader with `globalStorageUri` cache and bundled
+fallback; GitHub Releases API discovery; versioned cache keeping active +
+previous/baseline with 24h TTL; mandatory checksum + extracted binary/version
+validation with candidate skip/baseline fallback; stable-only quiet fallback;
+Neovim `server_version = "latest-patch"` / VS Code
+`picolsp.serverUpdatePolicy = "patch" | "bundled"`; one-time plugin `0.6.1`
+bootstrap releases for server series `0.6`.
 
 ---
 
