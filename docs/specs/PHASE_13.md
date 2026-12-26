@@ -143,7 +143,7 @@ exact and disable automatic selection. Users can opt out:
 
 - **Neovim:** default `server_version = "latest-patch"`; setting an exact
   SemVer keeps exact-pin behavior; `auto_download = false` disables network
-  checks/downloads.
+  checks/downloads and uses the pinned baseline (or exact pin) from cache.
 - **VS Code:** default `picolsp.serverUpdatePolicy = "patch"`; setting
   `"bundled"` disables runtime downloads/checks; non-empty
   `picolsp.binaryPath` remains an exact user override.
@@ -261,7 +261,8 @@ A configurable mirror/auth mechanism is out of scope for Phase 13.
 - **Neovim:**
   - `server_version = "latest-patch"` default; exact SemVer strings retain
     exact-pin behavior; `auto_download = false` disables network
-    checks/downloads; `cmd`/`PATH` overrides keep highest precedence.
+    checks/downloads and uses the pinned baseline/exact version from cache;
+    `cmd`/`PATH` overrides keep highest precedence.
   - `:PicoLSPUpdate` resolves/installs the latest compatible patch (or exact
     configured version) and restarts clients; notification/log includes the
     actual resolved version.
@@ -400,11 +401,15 @@ For selected server version `<version>` and target `(goos, goarch)`:
 
 ### 5.2 Resolution order
 
-- **Neovim:** explicit `opts.cmd` → `picolsp` on `PATH` → cached verified
-  latest compatible patch → auto-download latest compatible patch (when
-  `latest-patch` and `auto_download = true`) → cached pinned baseline → error
-  with actionable guidance. An exact `server_version` skips discovery and
-  uses/downloads only that exact version.
+- **Neovim:** explicit `opts.cmd` → `picolsp` on `PATH` → for
+  `server_version = "latest-patch"` with `auto_download = true`: cached
+  verified latest compatible patch → auto-download latest compatible patch
+  (falling back to the pinned baseline from cache or download when discovery
+  fails) → cached pinned baseline → error with actionable guidance. With
+  `auto_download = false`, no network/discovery runs and the plugin uses the
+  cached pinned baseline (for `"latest-patch"`) or cached exact version. An
+  exact `server_version` skips discovery and uses/downloads only that exact
+  version when `auto_download = true`.
 - **VS Code:** non-empty `picolsp.binaryPath` → cached verified latest
   compatible patch → bundled VSIX baseline binary → clear error/notification.
   `picolsp.serverUpdatePolicy = "bundled"` skips runtime download/check
@@ -447,7 +452,8 @@ binary.
   - verify extracted binary/version JSON and candidate fallback per OD-7.
 - `lua/picolsp/binary.lua` / `init.lua`:
   - resolve latest compatible patch for `"latest-patch"` before cache/download
-    lookup; honor exact pins/`auto_download = false`;
+    lookup; honor exact pins and `auto_download = false` (pinned/exact cached
+    only, no network/discovery);
   - preserve `cmd` → `PATH` → cache → download precedence and fallback;
   - implement async startup check once per session/TTL, non-blocking
     download/activation-next-restart lifecycle, and no lingering timers/loops
@@ -585,10 +591,10 @@ real-release integration tests may run in CI/release checks.
 ### 11.1 Selection/discovery
 
 - Plugin series `0.6`, baseline `0.6.0`: releases `0.6.0`, `0.6.1`, `0.6.2`,
-  `0.6.10`, `0.7.0`, `1.0.0`, `0.6.3-rc.1`, draft `0.6.4`, malformed tags,
-  and releases missing the host archive/checksum entry → selects `0.6.10`,
-  skipping incomplete candidates; never selects `0.7.0`/`1.0.0`/prerelease/
-  draft/malformed.
+  `0.6.10`, incomplete `0.6.11` (missing host archive/checksum entry),
+  `0.7.0`, `1.0.0`, `0.6.3-rc.1`, draft `0.6.4`, and malformed tags → selects
+  `0.6.10`, skipping the incomplete candidate; never selects
+  `0.7.0`/`1.0.0`/prerelease/draft/malformed.
 - No eligible newer release → keeps baseline/cached version; no downgrade.
 - Exact pin/opt-out/`binaryPath`/`cmd`/`PATH` → no network check and exact/
   selected binary used as specified.
