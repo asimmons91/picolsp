@@ -758,10 +758,10 @@ real-release integration tests may run in CI/release checks.
   README/CHANGELOG/AGENTS updates. Local `npm test` (`tsc`, esbuild, 36 vitest
   tests) passed; extension-host smoke/integration passed and was updated for
   new version-info fields.
-- **Deferred to release operation:** one-time plugin `0.6.1` bootstrap tag
-  releases and their `docs/RELEASING.md` verification records are not part of
-  this implementation commit sequence; existing plugin tags remain immutable
-  until those releases are cut.
+- **Bootstrap releases:** one-time plugin `0.6.1` releases for the standalone
+  Neovim and VS Code plugins were published alongside server `v0.6.2`, with
+  asset/install and live Neovim latest-patch discovery/download verification
+  recorded in `docs/RELEASING.md`.
 
 ## 15. Change log
 
@@ -785,9 +785,9 @@ real-release integration tests may run in CI/release checks.
   server series `0.6`. Updated status to Provisional (implementation
   pending).
 - 2026-12-26: Implemented Phase 13 across the standalone Neovim and VS Code
-  plugins and updated release policy/docs; spec status is Stable. Bootstrap
-  plugin `0.6.1` tag releases and their verification records remain a
-  follow-up release operation.
+  plugins and updated release policy/docs; spec status is Stable. Published
+  bootstrap plugin `0.6.1` releases and server `v0.6.2`, with verification
+  recorded in `docs/RELEASING.md`.
 
 ## 16. Resolved decision log
 
@@ -797,4 +797,4 @@ real-release integration tests may run in CI/release checks.
   implementation and one-time `0.6.1` bootstrap releases remain to be done.
 - 2026-12-26: Implementation completed across both standalone plugins and
   server release policy/docs; status changed to Stable. Bootstrap plugin
-  `0.6.1` releases remain a follow-up release operation.
+  `0.6.1` releases and server `v0.6.2` were published and verified.

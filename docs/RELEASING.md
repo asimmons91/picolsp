@@ -482,6 +482,43 @@ for each publication.
 - Host verification was Linux `amd64`; all six server targets were built and
   checksum-verified in the release workflow.
 
+**Release verification (2026-12-26, server `v0.6.2` + plugins `v0.6.1`):**
+
+- Pre-release dry run: `mise run release-dry-run` passed with snapshot
+  `0.6.1-SNAPSHOT-f45f67e` before tagging (all six archives, checksums,
+  CycloneDX 1.7 SBOM, asset verification, ephemeral-key cosign smoke, clean
+  unpack, and local `go install`). Release-prep PRs passed CI: server #46,
+  Neovim #6, VS Code #8; tags were published server-first on verified merged
+  commits (`v0.6.2` = `eed2ddb`, `picolsp.nvim` `v0.6.1` = `13ac8c7`,
+  `picolsp-vscode` `v0.6.1` = `eb780e8`), and all three release workflows
+  succeeded.
+- Published server `v0.6.2` (six archives, `checksums.txt`, CycloneDX SBOM,
+  and keyless cosign bundle). Downloaded all release assets;
+  `sha256sum -c checksums.txt` and keyless `cosign verify-blob` against
+  `checksums.txt.sigstore.json` passed. The host `linux_amd64` archive binary
+  reports `picolsp 0.6.2 (PICO-8 0.2.7)` and `version --json` schema v1 with
+  budget protocol `[1]`; SBOM is CycloneDX 1.7 with 32 components.
+- `go install github.com/asimmons91/picolsp/cmd/picolsp@v0.6.2` succeeded into
+  fresh Go caches; as expected for an unstamped source build it reports `dev`.
+- Published standalone `asimmons91/picolsp.nvim` `v0.6.1` source-tag release.
+  Extracted the tag into fresh runtime/XDG directories and opened the
+  quickstart cart with default setup (`auto_download = true`,
+  `server_version = "latest-patch"`): the plugin discovered/downloaded and
+  checksum/version-verified server `v0.6.2` into its versioned cache, exposed
+  `Server binary source: download`, `Server version: 0.6.2`, compatible series
+  `0.6`, and produced statusline `PICO-8 55/8192 tok · 351/65535 ch` with
+  budget protocol `[1]`.
+- Published standalone `asimmons91/picolsp-vscode` `v0.6.1` (six VSIXs plus
+  `checksums.txt`). Downloaded and verified all VSIX checksums; the host
+  `linux-x64` VSIX manifest reports extension version `0.6.1` and its bundled
+  baseline binary reports server `0.6.0`; `code --install-extension` with
+  temporary extension/user-data directories installed
+  `asimmons91.picolsp@0.6.1`. Runtime compatible-patch discovery/verification/
+  caching/fallback behavior is covered by the Phase 13 server-update unit
+  tests and extension-host smoke suite run in the release workflow.
+- Host verification was Linux `amd64`; all six server targets and all six
+  VSIX targets were built and checksum-verified in the release workflows.
+
 ## 7. Support expectations and maintenance
 
 - PicoLSP is a hobby project: issues/PRs are handled best-effort with no SLA,
