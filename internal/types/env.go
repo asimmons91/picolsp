@@ -8,6 +8,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/luacats"
+	"github.com/asimmons91/picolsp/internal/p8scii"
 	"github.com/asimmons91/picolsp/internal/parser"
 	"github.com/asimmons91/picolsp/internal/source"
 )
@@ -235,6 +236,17 @@ func newCatalogEnv(cat *catalog.Catalog) *Env {
 				Deprecated: e.Deprecated, DeprecatedText: e.DeprecatedNote,
 				Layer: LayerCatalog, Builtin: e, Signature: sig,
 			}
+		}
+	}
+	for _, g := range p8scii.ConstantGlyphs() {
+		raw := g.Constant
+		norm, ok := ParseNumberNormalized(raw)
+		if !ok {
+			norm = raw
+		}
+		env.Globals[g.Text] = &GlobalDef{
+			Name: g.Text, Kind: "constant", Type: LiteralNumber(raw, norm),
+			Layer: LayerCatalog,
 		}
 	}
 	return env

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "name": "p8scii-glyphs",
+  "description": "Golden completion fixture for Phase 12 P8SCII p8-* glyph aliases in code, strings, comments, and excluded non-code regions.",
+  "tags": [
+    "symbols",
+    "phase12",
+    "completion",
+    "p8scii",
+    "glyphs"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "golden": "symbols.golden.json"
+  },
+  "notes": "Synthetic Phase 12 golden fixture; 0-based line/character positions are ASCII offsets in main.p8."
+}

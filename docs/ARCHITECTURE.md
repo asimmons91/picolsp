@@ -51,6 +51,7 @@ exception is editor file-rename rewriting of the filename portion of
 | `internal/cart` | Lossless `.p8` cart parser/model: header, sections, `__lua__` code regions, `-->8` tabs, structural diagnostics, byte-preserving helpers |
 | `internal/parser` | Error-tolerant Lua/PICO-8 CST parser with recovery and syntax diagnostics |
 | `internal/counting` | Token and character counters over lexer/CST/bytes |
+| `internal/p8scii` | Canonical P8SCII glyph metadata, `p8-*` completion alias catalog, and probe-confirmed built-in glyph constants |
 | `internal/assembly` | Top-level `#include` scanning/resolution, assembled flat buffer, source maps, contributor occurrence attribution, include diagnostics |
 | `internal/luacats` | LuaCATS annotation parser and doc-block model |
 | `internal/catalog` | Embedded PICO-8 0.2.7 API catalog/manifest and hover/signature data |
@@ -102,6 +103,11 @@ exception is editor file-rename rewriting of the filename portion of
 - **Counter:** counts the assembled flat program (all root cart tabs plus
   expanded top-level includes) using the same rules as PICO-8 `INFO`; counts
   work independently of parse success.
+- **P8SCII glyphs:** `internal/p8scii` holds the canonical named glyph table
+  cross-checked against the counting oracle. Standard-LSP completion returns
+  `p8-*` aliases in code/string/comment contexts with full-alias replacement,
+  and the type environment registers the probe-confirmed Shift+A..Z numeric
+  constants without making them API catalog entries.
 - **Cart/include model:** `-->8` tab splits, code regions, `.p8:N` include
   selection, nested-include diagnostics, and failed-include replacement bytes
   follow the quirks recorded in `docs/specs/quirks.md`.

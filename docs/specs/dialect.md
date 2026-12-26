@@ -61,7 +61,11 @@ below are pinned by the Phase 1 probe results in [quirks.md](quirks.md),
   identifiers (UTF-8/P8SCII glyphs such as `é`, `π`, `♥` and raw byte `0xFF`
   work; `ID-003`). ASCII `_`, letters, and digits after the first character
   follow standard identifier rules; ASCII symbols such as `$` are not
-  identifier characters.
+  identifier characters. The 26 Shift+A..Z P8SCII glyphs are accepted as code
+  tokens and are predefined numeric constants in PICO-8 0.2.7 (`ID-005`/
+  `ID-006`); the six button glyphs map to button ids 0–5 and other Shift glyph
+  values are fixed-point numbers (for example `♥`=20927.5). User assignment
+  overrides these globals; PicoLSP's lexer/parser grammar is unchanged.
 - **Keywords:** the Lua 5.2 set `and break do else elseif end false for
   function goto if in local nil not or repeat return then true until while`,
   recognized only in lowercase; uppercase/mixed spellings are identifiers or
@@ -243,7 +247,7 @@ while (false);               -- empty shorthand body
 
 ## Edge cases and quirks
 
-- Identifier/case/glyph behavior: `ID-001`..`ID-004` (verified; see
+- Identifier/case/glyph behavior: `ID-001`..`ID-006` (verified; see
   [quirks.md](quirks.md)).
 - Numeric literal forms/exponents/adjacent identifiers: `NUM-001`..`NUM-004`
   (verified).

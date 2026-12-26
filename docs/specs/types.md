@@ -23,7 +23,8 @@ aggregation, and type-aware hover/completion/signature/definition behavior.
     Phase 1 PICO-8 literal parser and are normalized by value
     (`1`/`1.0`/`0x1` are the same literal type; no exponent literals).
   - No standard-Lua library types exist; ambient globals/types come only from
-    the embedded catalog, configured meta files, and cart declarations.
+    the embedded catalog, probe-confirmed built-in P8SCII glyph constants
+    (`internal/p8scii`), configured meta files, and cart declarations.
   - Deferred tags remain preserved comments and are silently ignored:
     `@module`, `@package`, `@source`, `@operator`, visibility tags, `@see`,
     `@nodiscard`, inline `--[[@as T]]`.
@@ -35,6 +36,15 @@ aggregation, and type-aware hover/completion/signature/definition behavior.
   and coerce via `tostr` (probe `api-print-coercion`); their catalog `str`
   parameter is `any` to avoid false-positive diagnostics on valid cart
   patterns such as `print(score)`.
+- **P8SCII glyph constants:** the 26 Shift+A..Z glyphs from `internal/p8scii`
+  are built-in catalog-layer globals typed as exact numeric literals (six
+  button glyphs `⬅️`=0, `➡️`=1, `⬆️`=2, `⬇️`=3, `🅾️`=4, `❎`=5 plus the
+  probe-confirmed other Shift glyph values; `ID-005`/`ID-006`). They resolve
+  without `undefined-global`, are assignable to `number`/`pico8.button` as
+  appropriate, allow user shadowing/assignment, and are not API catalog
+  entries. Hover shows a built-in constant block and P8SCII code/value/button
+  documentation; definitions return no target. Other named glyphs are
+  insertion aliases only and remain ordinary identifiers in code.
 
 ## 3. Annotation syntax and attachment
 
@@ -278,7 +288,7 @@ Codes are stable lowercase kebab-case; default severities:
 | `not-callable` | Error | Calling a concrete non-callable value |
 | `not-indexable` | Error | Indexing a concrete non-indexable value |
 | `unknown-field` | Warning | Named field missing on closed class/table shape with no `__index`/indexer escape |
-| `undefined-global` | Warning | Unknown global not defined in cart/meta/catalog |
+| `undefined-global` | Warning | Unknown global not defined in cart/meta/catalog or probe-confirmed built-in P8SCII glyph constants |
 | `cast-type-mismatch` | Warning | `@cast` incompatible with current concrete type |
 | `deprecated` | Off | Reference to `@deprecated` symbol when enabled via config |
 | `type-declaration-conflict` | Warning | Conflicting class/field/alias/enum/meta/inline declarations |

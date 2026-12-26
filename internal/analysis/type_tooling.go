@@ -9,6 +9,7 @@ import (
 	"github.com/asimmons91/picolsp/internal/catalog"
 	"github.com/asimmons91/picolsp/internal/lexer"
 	"github.com/asimmons91/picolsp/internal/luacats"
+	"github.com/asimmons91/picolsp/internal/p8scii"
 	"github.com/asimmons91/picolsp/internal/source"
 	"github.com/asimmons91/picolsp/internal/types"
 )
@@ -98,6 +99,8 @@ func kindLabel(kind string) string {
 		return "Enum"
 	case "type-parameter":
 		return "Type parameter"
+	case "constant":
+		return "Built-in constant"
 	}
 	return kind
 }
@@ -185,6 +188,25 @@ func typedFunctionSnippets(info *types.TokenInfo) []string {
 func (u *Unit) typeInfoHoverMarkdown(info *types.TokenInfo, docRenderer func(*luacats.DocBlock) string) string {
 	if info == nil {
 		return ""
+	}
+	if info.Kind == "constant" && info.GlobalDef != nil && info.GlobalDef.Layer == types.LayerCatalog {
+		if g, ok := p8scii.LookupText(info.Name); ok {
+			typ := info.Type
+			if typ == nil {
+				typ = types.Any()
+			}
+			var b strings.Builder
+			b.WriteString("```lua\n")
+			b.WriteString(fmt.Sprintf("(constant) %s: %s", info.Name, typ.String()))
+			b.WriteString("\n```\n\n**" + kindLabel(info.Kind) + "**\n\n")
+			b.WriteString(fmt.Sprintf("P8SCII glyph `%s` (%s), code `chr(%d)`.", g.Text, g.Name, g.Code))
+			if g.Button != p8scii.NoButton {
+				b.WriteString(fmt.Sprintf(" Button %d — see [PICO-8 manual](%s).", g.Button, p8scii.ButtonManualURL))
+			} else if g.Constant != "" {
+				b.WriteString(fmt.Sprintf(" Constant value `%s`.", g.Constant))
+			}
+			return strings.TrimSpace(b.String())
+		}
 	}
 	if info.Builtin && info.CatalogEntry != "" {
 		if e := catalog.Default().Lookup(info.CatalogEntry); e != nil {

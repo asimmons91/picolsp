@@ -30,10 +30,14 @@ type symbolGoldenCompletion struct {
 	ExpectedEmpty bool   `json:"expectedEmpty"`
 	ExactLabels   bool   `json:"exactLabels"`
 	Items         []struct {
-		Label          string `json:"label"`
-		Kind           string `json:"kind"`
-		SortPrefix     string `json:"sortPrefix"`
-		DetailContains string `json:"detailContains"`
+		Label                 string   `json:"label"`
+		Kind                  string   `json:"kind"`
+		SortPrefix            string   `json:"sortPrefix"`
+		DetailContains        string   `json:"detailContains"`
+		FilterText            string   `json:"filterText"`
+		InsertText            string   `json:"insertText"`
+		InsertTextFormat      string   `json:"insertTextFormat"`
+		DocumentationContains []string `json:"documentationContains"`
 	} `json:"items"`
 }
 
@@ -206,6 +210,20 @@ func TestSymbolGoldenFixtures(t *testing.T) {
 				}
 				if want.DetailContains != "" && !strings.Contains(item.Detail, want.DetailContains) {
 					t.Errorf("%s: %q detail = %q, want contains %q", entry.Name(), want.Label, item.Detail, want.DetailContains)
+				}
+				if want.FilterText != "" && item.FilterText != want.FilterText {
+					t.Errorf("%s: %q filterText = %q, want %q", entry.Name(), want.Label, item.FilterText, want.FilterText)
+				}
+				if want.InsertText != "" && item.InsertText != want.InsertText {
+					t.Errorf("%s: %q insertText = %q, want %q", entry.Name(), want.Label, item.InsertText, want.InsertText)
+				}
+				if want.InsertTextFormat != "" && item.InsertTextFormat != want.InsertTextFormat {
+					t.Errorf("%s: %q insertTextFormat = %q, want %q", entry.Name(), want.Label, item.InsertTextFormat, want.InsertTextFormat)
+				}
+				for _, sub := range want.DocumentationContains {
+					if !strings.Contains(item.Documentation, sub) {
+						t.Errorf("%s: %q documentation missing %q: %s", entry.Name(), want.Label, sub, item.Documentation)
+					}
 				}
 			}
 		}

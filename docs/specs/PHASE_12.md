@@ -1,6 +1,6 @@
 # Phase 12 — P8SCII Glyph Snippets and Built-in Constants
 
-**Status:** Draft (Phase 12 spec; not yet implemented)
+**Status:** Stable (Phase 12 implemented)
 **Phase:** 12
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -68,13 +68,14 @@ Resolved decisions:
   documents button glyphs as valid `btn`/`btnp` button arguments
   (`Shift-L R U D O X`; button ids 0–5: left, right, up, down, O, X). The six
   button glyphs are built-in numeric constants 0–5 in this phase.
-- **Other glyph constants are probe-gated:** pico8-ls treats the 26
-  Shift+A..Z glyphs plus `_ENV` as predefined globals, but that is a
-  cross-check, not an oracle. Other glyphs become built-in constants only
-  after PICO-8 0.2.7 probes (`ID-005`/`ID-006`, §6.2) record their runtime
-  behavior, value/type, and assignment/shadowing behavior. A glyph alias can
-  still insert its glyph as text regardless of whether the glyph is a runtime
-  constant.
+- **Glyph constants are probe-backed:** PICO-8 0.2.7 probes `ID-005`/`ID-006`
+  (§6.2) confirmed all 26 Shift+A..Z glyphs (six buttons plus 20 other Shift
+  glyphs) as predefined numeric constants with fixed-point values and
+  assignment override behavior; these are implemented in `internal/p8scii` and
+  the type environment. pico8-ls's `BuiltinConstants` list is a cross-check,
+  not an oracle. A glyph alias still inserts its glyph as text regardless of
+  whether the glyph is a runtime constant; non-Shift glyphs remain
+  insertion-only until separately probed.
 - **Single glyph metadata source:** a new server-owned metadata table drives
   both completion aliases and built-in glyph constants. Validation ties every
   entry to the canonical PICO-8 0.2.7 P8SCII table; the counting behavior and
@@ -144,6 +145,7 @@ involved.
 | `Text` | Canonical PICO-8 0.2.7 UTF-8 glyph sequence, including VS16 where canonical |
 | `Code` | P8SCII character code (`0..255`, matching `chr(Code)` in PICO-8 0.2.7) |
 | `Button` | Optional button id `0..5` for the six button glyphs; absent otherwise |
+| `Constant` | Probe-confirmed PICO-8 numeric runtime value for the 26 Shift+A..Z glyph constants (`ID-005`/`ID-006`); empty for insertion-only glyphs |
 
 Validation and unit tests must enforce:
 
@@ -224,7 +226,14 @@ map to the built-in constants in §6.1.
 | `p8-right-arc` | `◝` | 255 | Right arc | |
 
 Metadata names are original PicoLSP descriptions; alias compatibility with
-pico8-ls is intentional and limited to the `p8-*` trigger names above.
+pico8-ls is intentional and limited to the `p8-*` trigger names above. The six
+button entries and the 20 other Shift+A..Z entries (`p8-rect`,
+`p8-checkerboard`, `p8-jelpi`, `p8-dot-pattern`, `p8-star-throwing`,
+`p8-star-5p`, `p8-ball`, `p8-heart`, `p8-eye`, `p8-man`, `p8-house`,
+`p8-face`, `p8-note`, `p8-diamond`, `p8-ellipsis`, `p8-hourglass`,
+`p8-birds`, `p8-sawtooth`, `p8-horiz-lines`, `p8-vert-lines`) carry
+probe-confirmed `Constant` numeric values; the remaining 19 entries are
+insertion aliases only until separately probed.
 
 ### 3.3 Sources and provenance
 
@@ -377,14 +386,19 @@ Glyph completion items use the existing `analysis.CompletionItem` and
 
 ## 6. Built-in glyph constants and diagnostics
 
-### 6.1 Normative button glyph constants
+### 6.1 Normative glyph constants
 
 The PICO-8 0.2.7 manual's `BTN([B], [PL])` section documents button ids 0–5
 as left, right, up, down, `button_o`, `button_x`, and states that a button
 glyph may be used instead of a number for `B` (typed with `Shift-L R U D O X`
 in the PICO-8 editor). The manual also documents button glyphs for `btnp`.
+Probe `ID-006` additionally confirms that all 20 other Shift+A..Z glyphs are
+predefined PICO-8 0.2.7 numeric constants with fixed-point values (for
+example `♥`=20927.5, `█`=0.5, `🐱`=20767.5; exact values live in
+`internal/p8scii` and the probe fixture).
 
-The server registers these built-in glyph constants for every type environment
+The server registers all 26 probe-confirmed Shift+A..Z glyph constants (six
+buttons plus 20 other Shift glyphs) for every type environment
 (workspace/catalog layer, lowest precedence, not user/meta definitions):
 
 | Glyph token | Numeric literal type | `pico8.button` | P8SCII code |
@@ -406,26 +420,27 @@ Normative behavior:
   numeric operations/type checking, and emit no `undefined-global`
   diagnostic (CLI and LSP).
 - Recognized constants are available in `btn`/`btnp` arguments and ordinary
-  expression positions as numeric constants according to the manual. Assigning
-  to a glyph name in user code behaves like assigning/overriding an existing
-  global (`LayerCatalog`/built-in precedence); user/meta/inline declarations
-  shadow built-ins as with existing catalog globals, and no new diagnostic is
-  added by this phase. Probe results record actual PICO-8 reassignment behavior
-  (`ID-005`).
+  expression positions as numeric constants according to the manual/probe
+  values. Assigning to a glyph name in user code behaves like
+  assigning/overriding an existing global (`LayerCatalog`/built-in
+  precedence); user/meta/inline declarations shadow built-ins as with existing
+  catalog globals, and no new diagnostic is added by this phase. Probe
+  `ID-005` verifies PICO-8 reassignment (`⬆️ = 9` overrides the value 2).
 - Non-canonical glyph tokens (for example `⬆` without VS16) are not recognized
   as built-in constants; they follow ordinary identifier/undefined-global
-  rules. Canonical glyphs that are not recognized built-ins (for example `♥`
-  if not probe-confirmed) also remain ordinary identifiers and still warn when
-  used unassigned.
+  rules. Canonical named glyphs that are not probe-confirmed built-ins (for
+  example `○`, `▮`, or Japanese punctuation aliases) also remain ordinary
+  identifiers and still warn when used unassigned.
 - **Completion:** built-in glyph constants do not add raw glyph labels to
   ordinary identifier completion. Discoverable insertion is through the
   `p8-*` aliases (§4/§5); ASCII prefix completion output is unchanged.
 - **Hover:** hovering a recognized glyph constant returns Markdown showing its
   type/kind (for example `(constant) ⬆️: 2` with a built-in/constant label),
-  its name/P8SCII code/button id, and a link to the PICO-8 manual `#BTN`
-  section for button glyphs. Definition returns no target (built-in, like
-  catalog built-ins). Add kind handling for `"constant"` in analysis hover as
-  needed.
+  its name/P8SCII code, and its value/button id: button glyphs include the
+  button id and a link to the PICO-8 manual `#BTN` section; other verified
+  Shift glyphs show their `Constant value` (for example `♥`: 20927.5).
+  Definition returns no target (built-in, like catalog built-ins). Add kind
+  handling for `"constant"` in analysis hover as needed.
 - **No catalog API entry/manifest change:** glyph constants are runtime
   language glyph metadata from `internal/p8scii`, not documented PICO-8 API
   function/callback/alias/class/enum entries. `pico8.button` remains the
@@ -436,39 +451,25 @@ Normative behavior:
   appear as typo suggestions for ASCII identifiers. Existing suppression
   directives (`---@diagnostic ...`) continue to work.
 
-### 6.2 Probe-gated glyph constants (`ID-005` / `ID-006`)
+### 6.2 Probe results (`ID-005` / `ID-006`)
 
-Add real PICO-8 0.2.7 probe evidence before declaring this phase implemented,
-following the conventions in [quirks.md](quirks.md) and existing fixtures
-under `testdata/probes/`:
+Real PICO-8 0.2.7 oracle probe `testdata/probes/p8scii-glyph-constants/`
+(`main.lua` + `meta.json` with captured `expected.rawOutput`; build 0.2.7 /
+linux-amd64) records:
 
-- **`ID-005` — Button glyph resolution in code:** verify and record with a
-  committed `testdata/probes/<slug>/` fixture (`main.lua` or `main.p8` +
-  `meta.json` with `expected.rawOutput`, build `0.2.7`, platform recorded):
-  - bare button glyph values/types (`⬅️`=0, `➡️`=1, `⬆️`=2, `⬇️`=3, `🅾️`=4,
-    `❎`=5) in expression positions;
-  - `btn(glyph)`/`btnp(glyph)` acceptance and results, and string forms such as
-    `btn("⬆️")` if relevant;
-  - assignment/shadowing behavior of a button glyph global;
-  - whether the glyph constants are global values outside `btn`/`btnp`.
-- **`ID-006` — Other Shift+A..Z glyphs in code:** probe the 26 glyphs listed
-  in pico8-ls's `BuiltinConstants` set (for example `♥`, `█`, `🐱`,
-  `⬆️` minus the six buttons) for bare expression value/type, whether they
-  are predefined constants or ordinary/undefined globals, and assignment
-  behavior. Record the observed result and fixture path.
+- **`ID-005` — button glyphs:** `⬅️`=0, `➡️`=1, `⬆️`=2, `⬇️`=3, `🅾️`=4,
+  `❎`=5 are predefined number constants in expressions; `btn`/`btnp` accept
+  glyph arguments (`btn("⬆️",0)` is `false`); assigning `⬆️ = 9` overrides
+  the glyph global (before 2, after 9).
+- **`ID-006` — other Shift+A..Z glyphs:** all 20 other Shift+A..Z glyphs
+  evaluate as numbers with fixed-point values (`█`=0.5, `▒`=23130.5,
+  `🐱`=20767.5, `♥`=20927.5, `✽`=-18402.5, …, exact outputs in the fixture);
+  assigning `♥ = 7` returns 7. Non-Shift glyph aliases were not probed and
+  remain insertion aliases only, not built-in constants.
 
-Probe outcomes gate implementation:
-
-- The six button glyph constants in §6.1 are already normative from the
-  manual and must be implemented; `ID-005` verifies/records details and any
-  discrepancy updates the spec/tests via the normal quirk workflow.
-- Add any other glyph as a built-in constant only if `ID-006` verifies its
-  runtime behavior/value or the manual documents it; update §3.1 metadata,
-  §6, tests, and docs together. Do not whitelist glyphs solely because
-  pico8-ls lists them.
-- If a probe cannot be run, record the row as `deferred` with rationale and
-  keep non-button glyphs as ordinary identifiers; this does not block the six
-  documented button constants or the glyph snippet aliases.
+The probe rows and fixture are verified; implementation keeps the observed
+values in `internal/p8scii` metadata/tests and the `ID-005`/`ID-006` rows in
+`docs/specs/quirks.md` in sync with this spec.
 
 ## 7. Editor plugin requirements (VS Code language-scoped polish; Neovim opt-in native completion)
 
@@ -737,8 +738,9 @@ changes.
   - if the attached server is supported, on `on_attach` for that PicoLSP
     client/buffer enable Neovim built-in completion for the client/buffer
     (for example, call
-    `vim.lsp.completion.enable(true, client.id, bufnr, { autotrigger = true })`)
-    and install the buffer-local targeted trigger in §7.4.2. Standard
+    `vim.lsp.completion.enable(true, client.id, bufnr, { autotrigger = true, convert = ... })`)
+    and install the buffer-local targeted trigger in §7.4.2. The `convert`
+    callback is the accept-time insertion shim described below. Standard
     `vim.lsp.completion` handling for server trigger characters (`.`, `:`) plus
     the targeted `p8-*` trigger are both active.
   - cleanup on client exit/detach and repeated `setup()` must clear
@@ -782,8 +784,20 @@ changes.
   again for the new token state. Handler errors are caught and never surface
   user error/warning notifications.
 - Does not insert/edit text automatically; only opens completion. Accepting a
-  server glyph item performs normal built-in completion insertion using the
-  server's TextEdit range (replacing the full `p8-*` alias).
+  server glyph item replaces the full `p8-*` alias with the canonical glyph.
+- **Accept-time insertion shim:** Neovim's built-in completion inserts a
+  plaintext item's filtered word (the alias `filterText`) rather than applying
+  a plaintext `textEdit.newText` directly, and glyphs intentionally differ from
+  ASCII aliases. The plugin therefore passes a `convert` callback to
+  `vim.lsp.completion.enable` that, for `p8-*` items with a `textEdit.newText`
+  different from `filterText`, marks the client-side completion item as
+  snippet insertion format (`insertTextFormat = 2`). CompleteDone then clears
+  the inserted alias and expands the literal glyph `textEdit.newText` (glyphs
+  contain no snippet metacharacters/placeholders); the server's LSP payload
+  remains plaintext and non-glyph items are unchanged. This uses Neovim's
+  built-in completion option only, adds no snippet-engine dependency, and must
+  be covered by tests (`_convert_item` unit test plus real-server item
+  conversion check).
 - **No trigger-character or editor-option changes:** do not add `-` to server
   `triggerCharacters`, do not mutate `client.server_capabilities`, and do not
   change `iskeyword`, `completeopt`, `omnifunc`, `completefunc`, or other
@@ -845,9 +859,10 @@ changes.
     trigger autocmd, and leaves existing user mappings/options and smart Enter
     behavior untouched;
   - `native_completion=true` with a fake supported client version enables
-    built-in completion and installs the buffer trigger; unsupported server
-    versions/API-absent paths quietly skip (no enable, no autocmd, no
-    notifications);
+    built-in completion (including the `convert` shim) and installs the buffer
+    trigger; unsupported server versions/API-absent paths quietly skip (no
+    enable, no autocmd, no notifications); the convert shim marks glyph items
+    as snippet format while leaving non-glyph/non-TextEdit items unchanged;
   - repeated `setup()`, client exit/detach, and buffer deletion clean up
     plugin-owned autocmds/state without duplicate triggers or disabling
     unrelated clients; no default keymaps or `iskeyword`/`completeopt`/
@@ -1181,6 +1196,31 @@ Required coverage:
   remain user configuration and the plugin keeps its opt-in native completion
   fallback only.
 
+## Implementation record (2026-12-26)
+
+- **Server:** added `internal/p8scii` with the 45 named aliases and 26
+  probe-confirmed Shift+A..Z constant values, origin-level `p8-*` completion
+  trigger/context handling with plaintext full-alias replacement items,
+  catalog-layer numeric glyph constants with hover support, `p8scii-glyphs`
+  golden fixture, `p8scii-glyph-constants` probe fixture, and type/CLI/LSP
+  tests. `ID-005`/`ID-006` verified all 26 Shift+A..Z glyphs as numeric
+  constants; non-Shift glyphs remain insertion-only.
+- **VS Code:** added language-scoped `editor.quickSuggestions` defaults and
+  the `p8-*` `wordPattern`, manifest/unit assertions, and extension-host
+  coverage for effective configuration/overrides plus gated glyph completion
+  (verified locally against a supporting server build); no runtime TypeScript,
+  settings, commands, keybindings, or `contributes.snippets` changes.
+- **Neovim:** added default-off `native_completion`, the `0.6.0` server-version
+  gate, targeted `p8-*` trigger with guards/dedupe/cleanup, pending attach
+  handling for buffers attached before `on_init`, and the built-in completion
+  `convert` shim so accepted glyph items replace the full alias with the
+  glyph. Added config/completion/plugin tests and gated real-server
+  integration (`PICOLSP_TEST_GLYPH_SERVER`); LazyVim/blink.cmp/nvim-cmp docs
+  keep the option off and use the existing completion engine.
+- **Docs:** updated `quirks.md`, `types.md`, `dialect.md`, `counting.md`,
+  `catalog-workflow.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `AGENTS.md`,
+  `CHANGELOG.md`, and standalone plugin README/CHANGELOG/AGENTS files.
+
 ## Change log
 
 - 2026-12-25: Initial Phase 12 spec: server-side standard-LSP P8SCII `p8-*`
@@ -1199,3 +1239,7 @@ Required coverage:
   config/trigger/plugin/integration tests, and LazyVim/blink.cmp/nvim-cmp
   guidance (leave option off and use existing completion stack); removed the
   Neovim docs-only restriction.
+- 2026-12-26: Implemented Phase 12 across the server and both plugins; probe
+  `ID-005`/`ID-006` confirmed all 26 Shift+A..Z glyphs as numeric constants,
+  VS Code quick-suggestion/wordPattern polish landed, and Neovim added the
+  opt-in native completion flow plus accept-time `convert` shim.

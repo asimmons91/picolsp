@@ -1687,6 +1687,67 @@ server helper with mandatory synchronous plugin-local fallback.
 
 ---
 
+## Phase 12 — P8SCII Glyph Snippets and Built-in Constants
+
+**Status:** Implemented (server `internal/p8scii` metadata/completion/type
+constants, `testdata/symbols/p8scii-glyphs/`, probe
+`testdata/probes/p8scii-glyph-constants/`, Neovim and VS Code plugin polish,
+tests, and docs; see [PHASE_12.md](specs/PHASE_12.md)).
+
+**Goal:** Add server-side standard-LSP `p8-*` completion aliases for canonical
+P8SCII glyphs and teach type/diagnostic tooling the probe-confirmed built-in
+glyph constants, with small editor-specific polish in both plugins.
+
+### Deliverables / scope
+- **Server glyph metadata/completion:** new `internal/p8scii` canonical table
+  (45 aliases, VS16-preserving UTF-8, P8SCII codes, button ids, probe-confirmed
+  constant values); dedicated origin-level trigger/context handling and
+  glyph-only completion items across `.p8`/included/standalone Lua documents.
+- **Server constants/diagnostics:** six button glyphs plus the 20 other
+  Shift+A..Z from probe `ID-006` registered as catalog-layer built-in numeric
+  constants, with hover docs and no `undefined-global`; non-shift glyphs remain
+  insertion aliases only.
+- **Probes/fixtures:** `testdata/probes/p8scii-glyph-constants/` records
+  `ID-005`/`ID-006`; `testdata/symbols/p8scii-glyphs/` golden completion
+  fixture; type/CLI/LSP tests cover trigger boundaries, contexts, UTF-8/UTF-16
+  ranges, constants, hover, and user shadowing.
+- **VS Code extension:** language-scoped `editor.quickSuggestions` defaults for
+  code/strings/comments in `[pico8]`/`[pico8-lua]`, `p8-*` single-word
+  `wordPattern`, manifest/unit tests, and gated extension-host smoke coverage;
+  no runtime TypeScript/command/setting/snippet changes.
+- **Neovim plugin:** default-off `native_completion` option and
+  server-version-gated (`MIN_GLYPH_COMPLETION_SERVER_VERSION = 0.6.0`)
+  built-in `vim.lsp.completion` integration with targeted `p8-*` autotrigger,
+  guarded/deduped triggers, glyph `convert` shim for full-alias glyph
+  insertion, headless/integration tests, and LazyVim/blink.cmp/nvim-cmp docs
+  guidance to keep the option off.
+- **Docs:** `docs/specs/PHASE_12.md`, `types.md`, `dialect.md`, `counting.md`,
+  `catalog-workflow.md`, `quirks.md` (`ID-005`/`ID-006`), this roadmap,
+  architecture/AGENTS/changelog, and standalone plugin README/CHANGELOG/AGENTS
+  updates.
+
+### Decisions recorded
+- **Standard-LSP snippets/constants:** `p8-*` aliases are served through
+  existing completion items (kind Snippet, plaintext insertion, canonical
+  glyph, full-alias replacement span); no new custom protocol/capability/config
+  keys, and built-in glyph constants are runtime metadata outside the API
+  catalog.
+- **Contexts and boundaries:** glyph snippets work in code and strings/
+  comments, never in numbers, member context, cart headers/non-code sections,
+  `-->8` markers, `#include` directives, or suppressed syntax spans; existing
+  completion suppression/ranking is unchanged.
+- **Probe results:** `ID-005` verifies button glyphs as numeric constants 0–5
+  (`btn`/`btnp` accept glyphs; string form false; assignment overrides);
+  `ID-006` verifies the other 20 Shift+A..Z glyphs as fixed-point numeric
+  constants. Non-Shift glyphs remain unnamed for constants.
+- **Plugin scope:** VS Code gets language-scoped quick suggestions and
+  `p8-*` wordPattern only (no runtime TypeScript changes); Neovim gets
+  default-off opt-in native completion for bare/minimal setups with targeted
+  triggering/convert shim and explicit LazyVim/blink.cmp/nvim-cmp guidance to
+  leave it off; no default plugin keymaps, dependencies, or version/pin bumps.
+
+---
+
 ## Specs to write as the roadmap progresses
 
 Detailed specs are out of scope for this roadmap and will be written alongside

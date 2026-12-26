@@ -8,6 +8,16 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+### Server
+
+- Added Phase 12 P8SCII glyph support: standard-LSP `p8-*` completion aliases
+  (45 named glyphs with full-alias replacement in code/strings/comments),
+  canonical glyph metadata validated against the counting oracle, and
+  probe-confirmed Shift+A..Z built-in numeric constants (six button glyphs
+  0–5 plus other Shift glyph values) with hover docs and no false
+  `undefined-global` diagnostics. Added `ID-005`/`ID-006` probe and golden
+  completion/type/CLI/LSP tests.
+
 ### Neovim
 
 - Extracted the Neovim plugin to the standalone
