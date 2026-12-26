@@ -742,7 +742,9 @@ real-release integration tests may run in CI/release checks.
   check with next-restart activation, `:PicoLSPUpdate` immediate
   resolve/install/restart with actual version reporting, and
   `:PicoLSPInfo`/health series/source/version output; added Phase 13 unit
-  tests and updated README/CHANGELOG/AGENTS. Headless suite: 55 passed.
+  tests (including bounded API pagination) and updated README/CHANGELOG/AGENTS.
+  Headless suite: 56 passed; real-server integration with released test
+  binaries: 63 passed.
 - **VS Code (`asimmons91/picolsp-vscode`):** reversed the no-runtime-download
   contract and added `COMPATIBLE_SERVER_SERIES = "0.6"`,
   `picolsp.serverUpdatePolicy` (`patch` default/`bundled` opt-out), runtime
@@ -752,9 +754,10 @@ real-release integration tests may run in CI/release checks.
   rollback/retention, `binaryPath` > cached patch > bundled fallback,
   `PicoLSP: Update Server` command with client restart, async activation
   check for next-start activation, version-info/log series/policy/source
-  reporting, unit/server-update tests, and README/CHANGELOG/AGENTS updates.
-  Local `npm test` (`tsc`, esbuild, 35 vitest tests) passed; extension-host
-  integration updated for new version-info fields.
+  reporting, unit/server-update tests (including bounded API pagination), and
+  README/CHANGELOG/AGENTS updates. Local `npm test` (`tsc`, esbuild, 36 vitest
+  tests) passed; extension-host smoke/integration passed and was updated for
+  new version-info fields.
 - **Deferred to release operation:** one-time plugin `0.6.1` bootstrap tag
   releases and their `docs/RELEASING.md` verification records are not part of
   this implementation commit sequence; existing plugin tags remain immutable
