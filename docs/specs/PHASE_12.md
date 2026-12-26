@@ -484,8 +484,8 @@ built-in completion integration with a targeted `p8-*` autotrigger (§7.4) for
 bare/minimal configs, while LazyVim/blink.cmp/nvim-cmp users leave it off and
 use their existing completion stack. Do **not** add `contributes.snippets`,
 snippet JSON, LuaSnip/VS Code snippet files, default keymaps, commands,
-settings, custom completion providers, client middleware, or capability flags
-in either plugin.
+server/VS Code settings, custom completion providers, client middleware, or
+capability flags in either plugin.
 
 ### 7.1 Shared plugin docs requirements
 
