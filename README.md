@@ -5,7 +5,7 @@ pure-Go Language Server Protocol (LSP) server. PicoLSP understands PICO-8
 Lua's dialect, `.p8` carts, `#include`s, token/character budgets, and the
 embedded PICO-8 0.2.7 API catalog.
 
-> **Current release:** server **v0.6.0**, standalone VS Code extension
+> **Current release:** server **v0.6.1**, standalone VS Code extension
 > **[`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
 > v0.6.0**, and standalone Neovim plugin
 > **[`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
@@ -125,14 +125,14 @@ manual-LSP details.
   is not configured. The old `editors/vscode/` path in this repository is a
   redirect only.
 - **Manual server binary:** download
-  `picolsp_0.6.0_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
+  `picolsp_0.6.1_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
   (Windows) from the server GitHub Releases, verify it against
   `checksums.txt`, unpack `picolsp`/`picolsp.exe`, and check
   `picolsp version --json`.
 - **`go install`:**
 
   ```sh
-  go install github.com/asimmons91/picolsp/cmd/picolsp@v0.6.0
+  go install github.com/asimmons91/picolsp/cmd/picolsp@v0.6.1
   ```
 
 - **From source:** `go build ./cmd/picolsp` (requires the Go toolchain in

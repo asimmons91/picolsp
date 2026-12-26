@@ -22,7 +22,7 @@ expectations.
   over stdio. Server binaries and VSIXs target Linux, macOS, and Windows on
   `amd64`/`arm64`.
 
-> **Current release:** server `v0.6.0`, standalone VS Code extension
+> **Current release:** server `v0.6.1`, standalone VS Code extension
 > [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
 > `v0.6.0`, and standalone Neovim plugin
 > [`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
