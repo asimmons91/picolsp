@@ -83,9 +83,16 @@ No custom updater/TUF/reproducible-build infrastructure is used.
   VSIXs `picolsp-<version>-<target>.vsix` (`win32-x64`, `win32-arm64`,
   `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`) plus
   `checksums.txt` for the VSIXs, attached to the GitHub Release. Each VSIX
-  bundles the matching static server binary from the pinned server release
-  (`PINNED_SERVER_VERSION`), downloaded and checksum-verified from the
-  `asimmons91/picolsp` server release during packaging.
+  bundles the matching static server baseline binary from
+  `PINNED_SERVER_VERSION`, downloaded and checksum-verified from the
+  `asimmons91/picolsp` server release during packaging. With the default
+  `picolsp.serverUpdatePolicy = "patch"`, the extension also discovers,
+  verifies, and caches the latest stable compatible server series patch
+  (`COMPATIBLE_SERVER_SERIES`, for example `0.6.x`) under extension global
+  storage via the public GitHub Releases API, retaining the bundled baseline
+  as offline/fallback (`"bundled"` disables runtime checks/downloads;
+  `picolsp.binaryPath` stays an exact override). Server feature/minor/major
+  releases require a new plugin release updating the compatible series.
   Marketplace/Open VSX publishing is intentionally not configured in the
   workflow (maintainer decision); users install the VSIX manually, or set
   `picolsp.binaryPath` on unsupported platforms. If publishing is added
@@ -93,11 +100,18 @@ No custom updater/TUF/reproducible-build infrastructure is used.
   committed. The monorepo `editors/vscode/` directory contains only a
   redirect README.
 - **Neovim (`asimmons91/picolsp.nvim`, tag `v<X.Y.Z>`):** separate repository
-  with its own GitHub Release notes; `PINNED_SERVER_VERSION` identifies the
-  compatible server release downloaded by default `auto_download` /
-  `:PicoLSPUpdate`. Plugin updates come from plugin manager updates or
-  explicit `:PicoLSPUpdate`; there is no silent background update. The
-  monorepo `editors/neovim/` directory contains only a redirect README.
+  with its own GitHub Release notes; `COMPATIBLE_SERVER_SERIES` and
+  `MIN_SERVER_VERSION` declare the compatible server series/floor, with
+  `PINNED_SERVER_VERSION` as baseline/fallback. Default
+  `server_version = "latest-patch"` resolves and verifies the latest stable
+  same-series server patch via GitHub Releases API (24h metadata cache;
+  exact SemVer pin and `auto_download = false` opt-out are supported); a
+  bounded background startup check downloads newer patches for next-restart
+  activation and `:PicoLSPUpdate` resolves/installs/restarts immediately.
+  Plugin updates come from plugin manager updates; there is no plugin
+  self-update or persistent background loop. Server feature/minor/major
+  releases require a new plugin release updating the series. The monorepo
+  `editors/neovim/` directory contains only a redirect README.
 
 ### 2.3 Distribution channels
 
@@ -112,19 +126,26 @@ is required for the current release process.
 
 1. **Preconditions:** CI green on `main`; required checks passing; changelog
    updated; protocol/schema compatibility reviewed; PICO-8 update checklist
-   completed if the targeted PICO-8 version changed; plugin pinned server
-   versions/`MIN_SERVER_VERSION` updated if needed.
+   completed if the targeted PICO-8 version changed. Server patch releases
+   do not require plugin version/pin bumps when the current plugin release
+   already declares the compatible series (`COMPATIBLE_SERVER_SERIES`); server
+   feature/minor/major releases and protocol/min compatibility changes do
+   require plugin releases updating the series, `MIN_SERVER_VERSION`, and
+   baseline/bundled `PINNED_SERVER_VERSION` as applicable.
 2. **Version bump:** update `CHANGELOG.md` and `MIN_SERVER_VERSION` as
    applicable (server source default stays `dev`; release version comes from
    the tag and build `-ldflags`). Commit and merge the bump on `main`. Neovim
    and VS Code plugin versions/changelogs/pinned constants are bumped in the
    standalone `asimmons91/picolsp.nvim` and `asimmons91/picolsp-vscode`
-   repositories.
+   repositories only when plugin code, the compatible server series, minimum
+   compatibility, or bundled baseline changes; after the one-time Phase 13
+   bootstrap release (`0.6.1`), compatible same-series server patches are
+   selected automatically without new plugin releases.
 3. **Tag and push:** create the tag on the verified commit:
-   `git tag v<X.Y.Z>` in this repository, then push the tag. Release server
-   `v*` before plugin tags (`v*` in both standalone editor plugin
-   repositories) that bundle/download that server release. Never move a
-   published tag.
+   `git tag v<X.Y.Z>` in this repository, then push the tag. When cutting
+   plugin releases too, release server `v*` before plugin tags (`v*` in both
+   standalone editor plugin repositories) that bundle/download that server
+   release. Never move a published tag.
 4. **Automated release (`.github/workflows/release.yml`):**
    - server tag: run `mise run check` + lint, then `goreleaser release --clean`
      builds all six archives, `checksums.txt`, SBOM, and keyless cosign bundle
@@ -139,8 +160,10 @@ is required for the current release process.
    (Linux plus another OS when available); verify clean-environment installs
    (manual unpack + run, `go install ...@v<X.Y.Z>`, standalone Neovim plugin
    from tag with default verified download and local PATH, standalone VS Code
-   VSIX install with bundled binary and `binaryPath` override); spot-check
-   plugin/server version compatibility messages.
+   VSIX install with bundled binary and `binaryPath` override); for server
+   patch releases verify compatible-series auto-resolution/download/fallback
+   and feature/minor/major exclusion against the current plugin releases or
+   fixture tests; spot-check plugin/server version compatibility messages.
 6. **Rollback/yank policy:** if a release is broken, do not retag. Publish a
    fixed patch release (or mark the GitHub Release pre-release/add yank notes);
    keep checksums/signatures intact and briefly document the incident in the
@@ -264,7 +287,9 @@ On a new stable release:
    corpora, fuzzing smoke, and benchmarks.
 6. Release a new server version (patch/minor depending on impact) with release
    notes naming the new supported PICO-8 version; update plugin
-   `MIN_SERVER_VERSION`/pinned versions if needed. Even releases with no
+   `MIN_SERVER_VERSION`/compatible series/pinned versions if the PICO-8
+   support change requires a plugin release (compatible same-series server
+   patches are otherwise auto-selected). Even releases with no
    API/dialect/limit change get a small release or verified-version note
    update so the supported version is explicit in `version --json` and docs.
 

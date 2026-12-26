@@ -1,6 +1,6 @@
 # Phase 13 — Automatic Bugfix Server Updates for Editor Plugins
 
-**Status:** Provisional (Phase 13 decisions resolved; not implemented)
+**Status:** Stable (Phase 13 implemented; see implementation record)
 **Phase:** 13
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [IDEA.md](../IDEA.md), [ROADMAP.md](../ROADMAP.md),
@@ -724,6 +724,45 @@ real-release integration tests may run in CI/release checks.
 - Telemetry/analytics, background update daemons/loops, or marketplace
   publishing changes for VS Code plugins.
 
+## Implementation record (2026-12-26)
+
+- **Server docs/release policy:** updated `docs/RELEASING.md` policy/checklist
+  for compatible-series auto-updates (server patches no longer require plugin
+  pin/release bumps once the series is supported; feature/minor/major or
+  protocol/min changes require plugin releases), `docs/ROADMAP.md`,
+  `AGENTS.md`, and this spec status/record. No server runtime, protocol,
+  schema, catalog, fixture, or release-workflow changes were required.
+- **Neovim (`asimmons91/picolsp.nvim`):** added
+  `COMPATIBLE_SERVER_SERIES = "0.6"` and default
+  `server_version = "latest-patch"` with exact pin/`auto_download = false`
+  opt-out, GitHub Releases API discovery/filtering/24h metadata cache/stale
+  fallback, cached highest-patch resolution, incomplete-candidate skip,
+  SHA-256 + safe extraction + extracted `version --json` validation, cache
+  retention (active/baseline/one previous), non-blocking scheduled startup
+  check with next-restart activation, `:PicoLSPUpdate` immediate
+  resolve/install/restart with actual version reporting, and
+  `:PicoLSPInfo`/health series/source/version output; added Phase 13 unit
+  tests (including bounded API pagination) and updated README/CHANGELOG/AGENTS.
+  Headless suite: 56 passed; real-server integration with released test
+  binaries: 63 passed.
+- **VS Code (`asimmons91/picolsp-vscode`):** reversed the no-runtime-download
+  contract and added `COMPATIBLE_SERVER_SERIES = "0.6"`,
+  `picolsp.serverUpdatePolicy` (`patch` default/`bundled` opt-out), runtime
+  GitHub Releases API discovery/24h cache, verified Node-only archive
+  extraction (no external `tar`/`unzip`), SHA-256 + extracted `version --json`
+  validation, `globalStorageUri` versioned cache with atomic locking/install/
+  rollback/retention, `binaryPath` > cached patch > bundled fallback,
+  `PicoLSP: Update Server` command with client restart, async activation
+  check for next-start activation, version-info/log series/policy/source
+  reporting, unit/server-update tests (including bounded API pagination), and
+  README/CHANGELOG/AGENTS updates. Local `npm test` (`tsc`, esbuild, 36 vitest
+  tests) passed; extension-host smoke/integration passed and was updated for
+  new version-info fields.
+- **Deferred to release operation:** one-time plugin `0.6.1` bootstrap tag
+  releases and their `docs/RELEASING.md` verification records are not part of
+  this implementation commit sequence; existing plugin tags remain immutable
+  until those releases are cut.
+
 ## 15. Change log
 
 - 2026-12-26: Initial Phase 13 draft spec: same-series automatic server
@@ -745,8 +784,10 @@ real-release integration tests may run in CI/release checks.
   `PicoLSP: Update Server`; one-time plugin `0.6.1` bootstrap releases for
   server series `0.6`. Updated status to Provisional (implementation
   pending).
-- 2026-12-26: Spec is Provisional; implementation and bootstrap release
-  verification remain pending.
+- 2026-12-26: Implemented Phase 13 across the standalone Neovim and VS Code
+  plugins and updated release policy/docs; spec status is Stable. Bootstrap
+  plugin `0.6.1` tag releases and their verification records remain a
+  follow-up release operation.
 
 ## 16. Resolved decision log
 
@@ -754,3 +795,6 @@ real-release integration tests may run in CI/release checks.
   changed from Draft to Provisional. No server runtime/protocol/config/schema
   or release-workflow changes result from these decisions; standalone plugin
   implementation and one-time `0.6.1` bootstrap releases remain to be done.
+- 2026-12-26: Implementation completed across both standalone plugins and
+  server release policy/docs; status changed to Stable. Bootstrap plugin
+  `0.6.1` releases remain a follow-up release operation.
