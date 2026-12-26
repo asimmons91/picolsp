@@ -8,6 +8,14 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-26
+
+### Server
+
+- Updated release policy, documentation, and the Phase 13 implementation
+  record for automatic same-series (`0.6.x`) server bugfix updates in the
+  standalone editor plugins; no server runtime, protocol, or schema changes.
+
 ## [0.6.1] - 2026-12-26
 
 ### Server
@@ -151,7 +159,8 @@ for `1.0.0`.
   `typescript`, `@vscode/test-electron`, `@vscode/vsce`) and raised the
   minimum supported VS Code version to 1.150 (`engines.vscode: ^1.150.0`).
 
-[Unreleased]: https://github.com/asimmons91/picolsp/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/asimmons91/picolsp/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/asimmons91/picolsp/releases/tag/v0.6.2
 [0.6.1]: https://github.com/asimmons91/picolsp/releases/tag/v0.6.1
 [0.6.0]: https://github.com/asimmons91/picolsp/releases/tag/v0.6.0
 [0.5.0]: https://github.com/asimmons91/picolsp/releases/tag/v0.5.0
