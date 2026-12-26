@@ -8,6 +8,13 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+### Server
+
+- Fixed P8SCII `p8-*` glyph completion in clients that cache non-incomplete
+  LSP completion responses: ordinary `p`/`p8` alias-prefix responses now
+  report `isIncomplete: true` so clients re-request completion as the alias
+  grows through the hyphen, while `p8-*` glyph responses remain complete.
+
 ## [0.6.0] - 2026-12-26
 
 ### Server

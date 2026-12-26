@@ -114,7 +114,7 @@ diagnostics for glyph usage.
 |---|---|
 | `internal/p8scii` (new) | Canonical glyph metadata and alias catalog: glyph text, P8SCII code, name, alias, optional button id; validation and lookup/filter helpers; no LSP dependencies |
 | `internal/analysis` | Origin-level `p8-*` trigger detection, context gating (code/strings/comments/suppression/member exclusion), glyph completion item construction, replacement spans |
-| `internal/lsp` | Existing standard completion mapping; verify plaintext/snippet kind, filterText, text edit range, `isIncomplete:false`, and no capability/trigger-character changes |
+| `internal/lsp` | Existing standard completion mapping; verify plaintext/snippet kind, filterText, text edit range, `isIncomplete` signaling (false for `p8-*` glyph responses; true for ordinary `p`/`p8` alias prefixes), and no capability/trigger-character changes |
 | `internal/types` | Built-in glyph constants seeded into the type environment from `internal/p8scii`; exact numeric literal types, hover/type info, no `undefined-global` |
 | `internal/lint` | No rule changes; inherits corrected type diagnostics and remains unchanged for glyph usage |
 | `internal/counting` | No behavior change; canonical glyph-sequence oracle/cross-check for metadata validation and one-character counting |
@@ -280,8 +280,8 @@ Normative recognition at a `textDocument/completion` request position:
    glyph completion items. It never mixes locals, globals, API functions,
    keywords, or existing curated snippets, and it does not fall back to normal
    name completion when no alias matches (unknown trigger → empty
-   `CompletionList`). Existing completion behavior for non-trigger prefixes is
-   unchanged.
+   `CompletionList`). Existing completion items and ranking for non-trigger
+   prefixes are unchanged (apart from the `isIncomplete` signaling in item 7).
 5. **No new trigger characters:** `CompletionProvider.triggerCharacters` stays
    `[".", ":"]`; `-` is not advertised as a global trigger character. Clients
    surface glyph items through normal completion requests (for example while
@@ -290,6 +290,14 @@ Normative recognition at a `textDocument/completion` request position:
    trigger as a case-sensitive prefix; sort matches deterministically by alias
    (within the curated snippet ranking group; see §5). Accepting any item
    inserts exactly the glyph and leaves no residual alias characters.
+7. **Incremental completion (`isIncomplete`):** ordinary non-trigger
+   completion responses return `isIncomplete: true` while the identifier
+   prefix at the cursor is a non-empty proper prefix of `p8-` (`p`, `p8`),
+   including when the item list is empty, so clients re-request completion as
+   the token grows through `-`. Active `p8-*` glyph trigger responses return
+   `isIncomplete: false` because they carry the complete matching alias set;
+   other non-trigger responses stay `isIncomplete: false`. This prevents
+   clients from caching an ordinary `p*` response across the hyphen.
 
 ### 4.2 Context matrix
 
@@ -374,7 +382,9 @@ Glyph completion items use the existing `analysis.CompletionItem` and
 - LSP response uses `TextEdit{Range: codec.RangeForSpan(replaceSpan), NewText:
   glyph}` and sets `InsertTextFormatPlainText` (even though kind is Snippet),
   `FilterText`, `SortText`, `Detail`, `Documentation`, and `InsertText`.
-  `CompletionList.isIncomplete` is `false`; no resolve request is required.
+  `CompletionList.isIncomplete` is `false` for glyph trigger responses (see
+  §4.1 for the ordinary `p`/`p8` prefix signaling); no resolve request is
+  required.
 - Existing completion groups 1–5 (locals, members, cart globals, built-in API,
   keywords) and group 6 control-flow snippets are unchanged. Glyph items never
   appear in ordinary identifier completion, member completion, or alongside
@@ -1024,7 +1034,10 @@ Required coverage:
   standalone `.lua`, CRLF/LF/BOM fixtures; replacement URI/span in requesting
   origin only; dedupe across contexts;
 - UTF-8 and UTF-16 position-codec LSP tests with preceding multibyte/VS16
-  glyphs; exact LSP completion response fields and `isIncomplete:false`.
+  glyphs; exact LSP completion response fields and `isIncomplete:false` for
+  `p8-*` glyph responses. Regression coverage for `isIncomplete:true` on
+  ordinary `p`/`p8` alias-prefix responses (including empty `p8` results),
+  propagated through the LSP completion handler.
 
 ### 9.3 Glyph constants/type tests
 

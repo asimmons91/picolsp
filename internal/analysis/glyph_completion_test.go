@@ -128,6 +128,38 @@ func TestGlyphCompletionPrefixesAndOrdering(t *testing.T) {
 	}
 }
 
+func TestGlyphCompletionIncompletePrefixSignaling(t *testing.T) {
+	uri := source.FileURI("/cart/main.lua")
+	cases := []struct {
+		name           string
+		code           string
+		wantIncomplete bool
+		wantItems      int
+	}{
+		{"p prefix", "x = p", true, -1},
+		{"p8 prefix", "x = p8", true, 0},
+		{"p8- trigger", "x = p8-", false, 45},
+		{"p8-u trigger", "x = p8-u", false, 1},
+		{"unknown trigger", "x = p8-zz", false, 0},
+		{"p8foo", "x = p8foo", false, 0},
+		{"empty prefix", "x = ", false, -1},
+		{"non-alias prefix", "x = pr", false, -1},
+		{"uppercase prefix", "x = P", false, -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			u := analyzeSource(t, uri, []byte(tc.code), nil)
+			res := u.CompleteAt(uri, len(tc.code))
+			if res.IsIncomplete != tc.wantIncomplete {
+				t.Fatalf("IsIncomplete = %v, want %v (items=%d)", res.IsIncomplete, tc.wantIncomplete, len(res.Items))
+			}
+			if tc.wantItems >= 0 && len(res.Items) != tc.wantItems {
+				t.Fatalf("items = %d, want %d", len(res.Items), tc.wantItems)
+			}
+		})
+	}
+}
+
 func TestGlyphCompletionBoundariesAndNonTriggers(t *testing.T) {
 	uri := source.FileURI("/cart/main.lua")
 	cases := []struct {
