@@ -125,6 +125,17 @@ func (e *Env) LookupTypeDecl(name string) (kind string, doc string, origin sourc
 
 func newCatalogEnv(cat *catalog.Catalog) *Env {
 	env := newEnv(cat)
+	for _, g := range p8scii.ConstantGlyphs() {
+		raw := g.Constant
+		norm, ok := ParseNumberNormalized(raw)
+		if !ok {
+			norm = raw
+		}
+		env.Globals[g.Text] = &GlobalDef{
+			Name: g.Text, Kind: "constant", Type: LiteralNumber(raw, norm),
+			Layer: LayerCatalog,
+		}
+	}
 	if cat == nil {
 		return env
 	}
@@ -236,17 +247,6 @@ func newCatalogEnv(cat *catalog.Catalog) *Env {
 				Deprecated: e.Deprecated, DeprecatedText: e.DeprecatedNote,
 				Layer: LayerCatalog, Builtin: e, Signature: sig,
 			}
-		}
-	}
-	for _, g := range p8scii.ConstantGlyphs() {
-		raw := g.Constant
-		norm, ok := ParseNumberNormalized(raw)
-		if !ok {
-			norm = raw
-		}
-		env.Globals[g.Text] = &GlobalDef{
-			Name: g.Text, Kind: "constant", Type: LiteralNumber(raw, norm),
-			Layer: LayerCatalog,
 		}
 	}
 	return env

@@ -43,6 +43,9 @@ func TestCatalogInvariants(t *testing.T) {
 				t.Errorf("glyph %q contains control rune %U", g.Alias, r)
 			}
 		}
+		if strings.ContainsAny(g.Text, "$\\}") {
+			t.Errorf("glyph %q text %q contains snippet metacharacters", g.Alias, g.Text)
+		}
 		if texts[g.Text] {
 			t.Errorf("duplicate glyph text %q", g.Text)
 		}
