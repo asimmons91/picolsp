@@ -628,7 +628,7 @@ func (idx *SymbolIndex) memberCompletions(flat []byte, triggerPos int, triggerCh
 	// tables and string receivers.
 	receiver, isString, ok := idx.resolveReceiverBefore(tokens, triggerPos)
 	if !ok {
-		if idx.receiverHasMetaGlobalBase(tokens, triggerPos) {
+		if idx.receiverHasMetaGlobalBase(tokens, triggerPos) || idx.receiverIsSelfParamBefore(tokens, triggerPos) {
 			if items, found := idx.typedOpenMemberFallback(typedReceiver, prefix, replaceURI, replaceSpan); found {
 				return items
 			}
@@ -747,6 +747,53 @@ func (idx *SymbolIndex) typedOpenMemberFallback(receiver *types.Type, prefix, re
 		items = append(items, idx.Unit.typedMemberCompletionItem(mem, prefix, replaceURI, replaceSpan, 2))
 	}
 	return items, true
+}
+
+// receiverIsSelfParamBefore reports whether the static receiver ending at
+// receiverEnd is rooted at an explicit self parameter whose member history is
+// not tracked by the symbol builder (for example a method inside an anonymous
+// table constructor). Typed member fallback for those receivers is safe.
+func (idx *SymbolIndex) receiverIsSelfParamBefore(tokens []lexer.Token, receiverEnd int) bool {
+	tokIdx := prevSigTokenIdx(tokens, receiverEnd)
+	if tokIdx < 0 {
+		return false
+	}
+	tok := tokens[tokIdx]
+	var baseIdx int
+	if tok.Kind == lexer.TokenOperator && tok.Text == ")" {
+		openIdx := matchOpenParen(tokens, tokIdx)
+		if openIdx < 0 || isCallParen(tokens, openIdx) {
+			return false
+		}
+		inner := sigTokenIndices(tokens, openIdx+1, tokIdx)
+		if len(inner) == 0 {
+			return false
+		}
+		if len(inner) == 1 {
+			return idx.receiverIsSelfParamBefore(tokens, tokens[inner[0]].Span.End)
+		}
+		base, startIdx, _, ok := parseChainEndingAt(tokens, inner[len(inner)-1])
+		if !ok || startIdx != inner[0] {
+			return false
+		}
+		baseIdx = base
+	} else {
+		base, _, _, ok := parseChainEndingAt(tokens, tokIdx)
+		if !ok {
+			return false
+		}
+		baseIdx = base
+	}
+	if baseIdx < 0 || baseIdx >= len(tokens) {
+		return false
+	}
+	bt := tokens[baseIdx]
+	if bt.Kind != lexer.TokenIdentifier || bt.Text != "self" {
+		return false
+	}
+	scope := idx.scopeAtOffset(bt.Span.Start)
+	bind := idx.resolveLocalAt(scope, "self", bt.Span.Start)
+	return bind != nil && bind.IsLocal && bind.BaseKind == BindParameter && !bind.ImplicitSelf
 }
 
 // resolveReceiverBefore parses the static receiver expression immediately

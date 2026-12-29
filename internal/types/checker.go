@@ -816,6 +816,8 @@ func (c *checker) predeclareFunctionChain(docInfo *DocInfo, stmt *parser.Node, n
 	isMethod := lastSep == ":"
 	if isMethod {
 		prependImplicitSelf(sig, ownerType)
+	} else {
+		applyInferredSelfType(sig, concreteSelfType(ownerType), docInfo)
 	}
 	fnType := &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sigWithOverloads(sig)}}
 	c.setFieldOnType(ownerType, fieldName, fnType, FieldMeta{

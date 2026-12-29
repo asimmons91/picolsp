@@ -1274,7 +1274,18 @@ func (b *builder) funcScope(span source.Span, parent *Scope, target *Binding, pa
 	}
 	var paramBindings = map[string]*Binding{}
 	paramNames := make([]string, 0, len(paramsList))
-	for _, pd := range paramsList {
+	hasSelfAnnotation := func(doc *luacats.DocBlock) bool {
+		if doc == nil {
+			return false
+		}
+		for _, tag := range doc.TagsNamed("param") {
+			if ann, err := luacats.ParseParamTag(tag); err == nil && ann.Name == "self" && !ann.Vararg {
+				return true
+			}
+		}
+		return false
+	}
+	for pi, pd := range paramsList {
 		if pd.vararg {
 			targetVararg := pd.vararg
 			if target != nil {
@@ -1286,6 +1297,12 @@ func (b *builder) funcScope(span source.Span, parent *Scope, target *Binding, pa
 		pbind := b.newBinding(scope, BindParameter, pd.name, nameSpan, pd.span)
 		pbind.IsLocal = true
 		pbind.VisibleFrom = scope.Span.Start
+		if pi == 0 && pd.name == "self" && target != nil && !target.IsMethod &&
+			target.Owner != nil && !strings.HasPrefix(target.Name, "__") &&
+			!hasSelfAnnotation(target.Doc) {
+			pbind.MemberSet = b.memberSetFor(target.Owner)
+			pbind.recordMemberSet(scope.Span.Start, pbind.MemberSet)
+		}
 		b.pending = append(b.pending, pendingRef{
 			kind: pDirect, flatSpan: nameSpan, name: pd.name, binding: pbind,
 		})

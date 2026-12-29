@@ -240,9 +240,14 @@ Field       := Name '?'? ':' Type | '[' Type ']' ':' Type
 - **Methods/`self`:** `function T:m(...)` in a known class/table context gets
   an implicit `self: T` first parameter; colon calls check the receiver
   against `self` (mismatch reported as `param-type-mismatch` identifying
-  `self`); dot calls do not bind self. Methods declared via
-  `@field m fun(self: T, ...)` are supported; implicit self is hidden from
-  colon signature-help parameters.
+  `self`); dot calls do not bind self. Functions assigned to table/class
+  fields (`t = { m = function(self) ... end }`, `t.m = function(self) ... end`,
+  and `function t.m(self) ... end`) infer an unannotated first `self`
+  parameter from the containing table/class type (or a declared field
+  function's `fun(self: T, ...)` type); explicit `@param self` annotations
+  take precedence, and `__*` metamethod fields are excluded from owner
+  inference. Methods declared via `@field m fun(self: T, ...)` are supported;
+  implicit self is hidden from colon signature-help parameters.
 - **Multiple assignment/returns:** positional; missing positions become `nil`;
   extra values at assignment/return positions are allowed/ignored. Annotated
   returns check each position and missing positions as `nil`.

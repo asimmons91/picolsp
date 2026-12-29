@@ -18,6 +18,10 @@ func (c *checker) evalExprExpected(expr *parser.Node, lexScope *scopeNode, expec
 }
 
 func (c *checker) evalList(nodes []*parser.Node, lexScope *scopeNode, expected []*Type, want int, doc *DocInfo) []valueSlot {
+	return c.evalListWithSelf(nodes, lexScope, expected, nil, want, doc)
+}
+
+func (c *checker) evalListWithSelf(nodes []*parser.Node, lexScope *scopeNode, expected, selfTypes []*Type, want int, doc *DocInfo) []valueSlot {
 	var out []valueSlot
 	for i, n := range nodes {
 		var exp *Type
@@ -38,7 +42,11 @@ func (c *checker) evalList(nodes []*parser.Node, lexScope *scopeNode, expected [
 				continue
 			}
 		}
-		typ := c.inferExprDoc(n, lexScope, exp, doc)
+		var selfType *Type
+		if i < len(selfTypes) {
+			selfType = selfTypes[i]
+		}
+		typ := c.inferExprDocWithSelf(n, lexScope, exp, doc, selfType)
 		out = append(out, valueSlot{typ: typ, node: n, span: nodeSpan(n)})
 	}
 	if len(out) < want {
@@ -113,6 +121,13 @@ func (c *checker) inferExpr(expr *parser.Node, lexScope *scopeNode, expected *Ty
 // directly declared function expression (or a parenthesized one); nested
 // subexpressions are evaluated without inheriting it.
 func (c *checker) inferExprDoc(expr *parser.Node, lexScope *scopeNode, expected *Type, doc *DocInfo) *Type {
+	return c.inferExprDocWithSelf(expr, lexScope, expected, doc, nil)
+}
+
+// inferExprDocWithSelf additionally supplies a receiver type for a directly
+// declared function expression (or a parenthesized one), used to infer an
+// unannotated explicit self parameter for table methods.
+func (c *checker) inferExprDocWithSelf(expr *parser.Node, lexScope *scopeNode, expected *Type, doc *DocInfo, selfType *Type) *Type {
 	if expr == nil {
 		return Any()
 	}
@@ -138,7 +153,7 @@ func (c *checker) inferExprDoc(expr *parser.Node, lexScope *scopeNode, expected 
 	case parser.NodeParenExpr:
 		ch := expr.Children()
 		if len(ch) > 0 {
-			typ = c.inferExprDoc(ch[0], lexScope, expected, doc)
+			typ = c.inferExprDocWithSelf(ch[0], lexScope, expected, doc, selfType)
 		} else {
 			typ = Any()
 		}
@@ -149,7 +164,7 @@ func (c *checker) inferExprDoc(expr *parser.Node, lexScope *scopeNode, expected 
 	case parser.NodeTableExpr:
 		typ = c.evalTableExpr(expr, lexScope, expected)
 	case parser.NodeFunctionExpr:
-		typ = c.evalFunctionExpr(expr, lexScope, doc)
+		typ = c.evalFunctionExpr(expr, lexScope, doc, selfType)
 	case parser.NodeFieldExpr:
 		typ = c.evalFieldExpr(expr, lexScope)
 	case parser.NodeIndexExpr:
@@ -394,6 +409,7 @@ func expectedArrayElem(expected *Type) *Type {
 func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected *Type) *Type {
 	shape := &Shape{Fields: map[string]*Field{}, Open: true}
 	c.ownShape(shape)
+	tableType := NewShapeType(shape)
 	var arrayTypes []*Type
 	onlyArray := true
 	dynamic := false
@@ -493,7 +509,11 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 			}
 			fieldExpected = ft
 		}
-		valType := c.inferExprDoc(valueNode, lexScope, fieldExpected, fieldDoc)
+		var selfType *Type
+		if staticKey && !isMetamethodFieldName(keyName) {
+			selfType = tableFieldSelfType(fieldExpected, tableType, expected)
+		}
+		valType := c.inferExprDocWithSelf(valueNode, lexScope, fieldExpected, fieldDoc, selfType)
 		fieldMismatch := fieldExpected != nil && !fieldExpected.ContainsAnyLike() && DefiniteMismatch(valType, fieldExpected)
 		if fieldMismatch {
 			label := "field"
@@ -557,10 +577,113 @@ func (c *checker) evalTableExpr(expr *parser.Node, lexScope *scopeNode, expected
 			shape.Indexer = &Indexer{Key: Number(), Value: elem}
 		}
 	}
-	return NewShapeType(shape)
+	return tableType
 }
 
-func (c *checker) evalFunctionExpr(expr *parser.Node, lexScope *scopeNode, doc *DocInfo) *Type {
+func isMetamethodFieldName(name string) bool {
+	return strings.HasPrefix(name, "__")
+}
+
+func hasExplicitSelfAnnotation(doc *DocInfo, name string) bool {
+	if doc == nil {
+		return false
+	}
+	for _, ps := range doc.Params {
+		if ps.Ann.Name == name && !ps.Ann.Vararg {
+			return true
+		}
+	}
+	return false
+}
+
+func applyInferredSelfType(sig *Signature, selfType *Type, doc *DocInfo) {
+	if sig == nil || selfType == nil || selfType.IsAnyLike() || selfType.Dynamic {
+		return
+	}
+	if len(sig.Params) == 0 {
+		return
+	}
+	p := &sig.Params[0]
+	if p.ImplicitSelf || p.Vararg || p.Name != "self" {
+		return
+	}
+	if hasExplicitSelfAnnotation(doc, "self") {
+		return
+	}
+	p.Type = selfType
+}
+
+// concreteSelfType returns t when it can serve as a table/class method
+// receiver type (preserving alias/class names for display).
+func concreteSelfType(t *Type) *Type {
+	if t == nil || t.IsAnyLike() || t.Dynamic {
+		return nil
+	}
+	exp := expandForOp(t)
+	if exp == nil || exp.IsAnyLike() || exp.Dynamic {
+		return nil
+	}
+	switch exp.Kind {
+	case KindClass:
+		return t
+	case KindTable:
+		if exp.Shape != nil {
+			return t
+		}
+	}
+	return nil
+}
+
+func functionSelfParamType(t *Type) *Type {
+	if t == nil {
+		return nil
+	}
+	exp := expandForOp(t)
+	if exp == nil || exp.IsAnyLike() || exp.Dynamic {
+		return nil
+	}
+	if exp.Kind == KindUnion {
+		for _, m := range exp.Members {
+			if m.Kind == KindNil {
+				continue
+			}
+			if p := functionSelfParamType(m); p != nil {
+				return p
+			}
+		}
+		return nil
+	}
+	if exp.Kind != KindFunction || exp.Func == nil || len(exp.Func.Sigs) == 0 {
+		return nil
+	}
+	sig := exp.Func.Sigs[0]
+	if len(sig.Params) == 0 {
+		return nil
+	}
+	p := sig.Params[0]
+	if !p.ImplicitSelf && p.Name != "self" {
+		return nil
+	}
+	if p.Type == nil || p.Type.IsAnyLike() || p.Type.Dynamic {
+		return nil
+	}
+	if p.Type.Kind == KindTable && p.Type.Shape == nil {
+		return nil
+	}
+	return p.Type
+}
+
+func tableFieldSelfType(fieldExpected, tableType, tableExpected *Type) *Type {
+	if t := functionSelfParamType(fieldExpected); t != nil {
+		return t
+	}
+	if t := concreteSelfType(tableExpected); t != nil {
+		return t
+	}
+	return tableType
+}
+
+func (c *checker) evalFunctionExpr(expr *parser.Node, lexScope *scopeNode, doc *DocInfo, selfType *Type) *Type {
 	if doc == nil {
 		doc = c.exprDocForNode(expr)
 	}
@@ -579,6 +702,7 @@ func (c *checker) evalFunctionExpr(expr *parser.Node, lexScope *scopeNode, doc *
 		c.addDiag(code, msg, span)
 	})
 	c.ownSignatureTypes(sig)
+	applyInferredSelfType(sig, selfType, doc)
 	if doc != nil && doc.Deprecated {
 		sig.Deprecated = true
 		sig.DeprecatedText = doc.DeprecatedText
