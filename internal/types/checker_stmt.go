@@ -419,6 +419,8 @@ func (c *checker) walkFunctionStmt(stmt *parser.Node, doc *DocInfo, lexScope *sc
 		c.ownSignatureTypes(sig)
 		if isMethod {
 			prependImplicitSelf(sig, ownerType)
+		} else {
+			applyInferredSelfType(sig, concreteSelfType(ownerType), doc)
 		}
 		sigs := sigWithOverloads(sig)
 		fnType := &Type{Kind: KindFunction, Func: &FunctionType{Sigs: sigs}}
@@ -786,14 +788,16 @@ func (c *checker) walkAssign(stmt *parser.Node, doc *DocInfo, lexScope *scopeNod
 		}
 	}
 	expected := make([]*Type, len(targets))
+	selfTypes := make([]*Type, len(targets))
 	for i, t := range targets {
 		if docType != nil {
 			expected[i] = docType
+			selfTypes[i] = functionSelfParamType(docType)
 			continue
 		}
-		expected[i] = c.expectedTargetType(t, lexScope)
+		expected[i], selfTypes[i] = c.expectedTargetType(t, lexScope)
 	}
-	slots := c.evalList(rhs, lexScope, expected, len(targets), doc)
+	slots := c.evalListWithSelf(rhs, lexScope, expected, selfTypes, len(targets), doc)
 	for i, target := range targets {
 		if target == nil {
 			continue
@@ -810,39 +814,39 @@ func (c *checker) isLocalName(lexScope *scopeNode, name string, offset int) bool
 	return lexScope != nil && lexScope.lookup(name, offset) != nil
 }
 
-func (c *checker) expectedTargetType(target *parser.Node, lexScope *scopeNode) *Type {
+func (c *checker) expectedTargetType(target *parser.Node, lexScope *scopeNode) (*Type, *Type) {
 	if target == nil {
-		return nil
+		return nil, nil
 	}
 	switch target.Kind {
 	case parser.NodeNameExpr:
 		idx := FirstTokenIdx(c.tree, target)
 		if idx < 0 {
-			return nil
+			return nil, nil
 		}
 		tok := c.tree.Tokens[idx]
 		if tok.Kind != lexer.TokenIdentifier {
-			return nil
+			return nil, nil
 		}
 		if sym := lexScope.lookup(tok.Text, tok.Span.Start); sym != nil {
 			if sym.Uninitialized && !sym.ExplicitType {
-				return nil
+				return nil, nil
 			}
-			return sym.effectiveType()
+			return sym.effectiveType(), nil
 		}
 		if sym := c.lookupGlobal(tok.Text); sym != nil {
 			if sym.Uninitialized && !sym.ExplicitType || sym.Type == nil || sym.Type.Kind == KindUnknown {
-				return nil
+				return nil, nil
 			}
-			return sym.effectiveType()
+			return sym.effectiveType(), nil
 		}
 		if gd := c.lookupEnvGlobal(tok.Text); gd != nil {
-			return gd.Type
+			return gd.Type, nil
 		}
 	case parser.NodeFieldExpr:
 		ch := target.Children()
 		if len(ch) < 1 {
-			return nil
+			return nil, nil
 		}
 		name := ""
 		for i := len(target.Parts) - 1; i >= 0; i-- {
@@ -855,60 +859,73 @@ func (c *checker) expectedTargetType(target *parser.Node, lexScope *scopeNode) *
 			}
 		}
 		if name == "" {
-			return nil
+			return nil, nil
 		}
 		baseType := c.inferExprSilent(ch[0], lexScope)
 		if baseType == nil {
-			return nil
+			return nil, nil
 		}
 		baseType = expandForOp(baseType)
 		if baseType.IsAnyLike() || baseType.Dynamic {
-			return nil
+			return nil, nil
 		}
+		var expected *Type
 		if mem, st := LookupMember(baseType, name); st == LookupFound {
-			return mem.Type
+			expected = mem.Type
+		} else if idx := indexerOf(baseType); idx != nil {
+			expected = idx.Value
 		}
-		if idx := indexerOf(baseType); idx != nil {
-			return idx.Value
+		var selfType *Type
+		if !isMetamethodFieldName(name) {
+			if t := functionSelfParamType(expected); t != nil {
+				selfType = t
+			} else {
+				selfType = concreteSelfType(baseType)
+			}
 		}
-		return nil
+		return expected, selfType
 	case parser.NodeIndexExpr:
 		ch := target.Children()
 		if len(ch) < 2 {
-			return nil
+			return nil, nil
 		}
 		baseType := c.inferExprSilent(ch[0], lexScope)
 		if baseType == nil {
-			return nil
+			return nil, nil
 		}
 		baseType = expandForOp(baseType)
 		if baseType.IsAnyLike() || baseType.Dynamic {
-			return nil
+			return nil, nil
 		}
+		selfType := concreteSelfType(baseType)
 		if ch[1].Kind == parser.NodeStringExpr || ch[1].Kind == parser.NodeLongStringExpr {
 			toks := ch[1].Tokens()
 			if len(toks) > 0 {
 				if name, ok := DecodeStringLiteral(c.tree.Tokens[toks[0]].Text); ok {
+					if isMetamethodFieldName(name) {
+						selfType = nil
+					}
 					keyType := c.inferExprSilent(ch[1], lexScope)
 					if mem, st, vt := LookupIndex(baseType, keyType, name, true); st == LookupFound {
 						if mem.Name != "" && vt != nil {
-							return vt
+							return vt, selfType
 						}
-						return mem.Type
+						return mem.Type, selfType
 					}
+					return nil, selfType
 				}
 			}
 		} else {
 			keyType := c.inferExprSilent(ch[1], lexScope)
 			if idx := indexerOf(baseType); idx != nil {
 				if keyType == nil || keyType.IsAnyLike() || Assignable(keyType, idx.Key) || Assignable(idx.Key, keyType) {
-					return idx.Value
+					return idx.Value, selfType
 				}
 			}
 		}
-		return nil
+		return nil, selfType
 	}
-	return nil
+	return nil, nil
 }
 
 func (c *checker) assignTarget(target *parser.Node, val valueSlot, doc *DocInfo, docType *Type, lexScope *scopeNode, stmtSpan source.Span) {
