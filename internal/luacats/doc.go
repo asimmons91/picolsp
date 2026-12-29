@@ -226,8 +226,22 @@ type DiagnosticDirective struct {
 	Codes []string
 }
 
-var diagnosticKinds = map[string]bool{
-	"disable": true, "enable": true, "disable-next-line": true, "disable-line": true,
+var diagnosticKindsOrder = []string{
+	"disable", "enable", "disable-next-line", "disable-line",
+}
+
+var diagnosticKinds = func() map[string]bool {
+	out := make(map[string]bool, len(diagnosticKindsOrder))
+	for _, kind := range diagnosticKindsOrder {
+		out[kind] = true
+	}
+	return out
+}()
+
+// DiagnosticKinds returns supported @diagnostic directive kinds in canonical
+// order.
+func DiagnosticKinds() []string {
+	return append([]string(nil), diagnosticKindsOrder...)
 }
 
 // ParseParamTag parses `name[?] type [description]` (also accepts `[name]`).

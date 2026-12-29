@@ -399,7 +399,7 @@ Codes are stable lowercase kebab-case; default severities:
   types/typed signatures; type-only names are never offered as values.
   Annotation completion inside `---` doc comments (tags, subject names, type
   values, and `@diagnostic` values) is specified in
-  [annotation-completion.md](annotation-completion.md) (draft).
+  [annotation-completion.md](annotation-completion.md).
 - **Signature help:** API catalog + user/meta
   functions and methods with parameter names/types from annotations or
   inference (unannotated `any`); active signature uses checker overload

@@ -307,7 +307,7 @@ type SymbolIndex struct {
 // CompletionItem is an LSP-neutral completion candidate.
 type CompletionItem struct {
 	Label            string
-	Kind             string // function, method, variable, field, keyword, snippet, constant
+	Kind             string // function, method, variable, field, keyword, snippet, class, enum, type-parameter, constant
 	Detail           string
 	Documentation    string
 	SortText         string
@@ -323,6 +323,9 @@ type CompletionItem struct {
 type CompletionResult struct {
 	IsIncomplete bool
 	Items        []CompletionItem
+	// Annotation is true when the result was produced by doc-comment
+	// annotation completion (including an empty handled annotation context).
+	Annotation bool
 }
 
 // HoverResult is a symbol hover result in origin coordinates.

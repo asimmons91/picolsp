@@ -64,6 +64,8 @@ func (s *Server) Completion(ctx context.Context, params *protocol.CompletionPara
 	if !ok {
 		return empty, nil
 	}
+	triggeredByAt := params.Context.TriggerKind == protocol.CompletionTriggerKindTriggerCharacter &&
+		params.Context.TriggerCharacter != nil && *params.Context.TriggerCharacter == "@"
 	units := s.unitsForDocument(snap, docURI)
 	var merged []analysis.CompletionItem
 	seen := map[string]bool{}
@@ -71,6 +73,9 @@ func (s *Server) Completion(ctx context.Context, params *protocol.CompletionPara
 	for _, u := range units {
 		res := u.CompleteAt(docURI, offset)
 		if res == nil {
+			continue
+		}
+		if triggeredByAt && !res.Annotation {
 			continue
 		}
 		if res.IsIncomplete {
@@ -167,6 +172,10 @@ func completionItemKind(kind string) protocol.CompletionItemKind {
 		return protocol.CompletionItemKindSnippet
 	case "class":
 		return protocol.CompletionItemKindClass
+	case "enum":
+		return protocol.CompletionItemKindEnum
+	case "type-parameter":
+		return protocol.CompletionItemKindTypeParameter
 	case "constant":
 		return protocol.CompletionItemKindConstant
 	default:

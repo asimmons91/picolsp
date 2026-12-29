@@ -8,6 +8,15 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+### Server
+
+- Added LuaCATS annotation completion inside `---` doc comments: supported
+  `@tag` completion, attached function/table subject names for `@param`,
+  `@field`, and `@cast`, type-expression completion (primitives, inline/meta/
+  catalog classes/aliases/enums, generic type parameters, and the `fun`
+  snippet), and `@diagnostic` directive/code values. Added `@` to completion
+  trigger characters and enum/type-parameter completion kinds.
+
 ## [0.6.2] - 2026-12-26
 
 ### Server

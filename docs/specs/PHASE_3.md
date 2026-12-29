@@ -213,7 +213,8 @@ byte/line positions via Phase 2 conversion.
 
 Added server capabilities in `initialize` result (in addition to Phase 2):
 
-- `completionProvider`: `{ "triggerCharacters": [".", ":"], "resolveProvider": false }`
+- `completionProvider`: `{ "triggerCharacters": [".", ":", "@"], "resolveProvider": false }`
+  (`@` is added by the later [annotation-completion.md](annotation-completion.md) spec)
 - `signatureHelpProvider`: `{ "triggerCharacters": ["(", ","],
   "retriggerCharacters": [","] }`
 - `definitionProvider`: `true`
