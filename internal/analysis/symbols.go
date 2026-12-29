@@ -323,6 +323,9 @@ type CompletionItem struct {
 type CompletionResult struct {
 	IsIncomplete bool
 	Items        []CompletionItem
+	// Annotation is true when the result was produced by doc-comment
+	// annotation completion (including an empty handled annotation context).
+	Annotation bool
 }
 
 // HoverResult is a symbol hover result in origin coordinates.

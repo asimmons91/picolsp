@@ -81,7 +81,7 @@ func (u *Unit) completeAnnotationAt(uri string, offset int, flatOffsets []int, a
 		return nil, false
 	}
 	sortCompletionItems(merged)
-	return &CompletionResult{IsIncomplete: false, Items: merged}, true
+	return &CompletionResult{IsIncomplete: false, Items: merged, Annotation: true}, true
 }
 
 func (u *Unit) annotationCompletionAtFlat(uri string, originOffset, flatOff int) ([]CompletionItem, bool) {

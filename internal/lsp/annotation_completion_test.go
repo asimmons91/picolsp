@@ -174,3 +174,95 @@ func completionByLabel(items []protocol.CompletionItem, label string) *protocol.
 	}
 	return nil
 }
+
+func TestLSPAtTriggerOnlyServesAnnotations(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "main.lua")
+	code := "x = @\n"
+	writeTestFile(t, path, code)
+	uriStr := source.FileURI(path)
+	s := startSession(t)
+	s.initialize(root, []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16}, false, false, false)
+	if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(uriStr), LanguageID: "pico8-lua", Version: 1, Text: code,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(uriStr, 1)
+	atTrigger := &protocol.CompletionContext{
+		TriggerKind: protocol.CompletionTriggerKindTriggerCharacter, TriggerCharacter: stringPtr("@"),
+	}
+	comp, err := s.srv.Completion(s.ctx, &protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(uriStr)},
+			Position:     lspPositionAt(code, strings.Index(code, "@")+1),
+		},
+		Context: *atTrigger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, ok := comp.(*protocol.CompletionList)
+	if !ok {
+		t.Fatalf("completion result = %#v", comp)
+	}
+	if len(list.Items) != 0 {
+		t.Fatalf("code @ trigger returned %d items, want 0: %+v", len(list.Items), list.Items)
+	}
+
+	// Annotation contexts still complete for @-triggered requests.
+	ann := "---@pa\nlocal x = 1\n"
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument: protocol.VersionedTextDocumentIdentifier{
+			TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(uriStr)}, Version: 2,
+		},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{
+			&protocol.TextDocumentContentChangeWholeDocument{Text: ann},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(uriStr, 2)
+	comp, err = s.srv.Completion(s.ctx, &protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(uriStr)},
+			Position:     lspPositionAt(ann, strings.Index(ann, "---@pa")+len("---@pa")),
+		},
+		Context: *atTrigger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list = comp.(*protocol.CompletionList)
+	if completionByLabel(list.Items, "@param") == nil {
+		t.Fatalf("@ trigger in annotation context missing @param: %+v", list.Items)
+	}
+
+	// Explicit/invoked completion in code keeps the pre-existing behavior.
+	code2 := "local visible = 1\nx = @\n"
+	if err := s.srv.DidChange(s.ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument: protocol.VersionedTextDocumentIdentifier{
+			TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri.URI(uriStr)}, Version: 3,
+		},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{
+			&protocol.TextDocumentContentChangeWholeDocument{Text: code2},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.waitDiagVersion(uriStr, 3)
+	comp, err = s.srv.Completion(s.ctx, &protocol.CompletionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri.URI(uriStr)},
+			Position:     lspPositionAt(code2, strings.LastIndex(code2, "@")+1),
+		},
+		Context: protocol.CompletionContext{TriggerKind: protocol.CompletionTriggerKindInvoked},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list = comp.(*protocol.CompletionList)
+	if completionByLabel(list.Items, "visible") == nil {
+		t.Fatalf("invoked completion after @ lost normal items: %+v", list.Items)
+	}
+}

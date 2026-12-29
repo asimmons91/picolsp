@@ -37,7 +37,9 @@ Out of scope:
 - `completionProvider.triggerCharacters` becomes `[".", ":", "@"]` so editors
   can request completion immediately after typing `---@`. Completion must also
   work on explicit completion requests without relying on the trigger
-  character.
+  character. Requests triggered by `@` outside an annotation context (for
+  example PICO-8's `@` memory-read operator in code) return no items; explicit
+  completion requests retain normal code completion behavior.
 - Annotation completion is gated to `---` line comments in analyzed Lua code
   regions:
   - `---` indented inside a Lua code region is recognized;
