@@ -8,6 +8,8 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
 ### Server
 
 - Added LuaCATS annotation completion inside `---` doc comments: supported
@@ -15,7 +17,13 @@ for `1.0.0`.
   `@field`, and `@cast`, type-expression completion (primitives, inline/meta/
   catalog classes/aliases/enums, generic type parameters, and the `fun`
   snippet), and `@diagnostic` directive/code values. Added `@` to completion
-  trigger characters and enum/type-parameter completion kinds.
+  trigger characters (gated to annotation contexts) and enum/type-parameter
+  completion kinds.
+- Inferred `self` for table field functions and methods (`t = { m =
+  function(self) ... end }`, `t.m = function(self) ... end`, and
+  `function t.m(self) ... end`), with table/class member completion and
+  definition support, expected function `self` type propagation, explicit
+  `@param self` precedence, and `__*` metamethod exclusion.
 
 ## [0.6.2] - 2026-12-26
 
@@ -168,7 +176,8 @@ for `1.0.0`.
   `typescript`, `@vscode/test-electron`, `@vscode/vsce`) and raised the
   minimum supported VS Code version to 1.150 (`engines.vscode: ^1.150.0`).
 
-[Unreleased]: https://github.com/asimmons91/picolsp/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/asimmons91/picolsp/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/asimmons91/picolsp/releases/tag/v0.7.0
 [0.6.2]: https://github.com/asimmons91/picolsp/releases/tag/v0.6.2
 [0.6.1]: https://github.com/asimmons91/picolsp/releases/tag/v0.6.1
 [0.6.0]: https://github.com/asimmons91/picolsp/releases/tag/v0.6.0
