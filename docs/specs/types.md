@@ -397,6 +397,9 @@ Codes are stable lowercase kebab-case; default severities:
   snapshots. Value-position candidates remain Phase 3 plus meta-defined
   globals (meta overrides same-named builtins); details include resolved
   types/typed signatures; type-only names are never offered as values.
+  Annotation completion inside `---` doc comments (tags, subject names, type
+  values, and `@diagnostic` values) is specified in
+  [annotation-completion.md](annotation-completion.md) (draft).
 - **Signature help:** API catalog + user/meta
   functions and methods with parameter names/types from annotations or
   inference (unannotated `any`); active signature uses checker overload
