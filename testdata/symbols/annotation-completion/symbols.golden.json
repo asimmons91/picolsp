@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "completions": [
+    {
+      "file": "main.lua",
+      "line": 8,
+      "character": 10,
+      "exactLabels": true,
+      "items": [
+        {
+          "label": "y",
+          "kind": "variable",
+          "detailContains": "parameter",
+          "filterText": "y",
+          "insertText": "y",
+          "insertTextFormat": "plaintext"
+        },
+        {
+          "label": "...",
+          "kind": "variable",
+          "detailContains": "parameter",
+          "filterText": "...",
+          "insertText": "...",
+          "insertTextFormat": "plaintext"
+        }
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 12,
+      "character": 9,
+      "items": [
+        {
+          "label": "Player",
+          "kind": "class",
+          "detailContains": "class",
+          "documentationContains": [
+            "Defined at"
+          ]
+        },
+        {
+          "label": "Mode",
+          "kind": "class",
+          "detailContains": "alias"
+        },
+        {
+          "label": "State",
+          "kind": "enum",
+          "detailContains": "enum"
+        },
+        {
+          "label": "pico8.color",
+          "kind": "class",
+          "detailContains": "alias",
+          "documentationContains": [
+            "PICO-8 manual"
+          ]
+        },
+        {
+          "label": "number",
+          "kind": "keyword",
+          "detailContains": "primitive type"
+        },
+        {
+          "label": "fun",
+          "kind": "snippet",
+          "detailContains": "function type",
+          "filterText": "fun",
+          "insertText": "fun(${1:a: any}): ${2:any}",
+          "insertTextFormat": "snippet"
+        }
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 15,
+      "character": 17,
+      "items": [
+        {
+          "label": "T",
+          "kind": "type-parameter",
+          "detailContains": "type parameter"
+        },
+        {
+          "label": "number",
+          "kind": "keyword",
+          "detailContains": "primitive type"
+        }
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 18,
+      "character": 10,
+      "exactLabels": true,
+      "items": [
+        {
+          "label": "hp",
+          "kind": "field",
+          "detailContains": "table field",
+          "filterText": "hp",
+          "insertText": "hp"
+        },
+        {
+          "label": "speed",
+          "kind": "field",
+          "detailContains": "table field",
+          "filterText": "speed",
+          "insertText": "speed"
+        }
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 21,
+      "character": 24,
+      "items": [
+        {
+          "label": "all",
+          "kind": "keyword",
+          "detailContains": "all suppressible diagnostics"
+        },
+        {
+          "label": "param-type-mismatch",
+          "kind": "keyword",
+          "detailContains": "type diagnostic"
+        },
+        {
+          "label": "unused-local",
+          "kind": "keyword",
+          "detailContains": "lint"
+        }
+      ]
+    },
+    {
+      "file": "main.lua",
+      "line": 24,
+      "character": 6,
+      "exactLabels": true,
+      "items": [
+        {
+          "label": "@param",
+          "kind": "keyword",
+          "detailContains": "@param",
+          "filterText": "param",
+          "insertText": "@param ",
+          "insertTextFormat": "plaintext",
+          "documentationContains": [
+            "Annotate a function parameter"
+          ]
+        }
+      ]
+    }
+  ]
+}

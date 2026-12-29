@@ -126,11 +126,12 @@ diagnostics for glyph usage.
 | `picolsp-vscode` | Language-scoped polish (§7.2): `package.json` quick-suggestion defaults, `language-configuration.json` `p8-*` word pattern, manifest/unit/extension-host tests, plus `README.md`/`CHANGELOG.md`/`AGENTS.md`; no runtime TypeScript changes |
 | `docs` | This phase spec, domain-spec updates, quirks probe rows, architecture/roadmap/AGENTS/changelog closeout (§8) |
 
-The server advertises the same `CompletionProvider` options as today
-(`triggerCharacters: [".", ":"]`, `resolveProvider: false`). Clients request
-completion normally; the server returns glyph items only when the request
-position is in a `p8-*` trigger token. No custom protocol negotiation is
-involved.
+The server keeps `CompletionProvider.resolveProvider: false` and its trigger
+characters (`[".", ":", "@"]`; `@` is owned by annotation completion in
+[annotation-completion.md](annotation-completion.md), not glyph completion).
+Clients request completion normally; the server returns glyph items only when
+the request position is in a `p8-*` trigger token. No custom protocol
+negotiation is involved.
 
 ## 3. P8SCII glyph model and alias catalog
 
@@ -282,10 +283,11 @@ Normative recognition at a `textDocument/completion` request position:
    name completion when no alias matches (unknown trigger → empty
    `CompletionList`). Existing completion items and ranking for non-trigger
    prefixes are unchanged (apart from the `isIncomplete` signaling in item 7).
-5. **No new trigger characters:** `CompletionProvider.triggerCharacters` stays
-   `[".", ":"]`; `-` is not advertised as a global trigger character. Clients
-   surface glyph items through normal completion requests (for example while
-   typing the following alias letters or via manual completion).
+5. **No new trigger characters for glyphs:** `CompletionProvider.triggerCharacters`
+   adds no glyph-specific character (`-` is not advertised; `@` belongs to
+   annotation completion). Clients surface glyph items through normal
+   completion requests (for example while typing the following alias letters
+   or via manual completion).
 6. **Matching and ordering:** match aliases whose alias string has the typed
    trigger as a case-sensitive prefix; sort matches deterministically by alias
    (within the curated snippet ranking group; see §5). Accepting any item
@@ -808,8 +810,8 @@ changes.
   built-in completion option only, adds no snippet-engine dependency, and must
   be covered by tests (`_convert_item` unit test plus real-server item
   conversion check).
-- **No trigger-character or editor-option changes:** do not add `-` to server
-  `triggerCharacters`, do not mutate `client.server_capabilities`, and do not
+- **No glyph trigger-character or editor-option changes:** do not add `-` to
+  server `triggerCharacters`, do not mutate `client.server_capabilities`, and do not
   change `iskeyword`, `completeopt`, `omnifunc`, `completefunc`, or other
   buffer/global options. No default keymaps/commands; manual invocation
   remains available (for bare setups, README may show an optional

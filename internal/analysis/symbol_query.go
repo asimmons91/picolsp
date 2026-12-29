@@ -244,6 +244,9 @@ func (u *Unit) CompleteAt(uri string, offset int) *CompletionResult {
 		return empty
 	}
 	afterFinalNewline := u.afterStrippedFinalNewline(uri, offset)
+	if res, ok := u.completeAnnotationAt(uri, offset, flatOffsets, afterFinalNewline); ok {
+		return res
+	}
 	if trigger, ok := findGlyphTrigger(origin, offset); ok {
 		return u.completeGlyphAlias(uri, trigger, flatOffsets, afterFinalNewline)
 	}

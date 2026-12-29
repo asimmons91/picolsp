@@ -1,6 +1,6 @@
 # LuaCATS Annotation Completion Specification
 
-**Status:** Draft (not implemented)
+**Status:** Stable (implemented)
 **Target PICO-8 version:** 0.2.7
 **Related docs:** [types.md](types.md), [PHASE_4.md](PHASE_4.md),
 [PHASE_3.md](PHASE_3.md), [linting.md](linting.md),

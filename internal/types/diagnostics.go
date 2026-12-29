@@ -38,6 +38,29 @@ func DefaultSeverity(code string) string {
 	}
 }
 
+var typeDiagnosticCodes = []string{
+	"assign-type-mismatch",
+	"cast-type-mismatch",
+	"deprecated",
+	"malformed-annotation",
+	"missing-parameter",
+	"not-callable",
+	"not-indexable",
+	"operator-type-mismatch",
+	"param-type-mismatch",
+	"redundant-parameter",
+	"return-type-mismatch",
+	"type-declaration-conflict",
+	"undefined-global",
+	"unknown-field",
+}
+
+// DiagnosticCodes returns all stable type/annotation diagnostic codes in
+// alphabetical order.
+func DiagnosticCodes() []string {
+	return append([]string(nil), typeDiagnosticCodes...)
+}
+
 // IsTypeDiagnosticCode reports whether code belongs to type/annotation
 // diagnostics (the set suppressible via ---@diagnostic).
 func IsTypeDiagnosticCode(code string) bool {

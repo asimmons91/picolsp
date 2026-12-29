@@ -37,9 +37,10 @@ func TestLSPGlyphCompletionUTF8AndUTF16IncludedDocument(t *testing.T) {
 				t.Fatalf("positionEncoding = %q, want %q", res.Capabilities.PositionEncoding, tc.enc)
 			}
 			if res.Capabilities.CompletionProvider == nil ||
-				len(res.Capabilities.CompletionProvider.TriggerCharacters) != 2 ||
+				len(res.Capabilities.CompletionProvider.TriggerCharacters) != 3 ||
 				res.Capabilities.CompletionProvider.TriggerCharacters[0] != "." ||
-				res.Capabilities.CompletionProvider.TriggerCharacters[1] != ":" {
+				res.Capabilities.CompletionProvider.TriggerCharacters[1] != ":" ||
+				res.Capabilities.CompletionProvider.TriggerCharacters[2] != "@" {
 				t.Fatalf("completion capabilities changed: %+v", res.Capabilities.CompletionProvider)
 			}
 			if err := s.srv.DidOpen(s.ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{

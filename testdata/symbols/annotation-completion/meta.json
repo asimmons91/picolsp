@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "annotation-completion",
+  "description": "Standalone Lua symbol fixture for LuaCATS annotation tag, subject-name, type-expression, and diagnostic completion.",
+  "tags": [
+    "symbols",
+    "annotations",
+    "completion",
+    "luacats"
+  ],
+  "source": {
+    "origin": "original",
+    "author": "PicoLSP contributors",
+    "url": "",
+    "license": "MIT"
+  },
+  "pico8": {
+    "version": "0.2.7",
+    "build": "0.2.7",
+    "platform": "linux-amd64"
+  },
+  "expected": {
+    "golden": "symbols.golden.json"
+  },
+  "notes": "Synthetic annotation-completion fixture; 0-based line/character positions are ASCII offsets in main.lua."
+}

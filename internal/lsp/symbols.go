@@ -167,6 +167,10 @@ func completionItemKind(kind string) protocol.CompletionItemKind {
 		return protocol.CompletionItemKindSnippet
 	case "class":
 		return protocol.CompletionItemKindClass
+	case "enum":
+		return protocol.CompletionItemKindEnum
+	case "type-parameter":
+		return protocol.CompletionItemKindTypeParameter
 	case "constant":
 		return protocol.CompletionItemKindConstant
 	default:

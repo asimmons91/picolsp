@@ -283,9 +283,10 @@ func TestInitializeCapabilitiesAndConfigPull(t *testing.T) {
 		t.Errorf("workspace capabilities = %+v", ws)
 	}
 	if res.Capabilities.CompletionProvider == nil ||
-		len(res.Capabilities.CompletionProvider.TriggerCharacters) != 2 ||
+		len(res.Capabilities.CompletionProvider.TriggerCharacters) != 3 ||
 		res.Capabilities.CompletionProvider.TriggerCharacters[0] != "." ||
 		res.Capabilities.CompletionProvider.TriggerCharacters[1] != ":" ||
+		res.Capabilities.CompletionProvider.TriggerCharacters[2] != "@" ||
 		res.Capabilities.CompletionProvider.ResolveProvider == nil ||
 		*res.Capabilities.CompletionProvider.ResolveProvider {
 		t.Errorf("completionProvider = %+v", res.Capabilities.CompletionProvider)

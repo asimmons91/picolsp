@@ -218,7 +218,7 @@ func (s *Server) Initialize(_ context.Context, params *protocol.InitializeParams
 		CodeLensProvider: &protocol.CodeLensOptions{ResolveProvider: &resolveProvider},
 		HoverProvider:    protocol.Boolean(true),
 		CompletionProvider: &protocol.CompletionOptions{
-			TriggerCharacters: []string{".", ":"},
+			TriggerCharacters: []string{".", ":", "@"},
 			ResolveProvider:   &resolveProvider,
 		},
 		SignatureHelpProvider: &protocol.SignatureHelpOptions{

@@ -26,6 +26,11 @@ The budget protocol is read-only display data: there are no client → server
 budget mutations. The editing helper returns edit plans only; clients remain
 responsible for applying them atomically.
 
+Standard-LSP note: `completionProvider.triggerCharacters` is
+`[".", ":", "@"]`. The `@` trigger belongs to standard LuaCATS annotation
+completion ([annotation-completion.md](specs/annotation-completion.md)) and
+requires no custom protocol negotiation.
+
 ## 2. Names, versions, and capability negotiation
 
 - Namespace: `picolsp`.
