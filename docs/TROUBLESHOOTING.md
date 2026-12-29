@@ -50,7 +50,7 @@ In editors:
   configured in the plugin with that argument).
 - **Neovim binary resolution order:** `opts.cmd` → `picolsp` on `PATH` →
   cached `stdpath('data')/picolsp/<version>/picolsp[.exe]` (default
-  `latest-patch` selects the highest compatible `0.6.x` patch; exact SemVer
+  `latest-patch` selects the highest compatible `0.7.x` patch; exact SemVer
   pins stay exact) → `auto_download = true` GitHub Release download/update
   (enabled by default; set `auto_download = false` to disable checks and
   downloads). If `opts.cmd` is set, `:PicoLSPUpdate` refuses to overwrite it.
@@ -60,7 +60,7 @@ In editors:
   The extension does not download binaries at runtime; install the VSIX
   matching your OS/architecture or set `picolsp.binaryPath`.
 - **Version compatibility:** bundled plugins require server `MIN_SERVER_VERSION`
-  `0.6.0` and budget protocol `[1]`. A server older than the minimum or
+  `0.7.0` and budget protocol `[1]`. A server older than the minimum or
   without a common custom budget protocol version shows an error and disables
   custom budget/status-bar features; standard LSP features (diagnostics, code
   lens, hover, completion, etc.) remain available if initialization succeeds.

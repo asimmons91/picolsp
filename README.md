@@ -5,11 +5,11 @@ pure-Go Language Server Protocol (LSP) server. PicoLSP understands PICO-8
 Lua's dialect, `.p8` carts, `#include`s, token/character budgets, and the
 embedded PICO-8 0.2.7 API catalog.
 
-> **Current release:** server **v0.6.2**, standalone VS Code extension
+> **Current release:** server **v0.7.0**, standalone VS Code extension
 > **[`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
-> v0.6.1**, and standalone Neovim plugin
+> v0.7.0**, and standalone Neovim plugin
 > **[`asimmons91/picolsp.nvim`](https://github.com/asimmons91/picolsp.nvim)
-> v0.6.1**.
+> v0.7.0**.
 
 ## What PicoLSP gives you
 
@@ -24,7 +24,8 @@ embedded PICO-8 0.2.7 API catalog.
 - **PICO-8 0.2.7 API catalog:** completion, hover documentation, signature
   help, go-to-definition, references, rename, and workspace symbols.
 - **LuaCATS types:** annotations, classes/aliases/enums, type checking,
-  user `metaFiles` stubs, and shared included-`.lua` diagnostics.
+  annotation completion inside `---@` doc comments, user `metaFiles` stubs,
+  and shared included-`.lua` diagnostics.
 - **PICO-8-aware linter:** default `recommended` preset with selene-inspired
   correctness/dead-code checks, PICO-8 callback/catalog rules, and
   token-saving quick fixes/auto-fix on save (`source.fixAll.picolsp`);
@@ -118,22 +119,22 @@ manual-LSP details.
   The old `editors/neovim/` path in this repository is a redirect only.
 - **VS Code 1.150+:** install the standalone
   [`asimmons91/picolsp-vscode`](https://github.com/asimmons91/picolsp-vscode)
-  extension from its `v0.6.1` release (download the platform-specific
-  `picolsp-0.6.1-<target>.vsix` and install it with VS Code, or build/package
+  extension from its `v0.7.0` release (download the platform-specific
+  `picolsp-0.7.0-<target>.vsix` and install it with VS Code, or build/package
   locally from that repository). The VSIX bundles the matching static server
   baseline; by default the extension also verifies/downloads compatible
-  `0.6.x` patch updates at runtime, and `picolsp.binaryPath` overrides it.
+  `0.7.x` patch updates at runtime, and `picolsp.binaryPath` overrides it.
   Marketplace/Open VSX publishing is not configured. The old `editors/vscode/`
   path in this repository is a redirect only.
 - **Manual server binary:** download
-  `picolsp_0.6.2_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
+  `picolsp_0.7.0_<goos>_<goarch>.tar.gz` (Linux/macOS) or `.zip`
   (Windows) from the server GitHub Releases, verify it against
   `checksums.txt`, unpack `picolsp`/`picolsp.exe`, and check
   `picolsp version --json`.
 - **`go install`:**
 
   ```sh
-  go install github.com/asimmons91/picolsp/cmd/picolsp@v0.6.2
+  go install github.com/asimmons91/picolsp/cmd/picolsp@v0.7.0
   ```
 
 - **From source:** `go build ./cmd/picolsp` (requires the Go toolchain in
@@ -222,7 +223,7 @@ stdin handling, and examples.
   explicit `pico8-lua`) language mode and that the server starts cleanly.
 - **Server not found / wrong version:** check `picolsp version --json`, the
   plugin binary resolution order, and the PicoLSP log output. Bundled plugins
-  require server version `0.6.0` or newer for optional custom budget features;
+  require server version `0.7.0` or newer for optional custom budget features;
   standard LSP features still work when custom budget features are disabled.
 - **Standalone `.lua` is inert:** outside a `.p8` workspace plain `lua` files
   need `pico8-lua`, **Enable for this Lua File** / `:PicoLSPEnableLua`, or
