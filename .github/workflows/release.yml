@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.1
       - name: Run checks
         run: |
           mise run check
