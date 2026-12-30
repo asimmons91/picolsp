@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.1
       - name: Format check
         run: mise run fmt-check
       - name: Vet
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.1
       - name: Lint
         run: mise run lint
 
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.1
       - name: Race tests
         run: mise run race
       - name: Build and CLI/version smoke
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.1
       - name: Cross-compile all release targets
         run: mise run cross
 
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.1
       - name: Run benchmarks
         shell: bash
         run: |
@@ -152,7 +152,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.1
       - name: Fuzz smoke
         run: mise run fuzz-smoke
       - name: Upload fuzz crash artifacts
@@ -167,6 +167,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.1
       - name: Vulnerability scan
         run: mise run vuln
